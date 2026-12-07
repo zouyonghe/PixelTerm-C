@@ -103,32 +103,11 @@ gchar* app_file_manager_display_name(const PixelTermApp *app, const gchar *entry
     return display_name;
 }
 
-static gint app_file_manager_max_display_len(const PixelTermApp *app) {
-    gint max_len = 0;
-    for (GList *cur = app->file_manager.entries; cur; cur = cur->next) {
-        gchar *entry = (gchar*)cur->data;
-        gboolean is_dir = FALSE;
-        gchar *name = app_file_manager_display_name(app, entry, &is_dir);
-        if (name) {
-            gint len = strlen(name);
-            if (len > max_len) {
-                max_len = len;
-            }
-            g_free(name);
-        }
-    }
-    return max_len > 0 ? max_len : 12;
-}
-
 void app_file_manager_layout(const PixelTermApp *app,
                              gint total_entries,
-                             gint *col_width,
                              gint *cols,
                              gint *visible_rows,
                              gint *total_rows) {
-    gint max_len = app_file_manager_max_display_len(app);
-    gint width = MAX(app->term_width, max_len + 2);
-
     gint column_count = 1;
 
     // Layout:
@@ -152,7 +131,6 @@ void app_file_manager_layout(const PixelTermApp *app,
     gint rows = (total_entries + column_count - 1) / column_count;
     if (rows < 1) rows = 1;
 
-    if (col_width) *col_width = width;
     if (cols) *cols = column_count;
     if (visible_rows) *visible_rows = vis_rows;
     if (total_rows) *total_rows = rows;
@@ -227,8 +205,8 @@ static void app_file_manager_select_current_image(PixelTermApp *app) {
     g_free(current_norm);
 
     // Adjust scroll so selection is visible
-    gint col_width = 0, cols = 0, visible_rows = 0, total_rows = 0;
-    app_file_manager_layout(app, -1, &col_width, &cols, &visible_rows, &total_rows);
+    gint cols = 0, visible_rows = 0, total_rows = 0;
+    app_file_manager_layout(app, -1, &cols, &visible_rows, &total_rows);
     app_file_manager_adjust_scroll(app, -1, cols, visible_rows);
 }
 
@@ -272,8 +250,8 @@ ErrorCode app_file_manager_jump_to_letter(PixelTermApp *app, char letter) {
                     app->file_manager.selected_link = cursor;
                     app->file_manager.selected_link_index = idx;
                     g_free(base);
-                    gint col_width = 0, cols = 0, visible_rows = 0, total_rows = 0;
-                    app_file_manager_layout(app, total_entries, &col_width, &cols, &visible_rows, &total_rows);
+                    gint cols = 0, visible_rows = 0, total_rows = 0;
+                    app_file_manager_layout(app, total_entries, &cols, &visible_rows, &total_rows);
 
                     // Center selection vertically when possible
                     gint row = app->file_manager.selected_entry / cols;
@@ -385,8 +363,8 @@ ErrorCode app_file_manager_up(PixelTermApp *app) {
     if (total_entries <= 0) {
         return ERROR_NONE;
     }
-    gint col_width = 0, cols = 0, visible_rows = 0, total_rows = 0;
-    app_file_manager_layout(app, total_entries, &col_width, &cols, &visible_rows, &total_rows);
+    gint cols = 0, visible_rows = 0, total_rows = 0;
+    app_file_manager_layout(app, total_entries, &cols, &visible_rows, &total_rows);
 
     if (app->file_manager.selected_entry >= cols) {
         app->file_manager.selected_entry -= cols;
@@ -414,8 +392,8 @@ ErrorCode app_file_manager_down(PixelTermApp *app) {
     if (total_entries <= 0) {
         return ERROR_NONE;
     }
-    gint col_width = 0, cols = 0, visible_rows = 0, total_rows = 0;
-    app_file_manager_layout(app, total_entries, &col_width, &cols, &visible_rows, &total_rows);
+    gint cols = 0, visible_rows = 0, total_rows = 0;
+    app_file_manager_layout(app, total_entries, &cols, &visible_rows, &total_rows);
     gint target = app->file_manager.selected_entry + cols;
     if (target < total_entries) {
         app->file_manager.selected_entry = target;
@@ -475,8 +453,8 @@ ErrorCode app_file_manager_left(PixelTermApp *app) {
                     app->file_manager.selected_link = cur;
                     app->file_manager.selected_link_index = idx;
                     // Recalculate scroll to keep selection visible
-                    gint col_width = 0, cols = 0, visible_rows = 0, total_rows = 0;
-                    app_file_manager_layout(app, -1, &col_width, &cols, &visible_rows, &total_rows);
+                    gint cols = 0, visible_rows = 0, total_rows = 0;
+                    app_file_manager_layout(app, -1, &cols, &visible_rows, &total_rows);
                     app_file_manager_adjust_scroll(app, -1, cols, visible_rows);
                     break;
                 }
@@ -854,11 +832,10 @@ ErrorCode app_file_manager_refresh(PixelTermApp *app) {
     }
 
     if (preserve_selection && app->file_manager.entries) {
-        gint col_width = 0;
         gint cols = 0;
         gint visible_rows = 0;
         gint total_rows = 0;
-        app_file_manager_layout(app, -1, &col_width, &cols, &visible_rows, &total_rows);
+        app_file_manager_layout(app, -1, &cols, &visible_rows, &total_rows);
         app_file_manager_adjust_scroll(app, -1, cols, visible_rows);
     }
 
@@ -899,8 +876,8 @@ ErrorCode app_file_manager_select_path(PixelTermApp *app, const char *path) {
         return ERROR_FILE_NOT_FOUND;
     }
 
-    gint col_width = 0, cols = 0, visible_rows = 0, total_rows = 0;
-    app_file_manager_layout(app, -1, &col_width, &cols, &visible_rows, &total_rows);
+    gint cols = 0, visible_rows = 0, total_rows = 0;
+    app_file_manager_layout(app, -1, &cols, &visible_rows, &total_rows);
     app_file_manager_adjust_scroll(app, -1, cols, visible_rows);
     return ERROR_NONE;
 }
@@ -1027,8 +1004,8 @@ ErrorCode app_file_manager_toggle_hidden(PixelTermApp *app) {
     }
 
     // Ensure scroll offset keeps selection visible
-    gint col_width = 0, cols = 0, visible_rows = 0, total_rows = 0;
-    app_file_manager_layout(app, -1, &col_width, &cols, &visible_rows, &total_rows);
+    gint cols = 0, visible_rows = 0, total_rows = 0;
+    app_file_manager_layout(app, -1, &cols, &visible_rows, &total_rows);
     app_file_manager_adjust_scroll(app, -1, cols, visible_rows);
 
     return ERROR_NONE;
