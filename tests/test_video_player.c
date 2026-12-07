@@ -1274,12 +1274,30 @@ static void test_seek_preview_rejects_changed_frame_layout(void) {
     VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
                                            TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
-    g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
+    gchar *fixture_path = write_seek_preview_video_fixture();
+    g_assert_cmpint(video_player_load(player, fixture_path), ==, ERROR_NONE);
+
+    /* Prove this fixture and decoder produce a preview before testing rejection. */
+    g_assert_true(video_player_render_seek_preview(player, 0));
+    g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 1);
+    video_player_queue_clear(player);
+
+    /* Reload so the mismatch case starts from the same first decoded frame. */
+    g_assert_cmpint(video_player_load(player, fixture_path), ==, ERROR_NONE);
+
+    AVFrame *frame = av_frame_alloc();
+    g_assert_nonnull(frame);
+    frame->width = player->video_width;
+    frame->height = player->video_height;
+    frame->format = player->source_pixel_format;
+    g_assert_true(video_player_frame_layout_matches(player, frame));
 
     /* Simulate a mismatch with the layout negotiated when opening the video. */
     player->source_pixel_format = AV_PIX_FMT_NONE;
+    g_assert_false(video_player_frame_layout_matches(player, frame));
     g_assert_false(video_player_render_seek_preview(player, 0));
     g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 0);
+    av_frame_free(&frame);
     video_player_destroy(player);
 }
 
