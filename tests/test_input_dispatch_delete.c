@@ -87,6 +87,7 @@ static void test_mouse_navigation_cancels_delete_confirmation(void) {
     input_dispatch_test_reset_stubs();
 
     input_dispatch_core_handle_event(&app, &input, &confirm);
+    g_assert_true(app.delete_pending);
     input_dispatch_core_handle_event(&app, &input, &click);
     app.input.single_click.pending_time = g_get_monotonic_time() - G_TIME_SPAN_SECOND;
     input_dispatch_core_process_pending(&app);
