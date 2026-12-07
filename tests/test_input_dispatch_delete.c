@@ -79,6 +79,23 @@ static void test_delete_request_executes_single_mode_delete_on_second_r(void) {
     g_assert_cmpint(g_input_dispatch_stub_state.render_by_mode_calls, ==, 1);
 }
 
+static void test_mouse_navigation_cancels_delete_confirmation(void) {
+    PixelTermApp app = {.mode = APP_MODE_SINGLE, .total_images = 2};
+    InputHandler input = {0};
+    InputEvent confirm = make_key_event((KeyCode)'r');
+    InputEvent click = {.type = INPUT_MOUSE_PRESS, .mouse_button = MOUSE_BUTTON_LEFT};
+    input_dispatch_test_reset_stubs();
+
+    input_dispatch_core_handle_event(&app, &input, &confirm);
+    input_dispatch_core_handle_event(&app, &input, &click);
+    app.input.single_click.pending_time = g_get_monotonic_time() - G_TIME_SPAN_SECOND;
+    input_dispatch_core_process_pending(&app);
+    g_assert_cmpint(app.current_index, ==, 1);
+    input_dispatch_core_handle_event(&app, &input, &confirm);
+
+    g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
+}
+
 static void test_delete_request_executes_preview_delete_on_second_r(void) {
     PixelTermApp app = {0};
     InputEvent event = make_key_event((KeyCode)'r');
@@ -254,6 +271,8 @@ static void test_delete_prompt_cancel_failure_stops_dispatch(gconstpointer data)
 #endif
 
 void register_input_dispatch_delete_tests(void) {
+    g_test_add_func("/input_dispatch_delete/request/mouse_navigation_cancels_confirmation",
+                    test_mouse_navigation_cancels_delete_confirmation);
 #if defined(__GLIBC__) || defined(__APPLE__)
     g_test_add_data_func("/input_dispatch_delete/prompt_failure/buffered", GINT_TO_POINTER(TRUE), test_delete_prompt_failed_output);
     g_test_add_data_func("/input_dispatch_delete/prompt_failure/unbuffered", GINT_TO_POINTER(FALSE), test_delete_prompt_failed_output);

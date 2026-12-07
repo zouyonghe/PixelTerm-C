@@ -4,6 +4,8 @@
 #include <glib.h>
 
 #include "app.h"
+
+ErrorCode input_dispatch_cancel_delete_request(PixelTermApp *app);
 #include "input.h"
 
 gboolean input_dispatch_handle_delete_request(PixelTermApp *app, const InputEvent *event);

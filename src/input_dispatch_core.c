@@ -374,6 +374,7 @@ static void handle_input_event(PixelTermApp *app, InputHandler *input_handler, c
         if (event->type == INPUT_MOUSE_PRESS ||
             event->type == INPUT_MOUSE_DOUBLE_CLICK ||
             event->type == INPUT_MOUSE_SCROLL) {
+            if (input_dispatch_cancel_delete_request(app) == ERROR_OUTPUT_IO) return;
             app->input.last_mouse_x = event->mouse_x;
             app->input.last_mouse_y = event->mouse_y;
         }
