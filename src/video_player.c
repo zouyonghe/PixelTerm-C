@@ -1645,16 +1645,10 @@ static gpointer video_player_worker_thread(gpointer user_data) {
         }
 
         gint64 convert_start_us = g_get_monotonic_time();
-        gint converted_rows = sws_scale(player->sws_context,
-                                        (const uint8_t * const *)player->decode_frame->data,
-                                        player->decode_frame->linesize,
-                                        0,
-                                        player->codec_context->height,
-                                        player->rgba_frame->data,
-                                        player->rgba_frame->linesize);
+        gboolean converted = video_player_convert_decoded_frame(player);
         video_player_debug_log(player, "worker-convert-time", pts_ms,
                                g_get_monotonic_time() - convert_start_us, 0, 0);
-        if (converted_rows != player->video_height) {
+        if (!converted) {
             continue;
         }
 

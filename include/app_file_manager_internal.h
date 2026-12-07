@@ -13,7 +13,6 @@ GList* app_file_manager_get_selected_node(PixelTermApp *app);
 gchar* app_file_manager_display_name(const PixelTermApp *app, const gchar *entry, gboolean *is_directory);
 void app_file_manager_layout(const PixelTermApp *app,
                              gint total_entries,
-                             gint *col_width,
                              gint *cols,
                              gint *visible_rows,
                              gint *total_rows);

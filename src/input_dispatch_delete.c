@@ -85,6 +85,13 @@ static ErrorCode app_clear_delete_prompt(PixelTermApp *app) {
                                       ? ERROR_NONE : ERROR_OUTPUT_IO);
 }
 
+ErrorCode input_dispatch_cancel_delete_request(PixelTermApp *app) {
+    if (!app || !app->delete_pending) return ERROR_NONE;
+
+    app->delete_pending = FALSE;
+    return app_clear_delete_prompt(app);
+}
+
 static void handle_delete_current_in_preview(PixelTermApp *app) {
     if (app_has_images(app)) {
         app->current_index = app->preview.selected;
@@ -110,16 +117,12 @@ gboolean input_dispatch_handle_delete_request(PixelTermApp *app, const InputEven
     }
 
     if (app_is_file_manager_mode(app) || app_is_book_preview_mode(app) || app_is_book_mode(app)) {
-        if (app->delete_pending) {
-            app->delete_pending = FALSE;
-            if (app_clear_delete_prompt(app) == ERROR_OUTPUT_IO) return TRUE;
-        }
-        return FALSE;
+        return input_dispatch_cancel_delete_request(app) == ERROR_OUTPUT_IO;
     }
 
     if (app->delete_pending) {
-        app->delete_pending = FALSE;
         if (event->key_code == (KeyCode)'r') {
+            app->delete_pending = FALSE;
             if (app_is_preview_mode(app)) {
                 handle_delete_current_in_preview(app);
             } else {
@@ -127,12 +130,16 @@ gboolean input_dispatch_handle_delete_request(PixelTermApp *app, const InputEven
             }
             return TRUE;
         }
-        if (app_clear_delete_prompt(app) == ERROR_OUTPUT_IO) return TRUE;
-        return FALSE;
+        return input_dispatch_cancel_delete_request(app) == ERROR_OUTPUT_IO;
     }
 
     if (event->key_code == (KeyCode)'r') {
         app->delete_pending = app_show_delete_prompt(app) == ERROR_NONE;
+        if (app->delete_pending) {
+            /* A click queued before the prompt must not change its target later. */
+            app->input.single_click.pending = FALSE;
+            app->input.preview_click.pending = FALSE;
+        }
         return TRUE;
     }
 

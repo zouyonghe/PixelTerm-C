@@ -1,4 +1,5 @@
 #include "input.h"
+#include "input_internal.h"
 #include "terminal_probe.h"
 #include "terminal_output.h"
 #include <termios.h>
@@ -52,6 +53,21 @@ static gboolean input_parse_sgr_int(const gchar *text, gint min_value, gint max_
     *out_value = (gint)value;
     return TRUE;
 }
+
+gboolean input_mouse_click_is_double(gint64 last_click_time_us,
+                                     gint64 now_us,
+                                     MouseButton last_click_button,
+                                     MouseButton button,
+                                     gint last_click_x,
+                                     gint last_click_y,
+                                     gint x,
+                                     gint y) {
+    return last_click_time_us > 0 &&
+           now_us - last_click_time_us < 400000 &&
+           abs(x - last_click_x) <= 1 &&
+           y == last_click_y &&
+           button == last_click_button;
+}
 static InputRawModeObserverForTest g_input_enable_raw_mode_observer_for_test = NULL;
 static InputRawModeObserverForTest g_input_disable_raw_mode_observer_for_test = NULL;
 static gpointer g_input_enable_raw_mode_observer_user_data = NULL;
@@ -74,12 +90,6 @@ void input_reset_raw_mode_observers_for_test(void) {
     g_input_disable_raw_mode_observer_for_test = NULL;
     g_input_enable_raw_mode_observer_user_data = NULL;
     g_input_disable_raw_mode_observer_user_data = NULL;
-}
-
-static gint64 input_now_us(void) {
-    struct timeval now;
-    gettimeofday(&now, NULL);
-    return (gint64)now.tv_sec * 1000000 + (gint64)now.tv_usec;
 }
 
 // Create a new input handler
@@ -128,13 +138,11 @@ void input_handler_reset_mouse_timing(InputHandler *handler) {
         return;
     }
 
-    handler->last_click_time.tv_sec = 0;
-    handler->last_click_time.tv_usec = 0;
+    handler->last_click_time_us = 0;
     handler->last_click_x = 0;
     handler->last_click_y = 0;
     handler->last_click_button = (MouseButton)0;
-    handler->last_scroll_time.tv_sec = 0;
-    handler->last_scroll_time.tv_usec = 0;
+    handler->last_scroll_time_us = 0;
     handler->last_scroll_button = (MouseButton)0;
     handler->last_scroll_x = 0;
     handler->last_scroll_y = 0;
@@ -497,10 +505,8 @@ ErrorCode input_get_event(InputHandler *handler, InputEvent *event) {
                             // Scroll event
                             // Only handle Press ('M'), ignore Release ('m') for scroll
                             if (terminator == 'M') {
-                                struct timeval now;
-                                gettimeofday(&now, NULL);
-                                glong diff_ms = (now.tv_sec - handler->last_scroll_time.tv_sec) * 1000 + 
-                                              (now.tv_usec - handler->last_scroll_time.tv_usec) / 1000;
+                                gint64 now_us = g_get_monotonic_time();
+                                gint64 diff_ms = (now_us - handler->last_scroll_time_us) / 1000;
 
                                 // Debounce: many terminals emit multiple scroll events per wheel notch.
                                 // Filter very fast duplicates (especially for preview page scrolling).
@@ -509,7 +515,7 @@ ErrorCode input_get_event(InputHandler *handler, InputEvent *event) {
                                                              handler->last_scroll_button == scroll_button);
                                 if (!is_fast_duplicate) {
                                     event->type = INPUT_MOUSE_SCROLL;
-                                    handler->last_scroll_time = now;
+                                    handler->last_scroll_time_us = now_us;
                                     handler->last_scroll_button = scroll_button;
                                     handler->last_scroll_x = x;
                                     handler->last_scroll_y = y;
@@ -525,24 +531,23 @@ ErrorCode input_get_event(InputHandler *handler, InputEvent *event) {
                             event->type = INPUT_MOUSE_PRESS;
                             
                             // Check for double click
-                            struct timeval now;
-                            gettimeofday(&now, NULL);
+                            gint64 now_us = g_get_monotonic_time();
                             
-                            glong diff_ms = (now.tv_sec - handler->last_click_time.tv_sec) * 1000 + 
-                                          (now.tv_usec - handler->last_click_time.tv_usec) / 1000;
-                            
-                            // Threshold: 400ms and same position (or very close)
-                            if (diff_ms < 400 && 
-                                abs(x - handler->last_click_x) <= 1 && 
-                                abs(y - handler->last_click_y) <= 0 &&
-                                button == handler->last_click_button) {
+                            if (input_mouse_click_is_double(handler->last_click_time_us,
+                                                            now_us,
+                                                            handler->last_click_button,
+                                                            (MouseButton)button,
+                                                            handler->last_click_x,
+                                                            handler->last_click_y,
+                                                            x,
+                                                            y)) {
                                 
                                 event->type = INPUT_MOUSE_DOUBLE_CLICK;
                                 // Reset last click to avoid triple->double
-                                handler->last_click_time.tv_sec = 0;
+                                handler->last_click_time_us = 0;
                             } else {
                                 // Update last click
-                                handler->last_click_time = now;
+                                handler->last_click_time_us = now_us;
                                 handler->last_click_x = x;
                                 handler->last_click_y = y;
                                 handler->last_click_button = (MouseButton)button;
@@ -650,7 +655,7 @@ finish_event: {
     gint64 now_us = 0;
     gboolean check_ignore = (handler->ignore_input_until_us > 0 || event->type == INPUT_MOUSE_SCROLL);
     if (check_ignore) {
-        now_us = input_now_us();
+        now_us = g_get_monotonic_time();
     }
     if (handler->ignore_input_until_us > 0 && now_us > 0 &&
         now_us < handler->ignore_input_until_us) {

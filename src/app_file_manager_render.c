@@ -109,7 +109,6 @@ static gchar *app_file_manager_build_row(const gchar *type_label,
 }
 
 typedef struct {
-    gint col_width;
     gint cols;
     gint visible_rows;
     gint total_rows;
@@ -128,7 +127,7 @@ static FileManagerViewport app_file_manager_compute_viewport(PixelTermApp *app) 
     }
 
     viewport.total_entries = app->file_manager.entries_count;
-    app_file_manager_layout(app, viewport.total_entries, &viewport.col_width, &viewport.cols,
+    app_file_manager_layout(app, viewport.total_entries, &viewport.cols,
                             &viewport.visible_rows, &viewport.total_rows);
 
     gint available_rows = viewport.visible_rows;
@@ -290,8 +289,8 @@ ErrorCode app_handle_mouse_file_manager(PixelTermApp *app, gint mouse_x, gint mo
     app->file_manager.selected_entry = hit_index;
     app_file_manager_invalidate_selection_cache(app);
 
-    gint col_width = 0, cols = 0, visible_rows = 0, total_rows = 0;
-    app_file_manager_layout(app, -1, &col_width, &cols, &visible_rows, &total_rows);
+    gint cols = 0, visible_rows = 0, total_rows = 0;
+    app_file_manager_layout(app, -1, &cols, &visible_rows, &total_rows);
     app_file_manager_adjust_scroll(app, -1, cols, visible_rows);
 
     return ERROR_NONE;
