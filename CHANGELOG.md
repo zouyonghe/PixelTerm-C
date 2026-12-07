@@ -1,6 +1,8 @@
 # Changelog
 
-- v1.8.13: Video playback controls, safer deletion, and smoother directory navigation.
+- v1.8.14: Restore Linux ARM64 release builds. The Linux ARM64 binary temporarily omits PDF, EPUB, and CBZ support because the distribution's MuPDF package cannot link against the available cmark-gfm version.
+
+- v1.8.13 (unpublished; included in v1.8.14): Video playback controls, safer deletion, and smoother directory navigation.
     - **Video Playback**: Show playback progress while playing or paused. Scroll over the displayed video to seek, and keep playback paused when toggling Zen mode. Reject incompatible decoded frames when generating a paused seek preview.
     - **Input**: Cancel pending deletion before mouse navigation can change the target. Use a monotonic clock for click and scroll timing.
     - **File Manager**: Skip the unused full-directory scan during layout and avoid opening the file manager twice at startup when a directory has no media.

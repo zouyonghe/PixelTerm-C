@@ -94,6 +94,8 @@ else
   LIBS += $(EXTRA_LIBS)
 endif
 
+WITH_MUPDF ?= 1
+ifneq ($(WITH_MUPDF),0)
 ifneq ($(shell $(PKG_CONFIG_CMD) --exists mupdf >/dev/null 2>&1 && echo yes),)
   MUPDF_LIBS := $(shell $(PKG_CONFIG_CMD) --libs mupdf)
   HARFBUZZ_LIBS :=
@@ -133,6 +135,7 @@ else
   else
     $(warning mupdf not found; building without book support)
   endif
+endif
 endif
 FORTIFY_SOURCE_FLAGS := $(CFLAGS) $(EXTRA_CFLAGS) $(CPPFLAGS)
 # Any -O* optimization flag counts as optimized for default FORTIFY.
