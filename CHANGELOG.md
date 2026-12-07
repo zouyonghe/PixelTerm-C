@@ -1,5 +1,10 @@
 # Changelog
 
+- v1.8.13: Video playback controls, safer deletion, and smoother directory navigation.
+    - **Video Playback**: Show playback progress while playing or paused. Scroll over the displayed video to seek, and keep playback paused when toggling Zen mode. Reject incompatible decoded frames when generating a paused seek preview.
+    - **Input**: Cancel pending deletion before mouse navigation can change the target. Use a monotonic clock for click and scroll timing.
+    - **File Manager**: Skip the unused full-directory scan during layout and avoid opening the file manager twice at startup when a directory has no media.
+
 - v1.8.12: More reliable video playback, terminal recovery, and directory browsing.
     - **Video Playback**: Reuse a timer source with deadlines based on frame timestamps. Discard frames from outdated layouts, finish playback after the final frame is submitted, and guard seek and scheduling calculations against extreme timestamps.
     - **Rendering**: Reuse compatible Chafa canvases across frames. Invalidate cached images when terminal dimensions, font geometry, or render settings change. No general frame-rate improvement is claimed.
