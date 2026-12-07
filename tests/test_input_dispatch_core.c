@@ -211,13 +211,11 @@ static void test_mouse_closing_help_resets_input_timing_state(void) {
     app.mode = APP_MODE_SINGLE;
     app.total_images = 1;
     app.help_visible = TRUE;
-    input_handler.last_click_time.tv_sec = 100;
-    input_handler.last_click_time.tv_usec = 200;
+    input_handler.last_click_time_us = 100000200;
     input_handler.last_click_x = 12;
     input_handler.last_click_y = 6;
     input_handler.last_click_button = MOUSE_BUTTON_MIDDLE;
-    input_handler.last_scroll_time.tv_sec = 300;
-    input_handler.last_scroll_time.tv_usec = 400;
+    input_handler.last_scroll_time_us = 300000400;
     input_handler.last_scroll_button = MOUSE_SCROLL_DOWN;
     input_handler.last_scroll_x = 12;
     input_handler.last_scroll_y = 6;
@@ -228,13 +226,11 @@ static void test_mouse_closing_help_resets_input_timing_state(void) {
 
     g_assert_false(app.help_visible);
     g_assert_cmpint(g_input_dispatch_stub_state.display_help_calls, ==, 1);
-    g_assert_cmpint(input_handler.last_click_time.tv_sec, ==, 0);
-    g_assert_cmpint(input_handler.last_click_time.tv_usec, ==, 0);
+    g_assert_cmpint(input_handler.last_click_time_us, ==, 0);
     g_assert_cmpint(input_handler.last_click_x, ==, 0);
     g_assert_cmpint(input_handler.last_click_y, ==, 0);
     g_assert_cmpint(input_handler.last_click_button, ==, 0);
-    g_assert_cmpint(input_handler.last_scroll_time.tv_sec, ==, 0);
-    g_assert_cmpint(input_handler.last_scroll_time.tv_usec, ==, 0);
+    g_assert_cmpint(input_handler.last_scroll_time_us, ==, 0);
     g_assert_cmpint(input_handler.last_scroll_button, ==, 0);
     g_assert_cmpint(input_handler.last_scroll_x, ==, 0);
     g_assert_cmpint(input_handler.last_scroll_y, ==, 0);

@@ -3,7 +3,6 @@
 
 #include "common.h"
 #include <termios.h>
-#include <sys/time.h>
 
 // Input event types
 typedef enum {
@@ -82,13 +81,13 @@ typedef struct {
     gboolean has_orig_termios;
 
     // Double-click tracking
-    struct timeval last_click_time;
+    gint64 last_click_time_us;
     gint last_click_x;
     gint last_click_y;
     MouseButton last_click_button;
 
     // Scroll debouncing
-    struct timeval last_scroll_time;
+    gint64 last_scroll_time_us;
     MouseButton last_scroll_button;
     gint last_scroll_x;
     gint last_scroll_y;
