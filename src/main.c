@@ -375,7 +375,8 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    if (!app_has_images(g_app) && !app_is_book_mode(g_app) && !app_is_book_preview_mode(g_app)) {
+    if (!app_has_images(g_app) && !app_is_book_mode(g_app) && !app_is_book_preview_mode(g_app) &&
+        !app_is_file_manager_mode(g_app)) {
         // No displayable content: start in file manager mode for browsing
         error = app_enter_file_manager(g_app);
         if (error != ERROR_NONE) {
