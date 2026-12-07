@@ -114,18 +114,15 @@ static gboolean video_player_seek_preview_receive_and_convert_frame(VideoPlayer 
     for (;;) {
         int receive_result = avcodec_receive_frame(player->codec_context, player->decode_frame);
         if (receive_result == 0) {
+            if (!video_player_frame_layout_matches(player, player->decode_frame) ||
+                !video_player_convert_decoded_frame(player)) {
+                return FALSE;
+            }
             int64_t best_pts = player->decode_frame->best_effort_timestamp;
             gint64 decoded_pts_ms = video_player_rescale_pts_ms(player, best_pts);
             if (decoded_pts_ms != G_MININT64) {
                 *preview_pts_ms = decoded_pts_ms;
             }
-            sws_scale(player->sws_context,
-                      (const uint8_t * const *)player->decode_frame->data,
-                      player->decode_frame->linesize,
-                      0,
-                      player->codec_context->height,
-                      player->rgba_frame->data,
-                      player->rgba_frame->linesize);
             *frame_ready = TRUE;
             return TRUE;
         }

@@ -144,6 +144,15 @@ gboolean video_player_frame_layout_matches(const VideoPlayer *player,
            frame->format == player->source_pixel_format;
 }
 
+gboolean video_player_convert_decoded_frame(VideoPlayer *player) {
+    AVFrame *frame = player->decode_frame;
+    gint rows = sws_scale(player->sws_context,
+                          (const guint8 * const *)frame->data,
+                          frame->linesize, 0, frame->height,
+                          player->rgba_frame->data, player->rgba_frame->linesize);
+    return rows == player->video_height;
+}
+
 gboolean video_player_frame_buffer_size(gint height, gint rowstride, gsize *buffer_size_out) {
     return media_buffer_size_within_limits(height, rowstride, buffer_size_out);
 }
