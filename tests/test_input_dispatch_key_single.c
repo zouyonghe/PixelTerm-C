@@ -66,6 +66,7 @@ static ErrorCode scale_render_spy(PixelTermApp *app) {
 #undef input_dispatch_key_single_get_video_seek_step_ms_for_test
 #undef input_dispatch_scroll_video_seek
 #include "input_dispatch_mouse_modes_internal.h"
+#include "input_internal.h"
 
 static PixelTermApp make_single_app(VideoPlayer *player) {
     PixelTermApp app = {0};
@@ -1193,6 +1194,15 @@ static void test_input_parses_sgr_mouse_press_with_terminator(void) {
     g_assert_cmpint(event.mouse_y, ==, 7);
 }
 
+static void test_unset_mouse_click_timestamp_is_not_double_click(void) {
+    g_assert_false(input_mouse_click_is_double(0, 100000, MOUSE_BUTTON_LEFT,
+                                               MOUSE_BUTTON_LEFT, 12, 7, 12, 7));
+    g_assert_true(input_mouse_click_is_double(100000, 200000, MOUSE_BUTTON_LEFT,
+                                              MOUSE_BUTTON_LEFT, 12, 7, 12, 7));
+    g_assert_false(input_mouse_click_is_double(0, 200000, MOUSE_BUTTON_LEFT,
+                                               MOUSE_BUTTON_LEFT, 12, 7, 12, 7));
+}
+
 static void test_input_rejects_truncated_sgr_sequence(void) {
     static const gchar truncated_mouse[] = "\033[<0;12";
     InputHandler input_handler = {0};
@@ -1360,6 +1370,8 @@ void register_input_dispatch_key_single_tests(void) {
                     test_input_rejects_mouse_sequence_without_sgr_prefix);
     g_test_add_func("/input/parses_sgr_mouse_press_with_terminator",
                     test_input_parses_sgr_mouse_press_with_terminator);
+    g_test_add_func("/input/unset_click_timestamp_is_not_double",
+                    test_unset_mouse_click_timestamp_is_not_double_click);
     g_test_add_func("/input/rejects_truncated_sgr_sequence",
                     test_input_rejects_truncated_sgr_sequence);
     g_test_add_func("/input/rejects_oversized_unterminated_escape",

@@ -1,4 +1,5 @@
 #include "input.h"
+#include "input_internal.h"
 #include "terminal_probe.h"
 #include "terminal_output.h"
 #include <termios.h>
@@ -51,6 +52,21 @@ static gboolean input_parse_sgr_int(const gchar *text, gint min_value, gint max_
 
     *out_value = (gint)value;
     return TRUE;
+}
+
+gboolean input_mouse_click_is_double(gint64 last_click_time_us,
+                                     gint64 now_us,
+                                     MouseButton last_click_button,
+                                     MouseButton button,
+                                     gint last_click_x,
+                                     gint last_click_y,
+                                     gint x,
+                                     gint y) {
+    return last_click_time_us > 0 &&
+           now_us - last_click_time_us < 400000 &&
+           abs(x - last_click_x) <= 1 &&
+           y == last_click_y &&
+           button == last_click_button;
 }
 static InputRawModeObserverForTest g_input_enable_raw_mode_observer_for_test = NULL;
 static InputRawModeObserverForTest g_input_disable_raw_mode_observer_for_test = NULL;
@@ -517,13 +533,14 @@ ErrorCode input_get_event(InputHandler *handler, InputEvent *event) {
                             // Check for double click
                             gint64 now_us = g_get_monotonic_time();
                             
-                            gint64 diff_ms = (now_us - handler->last_click_time_us) / 1000;
-                            
-                            // Threshold: 400ms and same position (or very close)
-                            if (diff_ms < 400 && 
-                                abs(x - handler->last_click_x) <= 1 && 
-                                abs(y - handler->last_click_y) <= 0 &&
-                                button == handler->last_click_button) {
+                            if (input_mouse_click_is_double(handler->last_click_time_us,
+                                                            now_us,
+                                                            handler->last_click_button,
+                                                            (MouseButton)button,
+                                                            handler->last_click_x,
+                                                            handler->last_click_y,
+                                                            x,
+                                                            y)) {
                                 
                                 event->type = INPUT_MOUSE_DOUBLE_CLICK;
                                 // Reset last click to avoid triple->double
