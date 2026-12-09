@@ -839,6 +839,10 @@ ErrorCode app_render_book_preview(PixelTermApp *app) {
         }
         app->needs_screen_clear = FALSE;
     } else if (app->needs_screen_clear) {
+        if (!ui_clear_kitty_images(app)) {
+            renderer_destroy(renderer);
+            return ERROR_OUTPUT_IO;
+        }
         printf("\033[2J\033[H\033[0m");
         app->needs_screen_clear = FALSE;
     } else {
