@@ -688,7 +688,11 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
     app_preview_queue_preloads(app, &layout);
 
     if (app->needs_screen_clear) {
-        // Inside preview mode, prefer a normal clear to avoid extra terminal work.
+        // An ANSI screen clear can leave Kitty placements from the old layout visible.
+        if (!ui_clear_kitty_images(app)) {
+            app->needs_redraw = TRUE;
+            return ERROR_OUTPUT_IO;
+        }
         printf("\033[2J\033[H\033[0m"); // Clear screen and move cursor to top-left
         app->needs_screen_clear = FALSE;
     } else {

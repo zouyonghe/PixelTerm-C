@@ -39,7 +39,8 @@ ComSpec COMSPEC XTERM_VERSION
 
 class TerminalStartupTests(unittest.TestCase):
     def run_terminal(self, mode, early_escape, fragmented=None, queued_reply=None,
-                     response_delay_ms=0, da_reply=None, preview=False):
+                     response_delay_ms=0, da_reply=None, preview=False, zoom=False):
+        preview = preview or zoom
         with tempfile.TemporaryDirectory(prefix="pixelterm-terminal-") as directory:
             config = Path(directory) / "config.ini"
             config.write_text("[default]\nprotocol=auto\n", encoding="utf-8")
@@ -69,6 +70,7 @@ class TerminalStartupTests(unittest.TestCase):
                 rendered = False
                 preview_start = None
                 preview_ready = False
+                zoom_start = None
                 next_escape = 0.0
                 delayed = []
                 sent_fragmented = False
@@ -128,7 +130,13 @@ class TerminalStartupTests(unittest.TestCase):
                         preview_start = len(output)
                         os.write(master, b"\r")
                     if preview_start is not None:
-                        preview_ready = b"Preview Grid" in output[preview_start:]
+                        frame = output[preview_start if zoom_start is None else zoom_start:]
+                        title = frame.find(b"Preview Grid")
+                        preview_ready = title >= 0 and re.search(IMAGE["kitty"], frame[title:]) is not None
+                    if zoom and preview_ready and zoom_start is None:
+                        zoom_start = len(output)
+                        preview_ready = False
+                        os.write(master, b"-")
                     if not early_escape and (preview_ready if preview else rendered or queued_reply) and time.monotonic() >= max(next_escape, exit_after):
                         os.write(master, b"\x1b")
                         next_escape = time.monotonic() + 0.3
@@ -147,7 +155,9 @@ class TerminalStartupTests(unittest.TestCase):
                         self.assertIsNone(re.search(pattern, output), "A stale reply selected graphics")
                 if preview:
                     self.assertTrue(preview_ready, "Enter did not open the preview grid")
-                    transition = output[preview_start:]
+                    if zoom:
+                        self.assertIsNotNone(zoom_start, "Did not send the grid zoom shortcut")
+                    transition = output[zoom_start if zoom else preview_start:]
                     delete = transition.find(b"\x1b_Ga=d,q=2\x1b\\")
                     clear = transition.find(b"\x1b[2J")
                     title = transition.find(b"Preview Grid")
@@ -175,6 +185,9 @@ class TerminalStartupTests(unittest.TestCase):
 
     def test_warp_ssh_preview_deletes_single_image(self):
         self.run_terminal("warp", early_escape=False, preview=True)
+
+    def test_warp_ssh_grid_zoom_deletes_old_thumbnails(self):
+        self.run_terminal("warp", early_escape=False, zoom=True)
 
     def test_escape_during_probe_is_replayed(self):
         for mode in (*IMAGE, "unknown"):

@@ -336,6 +336,20 @@ static void test_zen_keeps_paused_video_paused(void) {
     g_mutex_clear(&player.state_mutex);
 }
 
+static void test_book_preview_zen_marks_layout_for_kitty_cleanup(void) {
+    PixelTermApp app = {.mode = APP_MODE_BOOK_PREVIEW};
+    InputHandler handler = {0};
+    InputEvent event = make_key_event((KeyCode)'~');
+    input_dispatch_test_reset_stubs();
+
+    input_dispatch_core_handle_event(&app, &handler, &event);
+
+    g_assert_true(app.ui_text_hidden);
+    g_assert_true(app.suppress_full_clear);
+    g_assert_true(app.needs_screen_clear);
+    g_assert_cmpint(g_input_dispatch_stub_state.render_by_mode_calls, ==, 1);
+}
+
 static void test_common_key_render_error(gconstpointer data) {
     gint key = GPOINTER_TO_INT(data);
     PixelTermApp app = {.mode = APP_MODE_SINGLE};
@@ -506,6 +520,8 @@ void register_input_dispatch_core_tests(void) {
     g_test_add_data_func("/input_dispatch_core/errors/dither", GINT_TO_POINTER('d'), test_common_key_render_error);
     g_test_add_data_func("/input_dispatch_core/errors/zen", GINT_TO_POINTER('~'), test_common_key_render_error);
     g_test_add_func("/input_dispatch_core/zen/keeps_video_paused", test_zen_keeps_paused_video_paused);
+    g_test_add_func("/input_dispatch_core/zen/book_preview_marks_layout_clear",
+                    test_book_preview_zen_marks_layout_for_kitty_cleanup);
     g_test_add_data_func("/input_dispatch_core/errors/help_open", GINT_TO_POINTER('?'), test_common_key_render_error);
     g_test_add_data_func("/input_dispatch_core/errors/info_open", GINT_TO_POINTER('i'), test_common_key_render_error);
     g_test_add_data_func("/input_dispatch_core/errors/help_close", GINT_TO_POINTER('x'), test_common_key_render_error);

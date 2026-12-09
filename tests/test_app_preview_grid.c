@@ -312,9 +312,10 @@ static void test_enter_preview_with_previous_error(void) {
     cleanup_preview_app(&app);
 }
 
-static void test_full_preview_output_failure_is_reported(void) {
+static void test_full_preview_output_failure_is_reported(gconstpointer data) {
     PixelTermApp app;
     init_preview_app(&app, 2, 20, 80, 30);
+    app.force_kitty = GPOINTER_TO_INT(data);
     app.needs_screen_clear = TRUE;
     PreviewOutput sink = {.fail_at = 1, .delivered = g_string_new(NULL)};
     FILE *stream = test_output_stream(&sink, preview_output_write);
@@ -328,6 +329,10 @@ static void test_full_preview_output_failure_is_reported(void) {
     stdout = saved;
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(app.needs_screen_clear);
+    g_assert_true(app.needs_redraw);
+    if (app.force_kitty) {
+        g_assert_cmpint(g_preview_grid_stub_state.create_grid_renderer_calls, ==, 0);
+    }
     g_assert_true(recovered);
     g_assert_cmpstr(sink.delivered->str, ==, "\033\\");
     g_string_free(sink.delivered, TRUE);
@@ -775,7 +780,8 @@ int main(int argc, char **argv) {
     g_test_add_func("/app_preview_grid/entry/previous_error", test_enter_preview_with_previous_error);
     g_test_add_func("/app_preview_grid/entry/stop_failure_keeps_display", test_enter_preview_stop_failure_keeps_display);
     g_test_add_func("/app_preview_grid/entry/transition_failure_retains_list", test_enter_preview_transition_failure_retains_list);
-    g_test_add_func("/app_preview_grid/render/full_output_failure", test_full_preview_output_failure_is_reported);
+    g_test_add_data_func("/app_preview_grid/render/full_output_failure", GINT_TO_POINTER(0), test_full_preview_output_failure_is_reported);
+    g_test_add_data_func("/app_preview_grid/render/kitty_clear_failure", GINT_TO_POINTER(1), test_full_preview_output_failure_is_reported);
     g_test_add_data_func("/app_preview_grid/entry/clear_failure_preserves_mode", GUINT_TO_POINTER(1), test_enter_preview_output_failure_preserves_mode);
     g_test_add_data_func("/app_preview_grid/entry/screen_failure_preserves_mode", GUINT_TO_POINTER(2), test_enter_preview_output_failure_preserves_mode);
     g_test_add_func("/app_preview_grid/entry/clears_kitty_before_screen",
