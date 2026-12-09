@@ -1,5 +1,9 @@
 # Changelog
 
+- v1.8.15: Fix stale thumbnails in image and book previews when using Warp over SSH.
+    - **Preview Grids**: Clear old Kitty thumbnails before redrawing image or book preview layouts so zooming and other layout changes do not leave thumbnails from the previous layout on screen.
+    - **Linux ARM64**: PDF, EPUB, and CBZ support remains temporarily unavailable in the prebuilt binary.
+
 - v1.8.14: Restore Linux ARM64 release builds. The Linux ARM64 binary temporarily omits PDF, EPUB, and CBZ support because the distribution's MuPDF package cannot link against the available cmark-gfm version.
 
 - v1.8.13 (unpublished; included in v1.8.14): Video playback controls, safer deletion, and smoother directory navigation.
