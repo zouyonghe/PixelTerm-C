@@ -539,10 +539,12 @@ static void test_book_preview_output(gconstpointer data) {
     gboolean renderer_fail = scenario & 8;
     gboolean jump = scenario & 16;
     gboolean kitty_clear = scenario & 32;
+    gboolean suppress_clear = scenario & 64;
     PixelTermApp app;
     init_book_preview_app(&app, 4, 20, 80, 30);
     app.book.preview_selected = 1;
     app.needs_screen_clear = kitty_clear;
+    app.suppress_full_clear = suppress_clear;
     app.force_kitty = kitty_clear;
     g_book_preview_stub_state.real_frame_controls = kitty_clear;
     if (jump) {
@@ -579,9 +581,14 @@ static void test_book_preview_output(gconstpointer data) {
     if (kitty_clear) {
         g_assert_true(g_str_has_prefix(attempted, "\033_Ga=d,q=2\033\\"));
         if (success) {
-            g_assert_true(g_str_has_prefix(attempted, "\033_Ga=d,q=2\033\\\033[2J"));
+            g_assert_true(g_str_has_prefix(attempted, suppress_clear
+                ? "\033_Ga=d,q=2\033\\\033[H" : "\033_Ga=d,q=2\033\\\033[2J"));
+            if (suppress_clear) g_assert_null(strstr(attempted, "\033[2J"));
+            g_assert_false(app.needs_screen_clear);
+            g_assert_false(app.suppress_full_clear);
         } else {
             g_assert_null(strstr(attempted, "\033[2J"));
+            g_assert_cmpint(app.suppress_full_clear, ==, suppress_clear);
         }
     }
     if (pending) {
@@ -751,6 +758,8 @@ int main(int argc, char **argv) {
     g_test_add_data_func("/app_preview_book/output/full_success", GINT_TO_POINTER(4), test_book_preview_output);
     g_test_add_data_func("/app_preview_book/output/kitty_clear_before_redraw", GINT_TO_POINTER(36), test_book_preview_output);
     g_test_add_data_func("/app_preview_book/output/kitty_clear_failure", GINT_TO_POINTER(32), test_book_preview_output);
+    g_test_add_data_func("/app_preview_book/output/kitty_clear_with_ansi_clear_suppressed", GINT_TO_POINTER(100), test_book_preview_output);
+    g_test_add_data_func("/app_preview_book/output/kitty_clear_failure_with_ansi_clear_suppressed", GINT_TO_POINTER(96), test_book_preview_output);
     g_test_add_data_func("/app_preview_book/output/selection_success", GINT_TO_POINTER(5), test_book_preview_output);
     g_test_add_data_func("/app_preview_book/output/renderer_failure", GINT_TO_POINTER(8), test_book_preview_output);
     g_test_add_data_func("/app_preview_book/output/full_jump_failure", GINT_TO_POINTER(16), test_book_preview_output);

@@ -831,6 +831,12 @@ ErrorCode app_render_book_preview(PixelTermApp *app) {
         return renderer_error != ERROR_NONE ? renderer_error : ERROR_MEMORY_ALLOC;
     }
 
+    // Suppressing the ANSI erase does not preserve the old Kitty layout.
+    if (app->needs_screen_clear && !ui_clear_kitty_images(app)) {
+        renderer_destroy(renderer);
+        return ERROR_OUTPUT_IO;
+    }
+
     if (app->suppress_full_clear) {
         app->suppress_full_clear = FALSE;
         printf("\033[H\033[0m");
@@ -839,10 +845,6 @@ ErrorCode app_render_book_preview(PixelTermApp *app) {
         }
         app->needs_screen_clear = FALSE;
     } else if (app->needs_screen_clear) {
-        if (!ui_clear_kitty_images(app)) {
-            renderer_destroy(renderer);
-            return ERROR_OUTPUT_IO;
-        }
         printf("\033[2J\033[H\033[0m");
         app->needs_screen_clear = FALSE;
     } else {
