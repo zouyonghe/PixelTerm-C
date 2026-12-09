@@ -257,7 +257,7 @@ static gboolean handle_key_press_common(PixelTermApp *app,
                 }
                 if (app_is_book_preview_mode(app)) {
                     app->suppress_full_clear = TRUE;
-                    app->needs_screen_clear = FALSE;
+                    app->needs_screen_clear = TRUE;
                 } else if (app_is_preview_mode(app)) {
                     app->needs_screen_clear = TRUE;
                 } else if (!info_was_visible) {

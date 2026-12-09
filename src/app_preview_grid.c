@@ -690,6 +690,7 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
     if (app->needs_screen_clear) {
         // An ANSI screen clear can leave Kitty placements from the old layout visible.
         if (!ui_clear_kitty_images(app)) {
+            app->needs_redraw = TRUE;
             return ERROR_OUTPUT_IO;
         }
         printf("\033[2J\033[H\033[0m"); // Clear screen and move cursor to top-left

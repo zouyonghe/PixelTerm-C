@@ -329,7 +329,7 @@ static void test_full_preview_output_failure_is_reported(gconstpointer data) {
     stdout = saved;
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(app.needs_screen_clear);
-    g_assert_cmpint(app.needs_redraw, ==, !app.force_kitty);
+    g_assert_true(app.needs_redraw);
     if (app.force_kitty) {
         g_assert_cmpint(g_preview_grid_stub_state.create_grid_renderer_calls, ==, 0);
     }

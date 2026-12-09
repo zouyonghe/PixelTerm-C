@@ -575,7 +575,7 @@ static void test_book_preview_output(gconstpointer data) {
     g_assert_true(recovered);
     g_assert_cmpstr(sink.delivered->str, ==, success || renderer_fail ? "" : pending ? "\033\\pending-book" : "\033\\");
     if (!success) {
-        g_assert_cmpint(app.needs_redraw, ==, !kitty_clear);
+        g_assert_true(app.needs_redraw);
         g_assert_true(app.needs_screen_clear);
     }
     if (kitty_clear) {
