@@ -445,6 +445,7 @@ ErrorCode app_book_preview_scroll_pages(PixelTermApp *app, gint direction) {
 
 ErrorCode app_delete_current_image(PixelTermApp *app) {
     g_input_dispatch_stub_state.delete_calls++;
+    if (app) app->delete_error_errno = g_input_dispatch_stub_state.delete_errno;
     if (g_input_dispatch_stub_state.delete_result == ERROR_NONE && app && app->total_images > 0) {
         app->total_images--;
         if (app->total_images <= 0) {

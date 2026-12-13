@@ -62,6 +62,24 @@ static gint delete_prompt_row(const PixelTermApp *app) {
 
 static void delete_current_image_and_refresh(PixelTermApp *app);
 
+static void app_show_delete_error(PixelTermApp *app) {
+    if (!app || app->last_error == ERROR_OUTPUT_IO || app->delete_error_errno == 0) {
+        return;
+    }
+
+    gchar *message = g_strdup_printf("Delete failed: %s", g_strerror(app->delete_error_errno));
+    gchar *safe_message = sanitize_for_terminal(message);
+    gint row = MAX(1, app->term_height > 0 ? app->term_height - 1 : 23);
+    gchar *output = g_strdup_printf("\033[%d;1H\033[2K%s", row, safe_message);
+    gboolean submitted = terminal_output_write(output, strlen(output));
+    if (!submitted) {
+        app->last_error = ERROR_OUTPUT_IO;
+    }
+    g_free(output);
+    g_free(safe_message);
+    g_free(message);
+}
+
 static void clear_delete_target(PixelTermApp *app) {
     g_clear_pointer(&app->delete_pending_filepath, g_free);
     app->delete_pending_device = 0;
@@ -136,7 +154,8 @@ static void handle_delete_current_in_preview(PixelTermApp *app) {
         if (app->current_index >= app->total_images) app->current_index = app->total_images - 1;
         app->preview.selected = app->current_index;
         app->needs_screen_clear = TRUE;
-        record_dispatch_error(app, app_render_preview_grid(app));
+        if (record_dispatch_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) return;
+        app_show_delete_error(app);
     } else {
         if (record_dispatch_error(app, app_transition_mode(app, APP_MODE_SINGLE)) != ERROR_NONE) return;
         app->needs_screen_clear = TRUE;
@@ -189,7 +208,8 @@ static void delete_current_image_and_refresh(PixelTermApp *app) {
     ErrorCode err = record_dispatch_error(app, app_delete_current_image(app));
     if (err == ERROR_OUTPUT_IO) return;
     if (err != ERROR_NONE) {
-        record_dispatch_error(app, app_render_by_mode(app));
+        if (record_dispatch_error(app, app_render_by_mode(app)) == ERROR_OUTPUT_IO) return;
+        app_show_delete_error(app);
         return;
     }
 

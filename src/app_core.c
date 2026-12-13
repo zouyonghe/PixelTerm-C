@@ -6,6 +6,7 @@
 #include "browser.h"
 #include "preload_control.h"
 
+#include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -332,6 +333,7 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
     if (!app || !app_has_images(app)) {
         return ERROR_INVALID_IMAGE;
     }
+    app->delete_error_errno = 0;
 
     GList *current_link = app_get_current_image_link(app);
     const gchar *filepath = current_link ? (const gchar*)current_link->data : NULL;
@@ -342,6 +344,7 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
     // Safety guard: refuse to delete symlinks or files outside current directory
     struct stat st;
     if (lstat(filepath, &st) != 0) {
+        app->delete_error_errno = errno;
         return ERROR_FILE_NOT_FOUND;
     }
     if (S_ISLNK(st.st_mode)) {
@@ -352,6 +355,7 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
          g_strcmp0(app->delete_pending_filepath, filepath) != 0 ||
          st.st_dev != app->delete_pending_device ||
          st.st_ino != app->delete_pending_inode)) {
+        app->delete_error_errno = ESTALE;
         return ERROR_INVALID_IMAGE;
     }
     gchar *canonical_file = g_canonicalize_filename(filepath, NULL);
@@ -375,8 +379,10 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
 
     // Remove file
     if (unlink(filepath) != 0) {
+        app->delete_error_errno = errno;
         return ERROR_FILE_NOT_FOUND;
     }
+    app->delete_error_errno = 0;
 
     // Remove from file list
     if (current_link) {

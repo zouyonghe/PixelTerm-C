@@ -165,6 +165,7 @@ typedef struct {
     dev_t delete_pending_device;
     ino_t delete_pending_inode;
     gboolean delete_pending_identity_valid;
+    gint delete_error_errno;
     gint last_render_top_row;    // Single-view image top row for overlays
     gint last_render_height;     // Single-view image height for overlays
     gdouble image_zoom;          // Zoom factor for single image view

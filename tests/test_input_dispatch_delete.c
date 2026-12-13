@@ -228,6 +228,35 @@ static ssize_t prompt_sink_write(void *data, const char *bytes, size_t length) {
     return (ssize_t)length;
 }
 
+static void test_delete_error_is_shown_after_redraw(void) {
+    PixelTermApp app = {
+        .mode = APP_MODE_SINGLE,
+        .total_images = 2,
+        .delete_pending = TRUE,
+        .term_width = 80,
+        .term_height = 24,
+    };
+    InputEvent confirm = make_key_event((KeyCode)'y');
+    PromptSink sink = {.bytes = g_string_new(NULL)};
+    FILE *stream = test_output_stream(&sink, prompt_sink_write);
+    g_assert_nonnull(stream);
+    input_dispatch_test_reset_stubs();
+    g_input_dispatch_stub_state.delete_result = ERROR_FILE_NOT_FOUND;
+    g_input_dispatch_stub_state.delete_errno = EACCES;
+    FILE *saved = stdout;
+    fflush(saved);
+    stdout = stream;
+
+    g_assert_true(input_dispatch_handle_delete_request(&app, &confirm));
+    g_assert_true(terminal_output_flush());
+
+    fclose(stream);
+    stdout = saved;
+    g_assert_nonnull(strstr(sink.bytes->str, "Delete failed: Permission denied"));
+    g_assert_cmpint(g_input_dispatch_stub_state.render_by_mode_calls, ==, 1);
+    g_string_free(sink.bytes, TRUE);
+}
+
 static void test_delete_prompt_failed_output(gconstpointer data) {
     gboolean buffered = GPOINTER_TO_INT(data);
     PixelTermApp app = {.mode = APP_MODE_SINGLE, .total_images = 2};
@@ -314,6 +343,8 @@ void register_input_dispatch_delete_tests(void) {
                     test_delete_request_cancels_pending_on_other_key);
     g_test_add_func("/input_dispatch_delete/request/repeat_does_not_confirm",
                     test_delete_request_repeat_does_not_confirm);
+    g_test_add_func("/input_dispatch_delete/errors/shows_delete_failure",
+                    test_delete_error_is_shown_after_redraw);
     g_test_add_func("/input_dispatch_delete/request/executes_single_mode_delete_after_confirmation",
                     test_delete_request_executes_single_mode_delete_after_confirmation);
     g_test_add_func("/input_dispatch_delete/request/executes_preview_delete_after_confirmation",

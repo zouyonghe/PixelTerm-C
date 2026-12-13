@@ -376,6 +376,26 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
     g_free(dir);
 }
 
+static void test_delete_current_image_preserves_errno(void) {
+    gchar *dir = create_temp_dir();
+    gchar *path = g_build_filename(dir, "folder.png", NULL);
+    g_assert_cmpint(g_mkdir(path, 0700), ==, 0);
+    PixelTermApp app = {
+        .image_files = g_list_append(NULL, g_strdup(path)),
+        .current_directory = g_strdup(dir),
+        .total_images = 1,
+    };
+
+    g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_FILE_NOT_FOUND);
+    g_assert_cmpint(app.delete_error_errno, ==, EISDIR);
+    g_assert_true(g_file_test(path, G_FILE_TEST_IS_DIR));
+
+    g_list_free_full(app.image_files, g_free);
+    g_free(app.current_directory);
+    g_free(path);
+    g_free(dir);
+}
+
 static gchar *create_dir_in_dir(const gchar *dir, const gchar *name) {
     gchar *path = g_build_filename(dir, name, NULL);
     g_assert_cmpint(g_mkdir(path, 0700), ==, 0);
@@ -1439,6 +1459,8 @@ int main(int argc, char **argv) {
     g_test_add_func("/app_core/open_book/failure_preserves_book", test_open_book_failure_preserves_book);
     g_test_add_func("/app_core/delete_current_image/preserves_replacement_file",
                     test_delete_confirmation_preserves_replacement_file);
+    g_test_add_func("/app_core/delete_current_image/preserves_errno",
+                    test_delete_current_image_preserves_errno);
     g_test_add_data_func("/app_file_manager/open/image_invalid_render", GINT_TO_POINTER(136), test_open_loaded_file_output);
     g_test_add_data_func("/app_file_manager/open/book_invalid_render", GINT_TO_POINTER(137), test_open_loaded_file_output);
     g_test_add_data_func("/app_file_manager/open/image_invalid_render_redraw_failure", GINT_TO_POINTER(200), test_open_loaded_file_output);
