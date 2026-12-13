@@ -188,6 +188,7 @@ static void test_delete_request_executes_single_mode_delete_after_confirmation(v
 
 static void test_delete_request_expires(void) {
     PixelTermApp app = {.mode = APP_MODE_SINGLE, .total_images = 1};
+    gchar *directory = create_delete_test_gallery(&app, 1);
     InputEvent arm = make_key_event((KeyCode)'r');
     InputEvent confirm = make_key_event((KeyCode)'y');
     input_dispatch_test_reset_stubs();
@@ -197,6 +198,7 @@ static void test_delete_request_expires(void) {
     g_assert_true(input_dispatch_handle_delete_request(&app, &confirm));
     g_assert_false(app.delete_pending);
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
+    remove_delete_test_gallery(&app, directory);
 }
 
 static void test_resize_cancels_delete_confirmation(void) {
