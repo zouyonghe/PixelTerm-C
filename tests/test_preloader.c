@@ -459,7 +459,18 @@ static void test_preloader_cache_add_enforces_limit_after_insert(void) {
     preloader_destroy(preloader);
 }
 
+static void test_preloader_has_pending_task_rejects_null_inputs(void) {
+    g_assert_false(preloader_has_pending_task(NULL, "image.png", 10, 5));
+
+    ImagePreloader *preloader = preloader_create();
+    g_assert_nonnull(preloader);
+    g_assert_false(preloader_has_pending_task(preloader, NULL, 10, 5));
+    preloader_destroy(preloader);
+}
+
 void register_preloader_tests(void) {
+    g_test_add_func("/preloader/has_pending_task/rejects_null_inputs",
+                    test_preloader_has_pending_task_rejects_null_inputs);
     g_test_add_func("/preloader/get_cached_image/caller_owned_copy",
                     test_preloader_get_cached_image_returns_caller_owned_copy);
     g_test_add_func("/preloader/get_cached_image/miss_returns_null",

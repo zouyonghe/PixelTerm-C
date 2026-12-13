@@ -392,6 +392,10 @@ static gboolean preload_task_matches(const PreloadTask *task, const char *filepa
 
 gboolean preloader_has_pending_task(ImagePreloader *preloader, const char *filepath,
                                     gint target_width, gint target_height) {
+    if (!preloader || !filepath) {
+        return FALSE;
+    }
+
     g_mutex_lock(&preloader->mutex);
     preloader_normalize_dims(preloader, &target_width, &target_height);
     gboolean pending = preload_task_matches(preloader->active_task, filepath,
