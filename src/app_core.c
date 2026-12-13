@@ -349,6 +349,8 @@ static int app_remove_confirmed_file(PixelTermApp *app, const char *parent, cons
     int dir = open(parent, O_SEARCH | O_DIRECTORY | O_CLOEXEC);
 #elif defined(O_PATH)
     int dir = open(parent, O_PATH | O_DIRECTORY | O_CLOEXEC);
+#elif defined(O_EXEC)
+    int dir = open(parent, O_EXEC | O_DIRECTORY | O_CLOEXEC);
 #else
     int dir = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 #endif
@@ -414,11 +416,11 @@ done:
     return error;
 }
 
-ErrorCode app_delete_current_image(PixelTermApp *app) {
+ErrorCode app_delete_current_image(PixelTermApp *app, gint *out_errno) {
+    if (out_errno) *out_errno = 0;
     if (!app) {
         return ERROR_INVALID_IMAGE;
     }
-    app->delete_error_errno = 0;
     g_clear_pointer(&app->delete_recovery_path, g_free);
     if (!app_has_images(app)) {
         return ERROR_INVALID_IMAGE;
@@ -432,7 +434,7 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
 
     if (!app->delete_pending || !app->delete_pending_identity_valid ||
         g_strcmp0(app->delete_pending_filepath, filepath) != 0) {
-        app->delete_error_errno = ESTALE;
+        if (out_errno) *out_errno = ESTALE;
         return ERROR_INVALID_IMAGE;
     }
     gchar *parent = g_path_get_dirname(filepath);
@@ -444,16 +446,17 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
     g_free(canonical_dir);
     if (!allowed) {
         g_free(parent);
-        app->delete_error_errno = EPERM;
+        if (out_errno) *out_errno = EPERM;
         return ERROR_INVALID_IMAGE;
     }
 
     gchar *name = g_path_get_basename(filepath);
-    app->delete_error_errno = app_remove_confirmed_file(app, parent, name);
+    gint fs_error = app_remove_confirmed_file(app, parent, name);
     g_free(name);
     g_free(parent);
-    if (app->delete_error_errno) {
-        return app->delete_error_errno == ESTALE || app->delete_error_errno == ELOOP
+    if (fs_error) {
+        if (out_errno) *out_errno = fs_error;
+        return fs_error == ESTALE || fs_error == ELOOP
             ? ERROR_INVALID_IMAGE : ERROR_FILE_NOT_FOUND;
     }
     // Remove from file list

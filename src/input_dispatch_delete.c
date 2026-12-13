@@ -63,15 +63,15 @@ static gint delete_prompt_row(const PixelTermApp *app) {
 
 static void delete_current_image_and_refresh(PixelTermApp *app);
 
-static void app_show_delete_error(PixelTermApp *app) {
-    if (!app || app->last_error == ERROR_OUTPUT_IO || app->delete_error_errno == 0) {
+static void app_show_delete_error(PixelTermApp *app, gint fs_error) {
+    if (!app || app->last_error == ERROR_OUTPUT_IO || fs_error == 0) {
         return;
     }
 
     gchar *message = app->delete_recovery_path
-        ? g_strdup_printf("Delete failed: %s; retained in %s", g_strerror(app->delete_error_errno),
+        ? g_strdup_printf("Delete failed: %s; retained in %s", g_strerror(fs_error),
                           app->delete_recovery_path)
-        : g_strdup_printf("Delete failed: %s", g_strerror(app->delete_error_errno));
+        : g_strdup_printf("Delete failed: %s", g_strerror(fs_error));
     gchar *safe_message = sanitize_for_terminal(message);
     gint row = MAX(1, app->term_height > 0 ? app->term_height - 1 : 23);
     gchar *output = g_strdup_printf("\033[%d;1H\033[2K%s", row, safe_message);
@@ -154,9 +154,10 @@ ErrorCode input_dispatch_cancel_delete_request(PixelTermApp *app) {
 }
 
 static void handle_delete_current_in_preview(PixelTermApp *app) {
+    gint fs_error = 0;
     if (app_has_images(app)) {
         app->current_index = app->preview.selected;
-        if (record_dispatch_error(app, app_delete_current_image(app)) == ERROR_OUTPUT_IO) return;
+        if (record_dispatch_error(app, app_delete_current_image(app, &fs_error)) == ERROR_OUTPUT_IO) return;
     }
 
     if (app_has_images(app)) {
@@ -165,7 +166,7 @@ static void handle_delete_current_in_preview(PixelTermApp *app) {
         app->preview.selected = app->current_index;
         app->needs_screen_clear = TRUE;
         if (record_dispatch_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) return;
-        app_show_delete_error(app);
+        app_show_delete_error(app, fs_error);
     } else {
         if (record_dispatch_error(app, app_transition_mode(app, APP_MODE_SINGLE)) != ERROR_NONE) return;
         app->needs_screen_clear = TRUE;
@@ -223,11 +224,12 @@ static void delete_current_image_and_refresh(PixelTermApp *app) {
         return;
     }
 
-    ErrorCode err = record_dispatch_error(app, app_delete_current_image(app));
+    gint fs_error;
+    ErrorCode err = record_dispatch_error(app, app_delete_current_image(app, &fs_error));
     if (err == ERROR_OUTPUT_IO) return;
     if (err != ERROR_NONE) {
         if (record_dispatch_error(app, app_render_by_mode(app)) == ERROR_OUTPUT_IO) return;
-        app_show_delete_error(app);
+        app_show_delete_error(app, fs_error);
         return;
     }
 

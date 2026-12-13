@@ -432,5 +432,6 @@ void input_dispatch_core_process_animations(PixelTermApp *app) {
 }
 
 void input_dispatch_core_pause_video_for_resize(PixelTermApp *app) {
+    if (input_dispatch_cancel_delete_request(app) == ERROR_OUTPUT_IO) return;
     app_pause_video_for_resize(app);
 }

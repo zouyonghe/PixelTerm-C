@@ -168,7 +168,6 @@ typedef struct {
     dev_t delete_pending_parent_device;
     ino_t delete_pending_parent_inode;
     gboolean delete_pending_identity_valid;
-    gint delete_error_errno;
     gchar *delete_recovery_path;
     gint last_render_top_row;    // Single-view image top row for overlays
     gint last_render_height;     // Single-view image height for overlays

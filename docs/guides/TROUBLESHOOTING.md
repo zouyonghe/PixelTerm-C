@@ -2,6 +2,10 @@
 
 *English | [中文](TROUBLESHOOTING_zh.md) | [日本語](TROUBLESHOOTING_ja.md)*
 
+## A file disappeared after PixelTerm was interrupted during deletion
+
+Show hidden files in the media folder and look for `.pixelterm-delete-*` directories. PixelTerm temporarily moves a file there under its original name before verifying and removing it. Once the PixelTerm instance that was deleting the file has exited, move the retained file back to the media folder. If its original name is now taken, restore it under a different name. Restarting PixelTerm leaves retained files untouched.
+
 ## No image or video appears
 
 - Try an explicit protocol override:

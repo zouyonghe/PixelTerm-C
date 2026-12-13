@@ -130,6 +130,20 @@ static void test_delete_request_expires(void) {
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
 }
 
+static void test_resize_cancels_delete_confirmation(void) {
+    PixelTermApp app = {.mode = APP_MODE_SINGLE, .total_images = 1};
+    InputEvent arm = make_key_event((KeyCode)'r');
+    InputEvent confirm = make_key_event((KeyCode)'y');
+    input_dispatch_test_reset_stubs();
+    g_assert_true(input_dispatch_handle_delete_request(&app, &arm));
+
+    input_dispatch_core_pause_video_for_resize(&app);
+
+    g_assert_false(app.delete_pending);
+    g_assert_false(input_dispatch_handle_delete_request(&app, &confirm));
+    g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
+}
+
 static void test_mouse_navigation_cancels_delete_confirmation(void) {
     PixelTermApp app = {.mode = APP_MODE_SINGLE, .total_images = 2};
     InputHandler input = {0};
@@ -276,7 +290,8 @@ static ssize_t prompt_sink_write(void *data, const char *bytes, size_t length) {
     return (ssize_t)length;
 }
 
-static void test_delete_error_is_shown_after_redraw(void) {
+static void test_delete_error_is_shown_after_redraw(gconstpointer data) {
+    gint fs_error = GPOINTER_TO_INT(data);
     PixelTermApp app = {
         .mode = APP_MODE_SINGLE,
         .total_images = 2,
@@ -290,7 +305,7 @@ static void test_delete_error_is_shown_after_redraw(void) {
     g_assert_nonnull(stream);
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.delete_result = ERROR_FILE_NOT_FOUND;
-    g_input_dispatch_stub_state.delete_errno = EACCES;
+    g_input_dispatch_stub_state.delete_errno = fs_error;
     g_input_dispatch_stub_state.render_by_mode_payload = "[redraw complete]";
     FILE *saved = stdout;
     fflush(saved);
@@ -301,7 +316,7 @@ static void test_delete_error_is_shown_after_redraw(void) {
 
     fclose(stream);
     stdout = saved;
-    gchar *expected = g_strdup_printf("Delete failed: %s", g_strerror(EACCES));
+    gchar *expected = g_strdup_printf("Delete failed: %s", g_strerror(fs_error));
     const gchar *redraw = strstr(sink.bytes->str, "[redraw complete]");
     g_assert_nonnull(redraw);
     g_assert_nonnull(strstr(redraw, expected));
@@ -378,8 +393,10 @@ void register_input_dispatch_delete_tests(void) {
     g_test_add_data_func("/input_dispatch_delete/prompt_failure/unbuffered", GINT_TO_POINTER(FALSE), test_delete_prompt_failed_output);
     g_test_add_data_func("/input_dispatch_delete/cancel_failure/single", GINT_TO_POINTER(APP_MODE_SINGLE), test_delete_prompt_cancel_failure_stops_dispatch);
     g_test_add_data_func("/input_dispatch_delete/cancel_failure/unsupported", GINT_TO_POINTER(APP_MODE_FILE_MANAGER), test_delete_prompt_cancel_failure_stops_dispatch);
-    g_test_add_func("/input_dispatch_delete/errors/shows_delete_failure",
-                    test_delete_error_is_shown_after_redraw);
+    g_test_add_data_func("/input_dispatch_delete/errors/shows_permission_denied",
+                         GINT_TO_POINTER(EACCES), test_delete_error_is_shown_after_redraw);
+    g_test_add_data_func("/input_dispatch_delete/errors/shows_read_only_filesystem",
+                         GINT_TO_POINTER(EROFS), test_delete_error_is_shown_after_redraw);
 #endif
     g_test_add_data_func("/input_dispatch_delete/errors/preview_render", GINT_TO_POINTER(0), test_delete_output_errors);
     g_test_add_data_func("/input_dispatch_delete/errors/preview_entry", GINT_TO_POINTER(1), test_delete_output_errors);
@@ -401,6 +418,8 @@ void register_input_dispatch_delete_tests(void) {
     g_test_add_func("/input_dispatch_delete/request/captures_preview_selection",
                     test_preview_delete_confirmation_captures_selected_image);
     g_test_add_func("/input_dispatch_delete/request/expires", test_delete_request_expires);
+    g_test_add_func("/input_dispatch_delete/request/resize_cancels",
+                    test_resize_cancels_delete_confirmation);
     g_test_add_func("/input_dispatch_delete/request/executes_single_mode_delete_after_confirmation",
                     test_delete_request_executes_single_mode_delete_after_confirmation);
     g_test_add_func("/input_dispatch_delete/request/executes_preview_delete_after_confirmation",

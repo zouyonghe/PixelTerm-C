@@ -369,26 +369,33 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
     gchar *replacement = write_file_in_dir(dir, "image.png", (const guint8 *)"replacement", 11);
     g_free(replacement);
 
-    g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_INVALID_IMAGE);
-    g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
+    gint fs_error;
+    g_assert_cmpint(app_delete_current_image(&app, &fs_error), ==, ERROR_INVALID_IMAGE);
+    g_assert_cmpint(fs_error, ==, ESTALE);
+    gchar *contents = NULL;
+    gsize length;
+    g_assert_true(g_file_get_contents(path, &contents, &length, NULL));
+    g_assert_cmpmem(contents, length, "replacement", sizeof("replacement") - 1);
+    g_free(contents);
     g_assert_cmpint(app.total_images, ==, 1);
 
     g_assert_cmpint(g_remove(path), ==, 0);
     g_assert_cmpint(g_rename(original_path, path), ==, 0);
     app.delete_pending = FALSE;
-    g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_INVALID_IMAGE);
+    g_assert_cmpint(app_delete_current_image(&app, NULL), ==, ERROR_INVALID_IMAGE);
     g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
     app.delete_pending = TRUE;
     app.delete_pending_identity_valid = FALSE;
-    g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_INVALID_IMAGE);
+    g_assert_cmpint(app_delete_current_image(&app, NULL), ==, ERROR_INVALID_IMAGE);
     g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
     app.delete_pending_identity_valid = TRUE;
-#if defined(O_SEARCH) || defined(O_PATH)
+#if defined(O_SEARCH) || defined(O_PATH) || defined(O_EXEC)
     g_assert_cmpint(g_chmod(dir, 0300), ==, 0);
 #endif
-    ErrorCode result = app_delete_current_image(&app);
+    ErrorCode result = app_delete_current_image(&app, &fs_error);
     g_assert_cmpint(g_chmod(dir, 0700), ==, 0);
     g_assert_cmpint(result, ==, ERROR_NONE);
+    g_assert_cmpint(fs_error, ==, 0);
     g_assert_false(g_file_test(path, G_FILE_TEST_EXISTS));
     g_assert_cmpint(app.total_images, ==, 0);
     GDir *remaining = g_dir_open(dir, 0, NULL);
@@ -424,8 +431,9 @@ static void test_delete_current_image_preserves_errno(void) {
         .delete_pending_identity_valid = TRUE,
     };
 
-    g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_FILE_NOT_FOUND);
-    g_assert_true(app.delete_error_errno == EISDIR || app.delete_error_errno == EPERM);
+    gint fs_error;
+    g_assert_cmpint(app_delete_current_image(&app, &fs_error), ==, ERROR_FILE_NOT_FOUND);
+    g_assert_true(fs_error == EISDIR || fs_error == EPERM);
     g_assert_true(g_file_test(path, G_FILE_TEST_IS_DIR));
 
     g_list_free_full(app.image_files, g_free);

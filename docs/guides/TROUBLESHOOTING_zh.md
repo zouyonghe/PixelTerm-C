@@ -2,6 +2,10 @@
 
 *[English](TROUBLESHOOTING.md) | 中文 | [日本語](TROUBLESHOOTING_ja.md)*
 
+## 删除期间 PixelTerm 意外退出，找不到文件
+
+在媒体目录中显示隐藏文件，查找 `.pixelterm-delete-*` 目录。PixelTerm 删除前会先把文件以原名移入该目录，再核对身份。确认执行删除的 PixelTerm 实例已退出后，可将暂存文件移回媒体目录。若原名已被占用，请用其他文件名恢复。重启 PixelTerm 不会改动暂存文件。
+
 ## 看不到图片或视频输出
 
 - 先尝试显式指定协议：

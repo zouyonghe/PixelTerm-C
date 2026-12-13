@@ -87,7 +87,7 @@ ErrorCode app_refresh_display(PixelTermApp *app) {
 }
 
 void app_process_async_render(PixelTermApp *app) {
-    if (!app || !app->async.image_pending) {
+    if (!app || !app->async.image_pending || app->delete_pending) {
         return;
     }
     if (!app_is_single_mode(app)) {
