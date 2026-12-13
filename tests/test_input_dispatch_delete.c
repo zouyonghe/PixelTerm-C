@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #define _DARWIN_C_SOURCE
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <errno.h>
 
 #include <string.h>
@@ -19,8 +20,57 @@ static InputEvent make_key_event(KeyCode key_code) {
     return event;
 }
 
+static gchar *create_delete_test_gallery(PixelTermApp *app, gint count) {
+    GError *error = NULL;
+    gchar *directory = g_dir_make_tmp("pixelterm-delete-dispatch-XXXXXX", &error);
+    g_assert_no_error(error);
+    g_assert_nonnull(directory);
+    app->current_directory = g_strdup(directory);
+    app->total_images = count;
+    for (gint index = 0; index < count; index++) {
+        gchar *name = g_strdup_printf("image-%d.png", index);
+        gchar *path = g_build_filename(directory, name, NULL);
+        g_assert_true(g_file_set_contents(path, "regular-image", -1, &error));
+        g_assert_no_error(error);
+        app->image_files = g_list_append(app->image_files, path);
+        g_free(name);
+    }
+    return directory;
+}
+
+static void remove_delete_test_gallery(PixelTermApp *app, gchar *directory) {
+    GDir *dir = g_dir_open(directory, 0, NULL);
+    g_assert_nonnull(dir);
+    const gchar *name;
+    while ((name = g_dir_read_name(dir))) {
+        gchar *path = g_build_filename(directory, name, NULL);
+        if (g_file_test(path, G_FILE_TEST_IS_DIR)) {
+            GDir *staging = g_dir_open(path, 0, NULL);
+            if (staging) {
+                const gchar *entry;
+                while ((entry = g_dir_read_name(staging))) {
+                    gchar *nested = g_build_filename(path, entry, NULL);
+                    g_remove(nested);
+                    g_free(nested);
+                }
+                g_dir_close(staging);
+            }
+            g_rmdir(path);
+        } else {
+            g_remove(path);
+        }
+        g_free(path);
+    }
+    g_dir_close(dir);
+    g_rmdir(directory);
+    g_list_free_full(app->image_files, g_free);
+    g_free(app->current_directory);
+    g_free(directory);
+}
+
 static void test_delete_request_arms_in_supported_single_mode(void) {
     PixelTermApp app = {0};
+    gchar *directory = create_delete_test_gallery(&app, 1);
     InputEvent event = make_key_event((KeyCode)'r');
 
     input_dispatch_test_reset_stubs();
@@ -29,6 +79,7 @@ static void test_delete_request_arms_in_supported_single_mode(void) {
     g_assert_true(input_dispatch_handle_delete_request(&app, &event));
     g_assert_true(app.delete_pending);
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
+    remove_delete_test_gallery(&app, directory);
 }
 
 static void test_delete_request_ignored_in_unsupported_modes(void) {
@@ -48,6 +99,7 @@ static void test_delete_request_ignored_in_unsupported_modes(void) {
 
 static void test_delete_request_cancels_pending_on_other_key(void) {
     PixelTermApp app = {0};
+    gchar *directory = create_delete_test_gallery(&app, 1);
     InputEvent arm = make_key_event((KeyCode)'r');
     InputEvent cancel = make_key_event(KEY_ESCAPE);
 
@@ -60,10 +112,12 @@ static void test_delete_request_cancels_pending_on_other_key(void) {
     g_assert_true(input_dispatch_handle_delete_request(&app, &cancel));
     g_assert_false(app.delete_pending);
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
+    remove_delete_test_gallery(&app, directory);
 }
 
 static void test_delete_request_repeat_does_not_confirm(void) {
     PixelTermApp app = {.mode = APP_MODE_SINGLE, .total_images = 3};
+    gchar *directory = create_delete_test_gallery(&app, 3);
     InputEvent repeat = make_key_event((KeyCode)'r');
 
     input_dispatch_test_reset_stubs();
@@ -74,6 +128,7 @@ static void test_delete_request_repeat_does_not_confirm(void) {
 
     g_assert_false(app.delete_pending);
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
+    remove_delete_test_gallery(&app, directory);
 }
 
 static void test_preview_delete_confirmation_captures_selected_image(void) {
@@ -113,6 +168,7 @@ static void test_preview_delete_confirmation_captures_selected_image(void) {
 
 static void test_delete_request_executes_single_mode_delete_after_confirmation(void) {
     PixelTermApp app = {0};
+    gchar *directory = create_delete_test_gallery(&app, 3);
     InputEvent arm = make_key_event((KeyCode)'r');
     InputEvent confirm = make_key_event((KeyCode)'y');
 
@@ -127,6 +183,7 @@ static void test_delete_request_executes_single_mode_delete_after_confirmation(v
     g_assert_false(app.delete_pending);
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 1);
     g_assert_cmpint(g_input_dispatch_stub_state.render_by_mode_calls, ==, 1);
+    remove_delete_test_gallery(&app, directory);
 }
 
 static void test_delete_request_expires(void) {
@@ -144,6 +201,7 @@ static void test_delete_request_expires(void) {
 
 static void test_resize_cancels_delete_confirmation(void) {
     PixelTermApp app = {.mode = APP_MODE_SINGLE, .total_images = 1};
+    gchar *directory = create_delete_test_gallery(&app, 1);
     InputEvent arm = make_key_event((KeyCode)'r');
     InputEvent confirm = make_key_event((KeyCode)'y');
     input_dispatch_test_reset_stubs();
@@ -154,10 +212,12 @@ static void test_resize_cancels_delete_confirmation(void) {
     g_assert_false(app.delete_pending);
     g_assert_false(input_dispatch_handle_delete_request(&app, &confirm));
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
+    remove_delete_test_gallery(&app, directory);
 }
 
 static void test_mouse_navigation_cancels_delete_confirmation(void) {
     PixelTermApp app = {.mode = APP_MODE_SINGLE, .total_images = 2};
+    gchar *directory = create_delete_test_gallery(&app, 2);
     InputHandler input = {0};
     InputEvent arm = make_key_event((KeyCode)'r');
     InputEvent confirm = make_key_event((KeyCode)'y');
@@ -174,10 +234,12 @@ static void test_mouse_navigation_cancels_delete_confirmation(void) {
     input_dispatch_core_handle_event(&app, &input, &confirm);
 
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
+    remove_delete_test_gallery(&app, directory);
 }
 
 static void test_delete_request_executes_preview_delete_after_confirmation(void) {
     PixelTermApp app = {0};
+    gchar *directory = create_delete_test_gallery(&app, 4);
     InputEvent arm = make_key_event((KeyCode)'r');
     InputEvent confirm = make_key_event((KeyCode)'y');
 
@@ -186,11 +248,6 @@ static void test_delete_request_executes_preview_delete_after_confirmation(void)
     app.total_images = 4;
     app.current_index = 0;
     app.preview.selected = 2;
-    for (gint i = 0; i < app.total_images; i++) {
-        app.image_files = g_list_prepend(app.image_files, g_strdup_printf("image-%d.png", i));
-    }
-    app.image_files = g_list_reverse(app.image_files);
-
     g_assert_true(input_dispatch_handle_delete_request(&app, &arm));
     g_assert_true(input_dispatch_handle_delete_request(&app, &confirm));
 
@@ -200,15 +257,18 @@ static void test_delete_request_executes_preview_delete_after_confirmation(void)
     g_assert_cmpint(app.preview.selected, ==, 2);
     g_assert_cmpint(g_input_dispatch_stub_state.preview_render_calls, ==, 1);
     g_assert_true(input_dispatch_handle_delete_request(&app, &arm));
-    g_assert_cmpstr(app.delete_pending_filepath, ==, "image-3.png");
+    gchar *expected_path = g_build_filename(directory, "image-3.png", NULL);
+    g_assert_cmpstr(app.delete_pending_filepath, ==, expected_path);
+    g_free(expected_path);
     g_assert_true(input_dispatch_handle_delete_request(&app, &confirm));
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 2);
     g_assert_cmpuint(g_list_length(app.image_files), ==, 2);
-    g_list_free_full(app.image_files, g_free);
+    remove_delete_test_gallery(&app, directory);
 }
 
 static void test_delete_request_deletes_last_preview_image_and_enters_file_manager(void) {
     PixelTermApp app = {0};
+    gchar *directory = create_delete_test_gallery(&app, 1);
     InputEvent arm = make_key_event((KeyCode)'r');
     InputEvent confirm = make_key_event((KeyCode)'y');
 
@@ -227,10 +287,12 @@ static void test_delete_request_deletes_last_preview_image_and_enters_file_manag
     g_assert_cmpint(app.total_images, ==, 0);
     g_assert_cmpint(g_input_dispatch_stub_state.enter_file_manager_calls, ==, 1);
     g_assert_cmpint(g_input_dispatch_stub_state.file_manager_render_calls, ==, 1);
+    remove_delete_test_gallery(&app, directory);
 }
 
 static void test_delete_request_clears_pending_when_mode_becomes_unsupported(void) {
     PixelTermApp app = {0};
+    gchar *directory = create_delete_test_gallery(&app, 1);
     InputEvent arm = make_key_event((KeyCode)'r');
     InputEvent followup = make_key_event(KEY_ESCAPE);
 
@@ -244,6 +306,7 @@ static void test_delete_request_clears_pending_when_mode_becomes_unsupported(voi
     g_assert_false(input_dispatch_handle_delete_request(&app, &followup));
     g_assert_false(app.delete_pending);
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
+    remove_delete_test_gallery(&app, directory);
 }
 
 static void test_delete_output_errors(gconstpointer data) {
@@ -302,6 +365,60 @@ static ssize_t prompt_sink_write(void *data, const char *bytes, size_t length) {
     return (ssize_t)length;
 }
 
+static void test_delete_request_rejects_unpinnable_target(void) {
+    PixelTermApp app = {.mode = APP_MODE_SINGLE};
+    gchar *directory = create_delete_test_gallery(&app, 0);
+    gchar *folder = g_build_filename(directory, "folder.png", NULL);
+    g_assert_cmpint(g_mkdir(folder, 0700), ==, 0);
+    app.image_files = g_list_append(NULL, folder);
+    app.total_images = 1;
+    InputEvent arm = make_key_event((KeyCode)'r');
+    InputEvent confirm = make_key_event((KeyCode)'y');
+    PromptSink sink = {.bytes = g_string_new(NULL)};
+    FILE *stream = test_output_stream(&sink, prompt_sink_write);
+    g_assert_nonnull(stream);
+    input_dispatch_test_reset_stubs();
+    FILE *saved = stdout;
+    fflush(saved);
+    stdout = stream;
+
+    g_assert_true(input_dispatch_handle_delete_request(&app, &arm));
+    g_assert_false(app.delete_pending);
+    g_assert_false(app.delete_pending_identity_valid);
+    g_assert_false(input_dispatch_handle_delete_request(&app, &confirm));
+    g_assert_true(terminal_output_flush());
+
+    fclose(stream);
+    stdout = saved;
+    g_assert_nonnull(strstr(sink.bytes->str, "Cannot safely confirm deletion"));
+    g_assert_null(strstr(sink.bytes->str, "Press y to delete"));
+    g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
+    g_string_free(sink.bytes, TRUE);
+
+    PixelTermApp missing = {
+        .mode = APP_MODE_SINGLE,
+        .current_directory = g_strdup(directory),
+        .image_files = g_list_append(NULL, g_build_filename(directory, "missing.png", NULL)),
+        .total_images = 1,
+    };
+    sink.bytes = g_string_new(NULL);
+    stream = test_output_stream(&sink, prompt_sink_write);
+    g_assert_nonnull(stream);
+    saved = stdout;
+    fflush(saved);
+    stdout = stream;
+    g_assert_true(input_dispatch_handle_delete_request(&missing, &arm));
+    g_assert_false(missing.delete_pending);
+    g_assert_nonnull(strstr(sink.bytes->str, "Cannot safely confirm deletion"));
+    g_assert_null(strstr(sink.bytes->str, "Press y to delete"));
+    fclose(stream);
+    stdout = saved;
+    g_string_free(sink.bytes, TRUE);
+    g_list_free_full(missing.image_files, g_free);
+    g_free(missing.current_directory);
+    remove_delete_test_gallery(&app, directory);
+}
+
 static void test_delete_error_is_shown_after_redraw(gconstpointer data) {
     gint fs_error = GPOINTER_TO_INT(data);
     PixelTermApp app = {
@@ -339,7 +456,8 @@ static void test_delete_error_is_shown_after_redraw(gconstpointer data) {
 
 static void test_delete_prompt_failed_output(gconstpointer data) {
     gboolean buffered = GPOINTER_TO_INT(data);
-    PixelTermApp app = {.mode = APP_MODE_SINGLE, .total_images = 2};
+    PixelTermApp app = {.mode = APP_MODE_SINGLE};
+    gchar *directory = create_delete_test_gallery(&app, 2);
     InputEvent event = make_key_event((KeyCode)'r');
     PromptSink sink = {.bytes = g_string_new(NULL), .fail = TRUE};
     FILE *stream = test_output_stream(&sink, prompt_sink_write);
@@ -367,6 +485,7 @@ static void test_delete_prompt_failed_output(gconstpointer data) {
     g_assert_true(recovered);
     g_assert_cmpstr(sink.bytes->str, ==, "\033\\");
     g_string_free(sink.bytes, TRUE);
+    remove_delete_test_gallery(&app, directory);
 }
 
 static void test_delete_prompt_cancel_failure_stops_dispatch(gconstpointer data) {
@@ -454,6 +573,8 @@ void register_input_dispatch_delete_tests(void) {
     g_test_add_func("/input_dispatch_delete/errors/entry_validation_falls_back", test_delete_entry_validation_falls_back);
     g_test_add_func("/input_dispatch_delete/request/arms_in_supported_single_mode",
                     test_delete_request_arms_in_supported_single_mode);
+    g_test_add_func("/input_dispatch_delete/request/rejects_unpinnable_target",
+                    test_delete_request_rejects_unpinnable_target);
     g_test_add_func("/input_dispatch_delete/request/ignored_in_unsupported_modes",
                     test_delete_request_ignored_in_unsupported_modes);
     g_test_add_func("/input_dispatch_delete/request/cancels_pending_on_other_key",
