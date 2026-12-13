@@ -852,6 +852,14 @@ void preloader_update_terminal_size(ImagePreloader *preloader, gint width, gint 
     }
 }
 
+static void preloader_worker_start_failed(ImagePreloader *preloader) {
+    g_mutex_lock(&preloader->mutex);
+    /* Keep the thread joinable by preloader_stop(), but stop accepting work. */
+    preloader->status = PRELOADER_STOPPING;
+    preloader_clear_queue_locked(preloader);
+    g_mutex_unlock(&preloader->mutex);
+}
+
 // Worker thread function
 gpointer preloader_worker_thread(gpointer data) {
     ImagePreloader *preloader = (ImagePreloader*)data;
@@ -863,6 +871,7 @@ gpointer preloader_worker_thread(gpointer data) {
     // Create renderer for this thread
     ImageRenderer *renderer = renderer_create();
     if (!renderer) {
+        preloader_worker_start_failed(preloader);
         return NULL;
     }
 
@@ -912,10 +921,7 @@ gpointer preloader_worker_thread(gpointer data) {
 
     ErrorCode init_result = renderer_initialize(renderer, &config);
     if (init_result != ERROR_NONE) {
-        // Failed to initialize renderer, set status to failed and exit thread
-        g_mutex_lock(&preloader->mutex);
-        preloader->status = PRELOADER_STOPPING;
-        g_mutex_unlock(&preloader->mutex);
+        preloader_worker_start_failed(preloader);
         renderer_destroy(renderer);
         return NULL;
     }

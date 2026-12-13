@@ -106,6 +106,8 @@ void app_process_async_render(PixelTermApp *app) {
     }
     if (app->current_index != app->async.image_index ||
         g_strcmp0(filepath, app->async.image_path) != 0) {
+        app_clear_async_render_state(app);
+        app->async.render_force_sync = FALSE;
         return;
     }
 

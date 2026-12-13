@@ -6,6 +6,7 @@
 #include "book.h"
 #include "browser.h"
 #include "preload_control.h"
+#include "app_single_render_internal.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -465,6 +466,9 @@ ErrorCode app_delete_current_image(PixelTermApp *app, gint *out_errno) {
         return fs_error == ESTALE || fs_error == ELOOP
             ? ERROR_INVALID_IMAGE : ERROR_FILE_NOT_FOUND;
     }
+    app_clear_async_render_state(app);
+    app->async.render_request = FALSE;
+    app->async.render_force_sync = FALSE;
     // Remove from file list
     if (current_link) {
         // Remove from preload cache

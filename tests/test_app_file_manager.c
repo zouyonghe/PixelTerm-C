@@ -363,6 +363,7 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
         .delete_pending_parent_device = parent_stat.st_dev,
         .delete_pending_parent_inode = parent_stat.st_ino,
         .delete_pending_identity_valid = TRUE,
+        .async = {.image_pending = TRUE, .image_path = g_strdup(path), .render_force_sync = TRUE},
     };
 
     g_assert_cmpint(g_rename(path, original_path), ==, 0);
@@ -378,6 +379,7 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
     g_assert_cmpmem(contents, length, "replacement", sizeof("replacement") - 1);
     g_free(contents);
     g_assert_cmpint(app.total_images, ==, 1);
+    g_assert_true(app.async.image_pending);
 
     g_assert_cmpint(g_remove(path), ==, 0);
     g_assert_cmpint(g_rename(original_path, path), ==, 0);
@@ -398,6 +400,9 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
     g_assert_cmpint(fs_error, ==, 0);
     g_assert_false(g_file_test(path, G_FILE_TEST_EXISTS));
     g_assert_cmpint(app.total_images, ==, 0);
+    g_assert_false(app.async.image_pending);
+    g_assert_null(app.async.image_path);
+    g_assert_false(app.async.render_force_sync);
     GDir *remaining = g_dir_open(dir, 0, NULL);
     g_assert_nonnull(remaining);
     g_assert_null(g_dir_read_name(remaining));

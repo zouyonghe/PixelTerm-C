@@ -825,6 +825,27 @@ static void test_gif_cleanup_failure_aborts_redraw(gconstpointer data) {
     destroy_render_test_app(&app);
 }
 
+static void test_async_render_discards_stale_request(void) {
+    PixelTermApp app = {0};
+    app_single_render_reset_stubs();
+    g_assert_true(init_render_test_app(&app));
+    app.current_index = 2;
+    app.preload_enabled = TRUE;
+    app.preloader = preloader_create();
+    app.async.image_pending = TRUE;
+    app.async.image_index = app.current_index;
+    app.async.image_path = g_strdup("removed.png");
+    app.async.render_force_sync = TRUE;
+
+    runtime_process_async_render(&app);
+
+    g_assert_false(app.async.image_pending);
+    g_assert_null(app.async.image_path);
+    g_assert_false(app.async.render_force_sync);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, 0);
+    destroy_render_test_app(&app);
+}
+
 static void test_async_render_falls_back_when_preload_finishes_without_cache(void) {
     PixelTermApp app = {0};
     app_single_render_reset_stubs();
@@ -1045,6 +1066,8 @@ void register_app_single_render_integration_tests(void) {
     g_test_add_data_func("/app_single_render/runtime/async_failure_retries", NULL, test_failed_async_frame_retries_after_recovery);
     g_test_add_func("/app_single_render/runtime/async_falls_back_on_completed_cache_miss",
                     test_async_render_falls_back_when_preload_finishes_without_cache);
+    g_test_add_func("/app_single_render/runtime/async_discards_stale_request",
+                    test_async_render_discards_stale_request);
     g_test_add_data_func("/app_single_render/runtime/async_retry_after_cache_eviction", GINT_TO_POINTER(TRUE), test_failed_async_frame_retries_after_recovery);
     g_test_add_data_func("/app_single_render/output/begin_failure", GINT_TO_POINTER(1), test_still_output_failure);
     g_test_add_data_func("/app_single_render/output/clear_failure", GINT_TO_POINTER(2), test_still_output_failure);
