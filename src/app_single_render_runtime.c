@@ -111,14 +111,10 @@ void app_process_async_render(PixelTermApp *app) {
 
     gint target_width = 0, target_height = 0;
     app_get_image_target_dimensions(app, &target_width, &target_height);
-    gint cached_width = 0, cached_height = 0;
-    if (!preloader_get_cached_image_dimensions(app->preloader, filepath, target_width, target_height,
-                                               &cached_width, &cached_height) &&
-        !app->async.render_force_sync) {
+    if (!app->async.render_force_sync &&
+        preloader_has_pending_task(app->preloader, filepath, target_width, target_height)) {
         return;
     }
-    (void)cached_width;
-    (void)cached_height;
 
     app->async.render_force_sync = TRUE;
     app->suppress_full_clear = TRUE;

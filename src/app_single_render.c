@@ -831,7 +831,13 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
         }
     } else if (!rendered) {
         if (app->preloader && app->preload_enabled && !app->info_visible && !app->help_visible) {
-            rendered = preloader_get_cached_image(app->preloader, filepath, target_width, target_height);
+            CachedImageData cached;
+            if (preloader_get_cached_image_details(app->preloader, filepath, target_width,
+                                                   target_height, &cached)) {
+                rendered = cached.rendered;
+                image_width = cached.width;
+                image_height = cached.height;
+            }
         }
 
         // If not in cache, render it normally
@@ -913,19 +919,6 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
             }
 
             APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);
-        } else {
-            // For cached images, get the actual dimensions from cache
-            if (!preloader_get_cached_image_dimensions(app->preloader, filepath, target_width, target_height, &image_width, &image_height)) {
-                // Fallback: count lines in the rendered output to get actual height
-                image_width = app->term_width;
-                image_height = 1; // Start with 1 for first line
-
-                for (gsize i = 0; i < rendered->len; i++) {
-                    if (rendered->str[i] == '\n') {
-                        image_height++;
-                    }
-                }
-            }
         }
     }
 

@@ -48,7 +48,7 @@ typedef struct {
     gboolean enabled;
     gint max_queue_size;
     gint max_cache_size;
-    gint active_tasks;
+    PreloadTask *active_task; /* Protected by mutex; owned by the worker. */
     
     // Terminal dimensions for rendering
     gint term_width;
@@ -153,6 +153,8 @@ void preloader_update_terminal_size(ImagePreloader *preloader, gint width, gint 
  * @return `ERROR_NONE` on success, or `ERROR_MEMORY_ALLOC` if memory allocation fails.
  */
 ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gint priority, gint target_width, gint target_height);
+gboolean preloader_has_pending_task(ImagePreloader *preloader, const char *filepath,
+                                    gint target_width, gint target_height);
 /**
  * @brief Adds preload tasks for multiple files, typically from a directory listing.
  * 

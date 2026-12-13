@@ -237,7 +237,6 @@ ImagePreloader* preloader_create(void) {
     preloader->enabled = TRUE;
     preloader->max_queue_size = PRELOAD_QUEUE_SIZE;
     preloader->max_cache_size = MAX_CACHE_SIZE;
-    preloader->active_tasks = 0;
     preloader->work_factor = 9;
     preloader->force_text = FALSE;
     preloader->force_sixel = FALSE;
@@ -385,6 +384,27 @@ ErrorCode preloader_stop(ImagePreloader *preloader) {
 }
 
 // Add a preload task
+static gboolean preload_task_matches(const PreloadTask *task, const char *filepath,
+                                     gint width, gint height) {
+    return task && task->target_width == width && task->target_height == height &&
+           g_strcmp0(task->filepath, filepath) == 0;
+}
+
+gboolean preloader_has_pending_task(ImagePreloader *preloader, const char *filepath,
+                                    gint target_width, gint target_height) {
+    g_mutex_lock(&preloader->mutex);
+    preloader_normalize_dims(preloader, &target_width, &target_height);
+    gboolean pending = preload_task_matches(preloader->active_task, filepath,
+                                            target_width, target_height);
+    if (preloader->enabled && preloader->status == PRELOADER_ACTIVE) {
+        for (GList *node = preloader->task_queue->head; node && !pending; node = node->next) {
+            pending = preload_task_matches(node->data, filepath, target_width, target_height);
+        }
+    }
+    g_mutex_unlock(&preloader->mutex);
+    return pending;
+}
+
 ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gint priority, gint target_width, gint target_height) {
     if (!preloader || !filepath) {
         return ERROR_MEMORY_ALLOC;
@@ -419,11 +439,7 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
 
     // Avoid enqueueing duplicate work for the same target size
     for (GList *node = preloader->task_queue->head; node; node = node->next) {
-        PreloadTask *queued = (PreloadTask*)node->data;
-        if (queued &&
-            queued->target_width == task_width &&
-            queued->target_height == task_height &&
-            g_strcmp0(queued->filepath, filepath) == 0) {
+        if (preload_task_matches(node->data, filepath, task_width, task_height)) {
             g_mutex_unlock(&preloader->mutex);
             return ERROR_NONE;
         }
@@ -930,7 +946,7 @@ gpointer preloader_worker_thread(gpointer data) {
             preloader->enabled &&
             !g_queue_is_empty(preloader->task_queue)) {
             task = (PreloadTask*)g_queue_pop_head(preloader->task_queue);
-            preloader->active_tasks++;
+            preloader->active_task = task;
         }
 
         g_mutex_unlock(&preloader->mutex);
@@ -974,14 +990,11 @@ gpointer preloader_worker_thread(gpointer data) {
             // second unbounded copy in the worker renderer.
             renderer_cache_clear(renderer);
 
-            // Cleanup task
+            g_mutex_lock(&preloader->mutex);
+            preloader->active_task = NULL;
+            g_mutex_unlock(&preloader->mutex);
             g_free(task->filepath);
             g_free(task);
-
-            // Update active task count
-            g_mutex_lock(&preloader->mutex);
-            preloader->active_tasks--;
-            g_mutex_unlock(&preloader->mutex);
         }
     }
 

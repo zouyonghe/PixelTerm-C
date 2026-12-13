@@ -825,6 +825,32 @@ static void test_gif_cleanup_failure_aborts_redraw(gconstpointer data) {
     destroy_render_test_app(&app);
 }
 
+static void test_async_render_falls_back_when_preload_finishes_without_cache(void) {
+    PixelTermApp app = {0};
+    app_single_render_reset_stubs();
+    g_assert_true(init_render_test_app(&app));
+    app.current_index = 2;
+    app.preload_enabled = TRUE;
+    app.preloader = preloader_create();
+    gint width, height;
+    app_get_image_target_dimensions(&app, &width, &height);
+    PreloadTask active = {.filepath = "still.png", .target_width = width, .target_height = height};
+    app.preloader->active_task = &active;
+    app.async.image_pending = TRUE;
+    app.async.image_index = app.current_index;
+    app.async.image_path = g_strdup(active.filepath);
+
+    runtime_process_async_render(&app);
+    g_assert_true(app.async.image_pending);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, 0);
+
+    app.preloader->active_task = NULL;
+    runtime_process_async_render(&app);
+    g_assert_false(app.async.image_pending);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, 1);
+    destroy_render_test_app(&app);
+}
+
 static void test_failed_async_frame_retries_after_recovery(gconstpointer data) {
     gboolean evict = GPOINTER_TO_INT(data);
     PixelTermApp app = {0};
@@ -1017,6 +1043,8 @@ void register_app_single_render_integration_tests(void) {
     g_test_add_data_func("/app_single_render/runtime/help_close_redraw_failure", GINT_TO_POINTER(TRUE), test_failed_help_redraw_restores_visibility);
     g_test_add_func("/app_single_render/runtime/help_clear_failure", test_failed_help_clear_keeps_previous_state);
     g_test_add_data_func("/app_single_render/runtime/async_failure_retries", NULL, test_failed_async_frame_retries_after_recovery);
+    g_test_add_func("/app_single_render/runtime/async_falls_back_on_completed_cache_miss",
+                    test_async_render_falls_back_when_preload_finishes_without_cache);
     g_test_add_data_func("/app_single_render/runtime/async_retry_after_cache_eviction", GINT_TO_POINTER(TRUE), test_failed_async_frame_retries_after_recovery);
     g_test_add_data_func("/app_single_render/output/begin_failure", GINT_TO_POINTER(1), test_still_output_failure);
     g_test_add_data_func("/app_single_render/output/clear_failure", GINT_TO_POINTER(2), test_still_output_failure);
