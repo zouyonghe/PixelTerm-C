@@ -198,6 +198,7 @@ void app_destroy(PixelTermApp *app) {
 
     // Cleanup directory path
     g_free(app->current_directory);
+    g_free(app->delete_pending_filepath);
 
     // Cleanup file manager entries
     if (app->file_manager.entries) {

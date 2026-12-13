@@ -218,6 +218,15 @@ void app_preloader_clear_queue(PixelTermApp *app) {
     (void)app;
 }
 
+void app_preloader_queue_directory(PixelTermApp *app) {
+    (void)app;
+}
+
+void preloader_cache_remove(ImagePreloader *preloader, const char *filepath) {
+    (void)preloader;
+    (void)filepath;
+}
+
 ErrorCode app_media_stop_inactive_players(PixelTermApp *app, MediaKind active_kind) {
     (void)app;
     (void)active_kind;
@@ -332,6 +341,39 @@ static gchar *write_png_file_in_dir(const gchar *dir, const gchar *name) {
     gchar *path = write_file_in_dir(dir, name, data, len);
     g_free(data);
     return path;
+}
+
+static void test_delete_confirmation_preserves_replacement_file(void) {
+    gchar *dir = create_temp_dir();
+    gchar *path = write_png_file_in_dir(dir, "image.png");
+    gchar *original_path = g_build_filename(dir, "image.original.png", NULL);
+    struct stat original_stat;
+    g_assert_cmpint(g_lstat(path, &original_stat), ==, 0);
+
+    PixelTermApp app = {
+        .image_files = g_list_append(NULL, g_strdup(path)),
+        .current_directory = g_strdup(dir),
+        .total_images = 1,
+        .delete_pending = TRUE,
+        .delete_pending_filepath = g_strdup(path),
+        .delete_pending_device = original_stat.st_dev,
+        .delete_pending_inode = original_stat.st_ino,
+        .delete_pending_identity_valid = TRUE,
+    };
+
+    g_assert_cmpint(g_rename(path, original_path), ==, 0);
+    write_file_in_dir(dir, "image.png", (const guint8 *)"replacement", 11);
+
+    g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_INVALID_IMAGE);
+    g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
+    g_assert_cmpint(app.total_images, ==, 1);
+
+    g_list_free_full(app.image_files, g_free);
+    g_free(app.current_directory);
+    g_free(app.delete_pending_filepath);
+    g_free(original_path);
+    g_free(path);
+    g_free(dir);
 }
 
 static gchar *create_dir_in_dir(const gchar *dir, const gchar *name) {
@@ -1395,6 +1437,8 @@ int main(int argc, char **argv) {
     g_test_add_data_func("/app_file_manager/entry/missing_directory_redraw", GINT_TO_POINTER(FALSE), test_enter_missing_directory_redraw);
     g_test_add_data_func("/app_file_manager/entry/missing_directory_redraw_failure", GINT_TO_POINTER(TRUE), test_enter_missing_directory_redraw);
     g_test_add_func("/app_core/open_book/failure_preserves_book", test_open_book_failure_preserves_book);
+    g_test_add_func("/app_core/delete_current_image/preserves_replacement_file",
+                    test_delete_confirmation_preserves_replacement_file);
     g_test_add_data_func("/app_file_manager/open/image_invalid_render", GINT_TO_POINTER(136), test_open_loaded_file_output);
     g_test_add_data_func("/app_file_manager/open/book_invalid_render", GINT_TO_POINTER(137), test_open_loaded_file_output);
     g_test_add_data_func("/app_file_manager/open/image_invalid_render_redraw_failure", GINT_TO_POINTER(200), test_open_loaded_file_output);

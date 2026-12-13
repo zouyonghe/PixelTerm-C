@@ -347,6 +347,13 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
     if (S_ISLNK(st.st_mode)) {
         return ERROR_INVALID_IMAGE;
     }
+    if (app->delete_pending_filepath &&
+        (!app->delete_pending_identity_valid ||
+         g_strcmp0(app->delete_pending_filepath, filepath) != 0 ||
+         st.st_dev != app->delete_pending_device ||
+         st.st_ino != app->delete_pending_inode)) {
+        return ERROR_INVALID_IMAGE;
+    }
     gchar *canonical_file = g_canonicalize_filename(filepath, NULL);
     gchar *canonical_dir = app->current_directory ? g_canonicalize_filename(app->current_directory, NULL)
                                                   : g_get_current_dir();

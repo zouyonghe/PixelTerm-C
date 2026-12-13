@@ -1,6 +1,14 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE
+#endif
+
 #include "input_dispatch_delete_internal.h"
 
 #include <string.h>
+#include <glib/gstdio.h>
 
 #include "input_dispatch_media_internal.h"
 #include "text_utils.h"
@@ -54,6 +62,30 @@ static gint delete_prompt_row(const PixelTermApp *app) {
 
 static void delete_current_image_and_refresh(PixelTermApp *app);
 
+static void clear_delete_target(PixelTermApp *app) {
+    g_clear_pointer(&app->delete_pending_filepath, g_free);
+    app->delete_pending_device = 0;
+    app->delete_pending_inode = 0;
+    app->delete_pending_identity_valid = FALSE;
+}
+
+static void capture_delete_target(PixelTermApp *app) {
+    const gchar *filepath = app_get_current_filepath(app);
+    struct stat st;
+
+    clear_delete_target(app);
+    if (!filepath) {
+        return;
+    }
+
+    app->delete_pending_filepath = g_strdup(filepath);
+    if (g_lstat(filepath, &st) == 0) {
+        app->delete_pending_device = st.st_dev;
+        app->delete_pending_inode = st.st_ino;
+        app->delete_pending_identity_valid = TRUE;
+    }
+}
+
 static ErrorCode app_show_delete_prompt(PixelTermApp *app) {
     if (!app) {
         return ERROR_NONE;
@@ -89,6 +121,7 @@ ErrorCode input_dispatch_cancel_delete_request(PixelTermApp *app) {
     if (!app || !app->delete_pending) return ERROR_NONE;
 
     app->delete_pending = FALSE;
+    clear_delete_target(app);
     return app_clear_delete_prompt(app);
 }
 
@@ -128,6 +161,7 @@ gboolean input_dispatch_handle_delete_request(PixelTermApp *app, const InputEven
             } else {
                 delete_current_image_and_refresh(app);
             }
+            clear_delete_target(app);
             return TRUE;
         }
         return input_dispatch_cancel_delete_request(app) == ERROR_OUTPUT_IO;
@@ -136,6 +170,7 @@ gboolean input_dispatch_handle_delete_request(PixelTermApp *app, const InputEven
     if (event->key_code == (KeyCode)'r') {
         app->delete_pending = app_show_delete_prompt(app) == ERROR_NONE;
         if (app->delete_pending) {
+            capture_delete_target(app);
             /* A click queued before the prompt must not change its target later. */
             app->input.single_click.pending = FALSE;
             app->input.preview_click.pending = FALSE;

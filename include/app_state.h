@@ -161,6 +161,10 @@ typedef struct {
     ReturnMode return_to_mode;   // Return mode after file manager
     gboolean suppress_full_clear; // Skip full clear on next single-image refresh
     gboolean delete_pending;     // Awaiting delete confirmation
+    gchar *delete_pending_filepath;
+    dev_t delete_pending_device;
+    ino_t delete_pending_inode;
+    gboolean delete_pending_identity_valid;
     gint last_render_top_row;    // Single-view image top row for overlays
     gint last_render_height;     // Single-view image height for overlays
     gdouble image_zoom;          // Zoom factor for single image view
