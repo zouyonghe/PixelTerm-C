@@ -45,7 +45,7 @@ class TerminalStartupTests(unittest.TestCase):
             config = Path(directory) / "config.ini"
             config.write_text("[default]\nprotocol=auto\n", encoding="utf-8")
             image = Path(directory) / "image.png"
-            image.write_bytes((ROOT / "screenshots/1.png").read_bytes())
+            image.write_bytes((ROOT / "tests/fixtures/terminal-startup.png").read_bytes())
             env = os.environ.copy()
             for key in HINT_KEYS:
                 env.pop(key, None)
