@@ -383,6 +383,37 @@ static void test_delete_prompt_cancel_failure_stops_dispatch(gconstpointer data)
     g_assert_cmpstr(sink.bytes->str, ==, "\033\\");
     g_string_free(sink.bytes, TRUE);
 }
+
+static void test_expired_delete_confirmation_latches_output_failure(void) {
+    PixelTermApp app = {
+        .mode = APP_MODE_SINGLE,
+        .delete_pending = TRUE,
+        .delete_deadline_us = g_get_monotonic_time() - 1,
+        .total_images = 2,
+        .running = TRUE,
+    };
+    InputEvent event = make_key_event((KeyCode)'y');
+    InputHandler input = {0};
+    PromptSink sink = {.bytes = g_string_new(NULL), .fail = TRUE};
+    FILE *stream = test_output_stream(&sink, prompt_sink_write);
+    g_assert_nonnull(stream);
+    input_dispatch_test_reset_stubs();
+    FILE *saved = stdout;
+    fflush(saved);
+    stdout = stream;
+
+    input_dispatch_core_handle_event(&app, &input, &event);
+
+    sink.fail = FALSE;
+    gboolean recovered = terminal_output_flush();
+    fclose(stream);
+    stdout = saved;
+    g_assert_false(app.delete_pending);
+    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
+    g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
+    g_assert_true(recovered);
+    g_string_free(sink.bytes, TRUE);
+}
 #endif
 
 void register_input_dispatch_delete_tests(void) {
@@ -397,6 +428,8 @@ void register_input_dispatch_delete_tests(void) {
                          GINT_TO_POINTER(EACCES), test_delete_error_is_shown_after_redraw);
     g_test_add_data_func("/input_dispatch_delete/errors/shows_read_only_filesystem",
                          GINT_TO_POINTER(EROFS), test_delete_error_is_shown_after_redraw);
+    g_test_add_func("/input_dispatch_delete/request/expired_prompt_output_failure",
+                    test_expired_delete_confirmation_latches_output_failure);
 #endif
     g_test_add_data_func("/input_dispatch_delete/errors/preview_render", GINT_TO_POINTER(0), test_delete_output_errors);
     g_test_add_data_func("/input_dispatch_delete/errors/preview_entry", GINT_TO_POINTER(1), test_delete_output_errors);
