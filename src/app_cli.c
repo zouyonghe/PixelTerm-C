@@ -502,19 +502,17 @@ static ErrorCode app_config_preload_from_args(int argc, char *argv[], AppConfig 
     gchar *config_path = NULL;
     app_cli_reset_getopt_state();
     opterr = 0;
-    int option = 0;
-    for (;;) {
-        int long_index = -1;
-        option = getopt_long(argc, argv, "hvVD", long_options, &long_index);
-        if (option == -1) break;
-        if (option == 1007) {
-            g_free(config_path);
-            config_path = g_strdup(optarg);
-        } else if (option == '?' && long_index >= 0 && long_options[long_index].val == 1007) {
+    int option;
+    while ((option = getopt_long(argc, argv, ":hvVD", long_options, NULL)) != -1) {
+        if ((option == ':' && optopt == 1007) || (option == 1007 && !*optarg)) {
             fprintf(stderr, "Invalid --config value: (expected path)\n");
             g_free(config_path);
             app_cli_reset_getopt_state();
             return ERROR_INVALID_ARGS;
+        }
+        if (option == 1007) {
+            g_free(config_path);
+            config_path = g_strdup(optarg);
         }
     }
     app_cli_reset_getopt_state();
@@ -780,11 +778,6 @@ void app_config_init(AppConfig *config) {
 }
 
 ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *config) {
-    app_cli_reset_getopt_state();
-
-    // Disable getopt error messages
-    opterr = 0;
-
     if (!config) {
         return ERROR_MEMORY_ALLOC;
     }

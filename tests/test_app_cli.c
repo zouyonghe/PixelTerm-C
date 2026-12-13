@@ -902,7 +902,7 @@ static void test_cli_config_abbreviation_matches_parser_and_skips_option_values(
     (void)fixture;
     (void)user_data;
 
-    gchar *config_path = write_temp_config_file("[default]\npreload=false\n");
+    gchar *config_path = write_temp_config_file("[default]\npreload=false\nwork_factor=3\n");
     AppConfig config;
     gchar *path = NULL;
     app_config_init(&config);
@@ -910,6 +910,7 @@ static void test_cli_config_abbreviation_matches_parser_and_skips_option_values(
 
     g_assert_cmpint(parse_cli_args(argv, &path, &config), ==, ERROR_NONE);
     g_assert_true(config.preload_enabled);
+    g_assert_cmpint(config.work_factor, ==, 3);
     g_assert_null(path);
 
     gchar *stderr_output = NULL;
@@ -926,6 +927,7 @@ static void test_cli_config_abbreviation_matches_parser_and_skips_option_values(
     g_assert_null(strstr(stderr_output, "Failed to load config file"));
 
     g_free(stderr_output);
+    g_free(config_path);
     g_free(path);
 }
 
