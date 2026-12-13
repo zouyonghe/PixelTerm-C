@@ -59,7 +59,7 @@ static ErrorCode app_show_delete_prompt(PixelTermApp *app) {
         return ERROR_NONE;
     }
 
-    const char *message = "Press r again to delete";
+    const char *message = "Press y to delete; Esc to cancel";
     gint term_width = app->term_width > 0 ? app->term_width : 80;
     gint row = delete_prompt_row(app);
 
@@ -121,7 +121,7 @@ gboolean input_dispatch_handle_delete_request(PixelTermApp *app, const InputEven
     }
 
     if (app->delete_pending) {
-        if (event->key_code == (KeyCode)'r') {
+        if (event->key_code == (KeyCode)'y') {
             app->delete_pending = FALSE;
             if (app_is_preview_mode(app)) {
                 handle_delete_current_in_preview(app);
