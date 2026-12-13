@@ -682,6 +682,12 @@ void preloader_cache_add(ImagePreloader *preloader,
     PreloadFileSignature signature = preload_file_signature(filepath);
     if (!preload_signature_equal(&before, &signature)) return;
     g_mutex_lock(&preloader->mutex);
+    /* Another render may have replaced this path while this writer waited. */
+    PreloadFileSignature locked_signature = preload_file_signature(filepath);
+    if (!preload_signature_equal(&signature, &locked_signature)) {
+        g_mutex_unlock(&preloader->mutex);
+        return;
+    }
     gint key_width = target_width;
     gint key_height = target_height;
     preloader_normalize_dims(preloader, &key_width, &key_height);

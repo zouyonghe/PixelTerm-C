@@ -89,10 +89,23 @@ static void test_preloader_get_cached_image_invalidates_after_file_change(void) 
     rendered = g_string_new("rendered-before-rewrite");
     preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, before);
     g_assert_null(preloader_get_cached_image(preloader, filepath, 10, 5));
+    PreloadFileSignature current = preload_file_signature(filepath);
+    g_string_assign(rendered, "new-render");
+    preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, current);
+    cached = preloader_get_cached_image(preloader, filepath, 10, 5);
+    g_assert_nonnull(cached);
+    g_string_free(cached, TRUE);
+    GString *stale = g_string_new("stale-render");
+    preloader_cache_add(preloader, filepath, stale, 7, 3, FALSE, 10, 5, before);
+    g_string_free(stale, TRUE);
+    cached = preloader_get_cached_image(preloader, filepath, 10, 5);
+    g_assert_nonnull(cached);
+    g_assert_cmpstr(cached->str, ==, "new-render");
+    g_string_free(cached, TRUE);
     g_string_free(rendered, TRUE);
 
     rendered = g_string_new("new-render");
-    PreloadFileSignature current = preload_file_signature(filepath);
+    current = preload_file_signature(filepath);
     preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, current);
     preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 20, 10, current);
     g_string_free(rendered, TRUE);
