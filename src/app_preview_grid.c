@@ -555,7 +555,7 @@ ErrorCode app_enter_preview(PixelTermApp *app) {
     while (current) {
         const gchar *filepath = (const gchar*)current->data;
         if (is_valid_media_file(filepath)) {
-            valid_images = g_list_append(valid_images, g_strdup(filepath));
+            valid_images = g_list_prepend(valid_images, g_strdup(filepath));
             if (original_index == app->current_index) {
                 valid_current_index = valid_count;
             }
@@ -564,6 +564,8 @@ ErrorCode app_enter_preview(PixelTermApp *app) {
         current = g_list_next(current);
         original_index++;
     }
+
+    valid_images = g_list_reverse(valid_images);
 
     // If we found valid images, replace the image list
     if (valid_images && valid_count > 0) {
