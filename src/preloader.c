@@ -1,17 +1,69 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE
+#endif
+
 #include "preloader.h"
 #include "renderer.h"
+
+typedef struct {
+    gboolean valid;
+    guint64 size;
+    guint64 modified;
+    guint32 modified_nsec;
+    guint64 device;
+    guint64 inode;
+} PreloadFileSignature;
 
 typedef struct {
     gchar *filepath;
     gint target_width;
     gint target_height;
+    PreloadFileSignature signature;
 } PreloadCacheKey;
+
+static PreloadFileSignature preload_file_signature(const char *filepath) {
+    PreloadFileSignature signature = {0};
+    struct stat st;
+    if (stat(filepath, &st) == 0) {
+        signature.valid = TRUE;
+#if defined(__APPLE__)
+        signature.modified_nsec = (guint32)st.st_mtimespec.tv_nsec;
+#else
+        signature.modified_nsec = (guint32)st.st_mtim.tv_nsec;
+#endif
+        signature.size = (guint64)st.st_size;
+        signature.modified = (guint64)st.st_mtime;
+        signature.device = (guint64)st.st_dev;
+        signature.inode = (guint64)st.st_ino;
+    }
+    return signature;
+}
+
+static guint preload_signature_hash(guint hash, guint64 value) {
+    return hash * 31 + (guint)value + (guint)(value >> 32);
+}
+
+static gboolean preload_signature_equal(const PreloadFileSignature *a,
+                                        const PreloadFileSignature *b) {
+    return a->valid == b->valid && a->size == b->size && a->modified == b->modified &&
+           a->modified_nsec == b->modified_nsec && a->device == b->device &&
+           a->inode == b->inode;
+}
 
 static guint preload_cache_key_hash(gconstpointer data) {
     const PreloadCacheKey *key = (const PreloadCacheKey*)data;
     guint hash = g_str_hash(key->filepath);
     hash = hash * 31 + (guint)key->target_width;
     hash = hash * 31 + (guint)key->target_height;
+    hash = hash * 31 + key->signature.valid;
+    hash = preload_signature_hash(hash, key->signature.size);
+    hash = preload_signature_hash(hash, key->signature.modified);
+    hash = hash * 31 + key->signature.modified_nsec;
+    hash = preload_signature_hash(hash, key->signature.device);
+    hash = preload_signature_hash(hash, key->signature.inode);
     return hash;
 }
 
@@ -20,7 +72,8 @@ static gboolean preload_cache_key_equal(gconstpointer a, gconstpointer b) {
     const PreloadCacheKey *kb = (const PreloadCacheKey*)b;
     return ka->target_width == kb->target_width &&
            ka->target_height == kb->target_height &&
-           g_strcmp0(ka->filepath, kb->filepath) == 0;
+           g_strcmp0(ka->filepath, kb->filepath) == 0 &&
+           preload_signature_equal(&ka->signature, &kb->signature);
 }
 
 static void preload_cache_key_destroy(gpointer data) {
@@ -31,7 +84,10 @@ static void preload_cache_key_destroy(gpointer data) {
     }
 }
 
-static PreloadCacheKey* preload_cache_key_new(const char *filepath, gint width, gint height) {
+static PreloadCacheKey* preload_cache_key_new(const char *filepath,
+                                              gint width,
+                                              gint height,
+                                              PreloadFileSignature signature) {
     PreloadCacheKey *key = g_new0(PreloadCacheKey, 1);
     if (!key) {
         return NULL;
@@ -39,6 +95,7 @@ static PreloadCacheKey* preload_cache_key_new(const char *filepath, gint width, 
     key->filepath = g_strdup(filepath);
     key->target_width = width;
     key->target_height = height;
+    key->signature = signature;
     return key;
 }
 
@@ -343,6 +400,7 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
         return ERROR_NONE;
     }
 
+    PreloadFileSignature signature = preload_file_signature(filepath);
     g_mutex_lock(&preloader->mutex);
     if (!preloader->enabled || preloader->status == PRELOADER_STOPPING) {
         g_mutex_unlock(&preloader->mutex);
@@ -354,7 +412,12 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
     preloader_normalize_dims(preloader, &task_width, &task_height);
 
     // Check if already in cache
-    PreloadCacheKey lookup_key = {(gchar*)filepath, task_width, task_height};
+    PreloadCacheKey lookup_key = {
+        .filepath = (gchar*)filepath,
+        .target_width = task_width,
+        .target_height = task_height,
+        .signature = signature,
+    };
     if (g_hash_table_lookup(preloader->preload_cache, &lookup_key)) {
         g_mutex_unlock(&preloader->mutex);
         return ERROR_NONE; // Already cached
@@ -484,6 +547,7 @@ GString* preloader_get_cached_image(ImagePreloader *preloader, const char *filep
         return NULL;
     }
 
+    PreloadFileSignature signature = preload_file_signature(filepath);
     g_mutex_lock(&preloader->mutex);
     gint lookup_width = target_width;
     gint lookup_height = target_height;
@@ -491,7 +555,12 @@ GString* preloader_get_cached_image(ImagePreloader *preloader, const char *filep
     gpointer stored_key = NULL;
     gpointer stored_value = NULL;
     CachedImageData *cached_data = NULL;
-    PreloadCacheKey lookup = {(gchar*)filepath, lookup_width, lookup_height};
+    PreloadCacheKey lookup = {
+        .filepath = (gchar*)filepath,
+        .target_width = lookup_width,
+        .target_height = lookup_height,
+        .signature = signature,
+    };
     if (g_hash_table_lookup_extended(preloader->preload_cache, &lookup, &stored_key, &stored_value)) {
         cached_data = (CachedImageData*)stored_value;
         // Move to front of LRU
@@ -536,6 +605,7 @@ gboolean preloader_get_cached_render_info(ImagePreloader *preloader,
         *graphics_mode = FALSE;
     }
 
+    PreloadFileSignature signature = preload_file_signature(filepath);
     g_mutex_lock(&preloader->mutex);
     gint lookup_width = target_width;
     gint lookup_height = target_height;
@@ -543,7 +613,12 @@ gboolean preloader_get_cached_render_info(ImagePreloader *preloader,
     gpointer stored_key = NULL;
     gpointer stored_value = NULL;
     CachedImageData *cached_data = NULL;
-    PreloadCacheKey lookup = {(gchar*)filepath, lookup_width, lookup_height};
+    PreloadCacheKey lookup = {
+        .filepath = (gchar*)filepath,
+        .target_width = lookup_width,
+        .target_height = lookup_height,
+        .signature = signature,
+    };
     if (g_hash_table_lookup_extended(preloader->preload_cache, &lookup, &stored_key, &stored_value)) {
         cached_data = (CachedImageData*)stored_value;
         if (stored_key) {
@@ -578,6 +653,7 @@ void preloader_cache_add(ImagePreloader *preloader,
         return;
     }
 
+    PreloadFileSignature signature = preload_file_signature(filepath);
     g_mutex_lock(&preloader->mutex);
     gint key_width = target_width;
     gint key_height = target_height;
@@ -586,7 +662,12 @@ void preloader_cache_add(ImagePreloader *preloader,
     // If already cached, replace content and move to front
     gpointer stored_key = NULL;
     gpointer stored_value = NULL;
-    PreloadCacheKey lookup = {(gchar*)filepath, key_width, key_height};
+    PreloadCacheKey lookup = {
+        .filepath = (gchar*)filepath,
+        .target_width = key_width,
+        .target_height = key_height,
+        .signature = signature,
+    };
     if (g_hash_table_lookup_extended(preloader->preload_cache, &lookup, &stored_key, &stored_value)) {
         CachedImageData *existing = (CachedImageData*)stored_value;
         cached_image_data_set(existing,
@@ -606,7 +687,7 @@ void preloader_cache_add(ImagePreloader *preloader,
     }
 
     // Add to cache with dimensions
-    PreloadCacheKey *key = preload_cache_key_new(filepath, key_width, key_height);
+    PreloadCacheKey *key = preload_cache_key_new(filepath, key_width, key_height, signature);
     CachedImageData *value = g_new0(CachedImageData, 1);
     if (value) {
         cached_image_data_set(value,

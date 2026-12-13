@@ -1,4 +1,7 @@
 #include <glib.h>
+#include <glib/gstdio.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include "preloader.h"
 
@@ -34,6 +37,39 @@ static void test_preloader_get_cached_image_miss_returns_null(void) {
     g_assert_null(preloader_get_cached_image(preloader, "missing.png", 10, 5));
 
     preloader_destroy(preloader);
+}
+
+static void test_preloader_get_cached_image_invalidates_after_file_change(void) {
+    GError *error = NULL;
+    gchar *directory = g_dir_make_tmp("pixelterm-preloader-cache-XXXXXX", &error);
+    g_assert_no_error(error);
+    g_assert_nonnull(directory);
+    gchar *filepath = g_build_filename(directory, "image.png", NULL);
+    g_assert_true(g_file_set_contents(filepath, "old", 3, &error));
+    g_assert_no_error(error);
+
+    ImagePreloader *preloader = preloader_create();
+    g_assert_nonnull(preloader);
+    GString *rendered = g_string_new("old-render");
+    preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5);
+    g_string_free(rendered, TRUE);
+
+    GString *cached = preloader_get_cached_image(preloader, filepath, 10, 5);
+    g_assert_nonnull(cached);
+    g_string_free(cached, TRUE);
+
+    gint fd = g_open(filepath, O_WRONLY | O_TRUNC, 0);
+    g_assert_cmpint(fd, >=, 0);
+    g_assert_cmpint(write(fd, "new", 3), ==, 3);
+    g_assert_cmpint(close(fd), ==, 0);
+
+    g_assert_null(preloader_get_cached_image(preloader, filepath, 10, 5));
+
+    preloader_destroy(preloader);
+    g_remove(filepath);
+    g_rmdir(directory);
+    g_free(filepath);
+    g_free(directory);
 }
 
 static void test_preloader_get_cached_render_info_returns_dimensions_and_graphics_mode(void) {
@@ -394,6 +430,8 @@ void register_preloader_tests(void) {
                     test_preloader_get_cached_image_returns_caller_owned_copy);
     g_test_add_func("/preloader/get_cached_image/miss_returns_null",
                     test_preloader_get_cached_image_miss_returns_null);
+    g_test_add_func("/preloader/get_cached_image/invalidates_after_file_change",
+                    test_preloader_get_cached_image_invalidates_after_file_change);
     g_test_add_func("/preloader/get_cached_render_info/returns_dimensions_and_graphics_mode",
                     test_preloader_get_cached_render_info_returns_dimensions_and_graphics_mode);
     g_test_add_func("/preloader/get_cached_render_info/text_without_reported_size_uses_terminal_width",
