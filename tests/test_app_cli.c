@@ -896,6 +896,39 @@ static void test_cli_default_config_applies_terminal_specific_precedence(AppCliF
     g_free(default_config_path);
 }
 
+static void test_cli_config_abbreviation_matches_parser_and_skips_option_values(
+    AppCliFixture *fixture,
+    gconstpointer user_data) {
+    (void)fixture;
+    (void)user_data;
+
+    gchar *config_path = write_temp_config_file("[default]\npreload=false\n");
+    AppConfig config;
+    gchar *path = NULL;
+    app_config_init(&config);
+    gchar *argv[] = {"pixelterm", "--conf", config_path, "--preload", "true", NULL};
+
+    g_assert_cmpint(parse_cli_args(argv, &path, &config), ==, ERROR_NONE);
+    g_assert_true(config.preload_enabled);
+    g_assert_null(path);
+
+    gchar *stderr_output = NULL;
+    AppCliParseInvocation invocation = {0};
+    gchar *config_like_value_argv[] = {
+        "pixelterm", "--protocol", "--config=/missing/config.ini", NULL
+    };
+    app_config_init(&config);
+    invocation.argv = config_like_value_argv;
+    invocation.path_out = &path;
+    invocation.config = &config;
+    stderr_output = capture_stderr(invoke_parse_cli_args, &invocation);
+    g_assert_cmpint(invocation.error, ==, ERROR_INVALID_ARGS);
+    g_assert_null(strstr(stderr_output, "Failed to load config file"));
+
+    g_free(stderr_output);
+    g_free(path);
+}
+
 static void test_cli_rejects_non_finite_gamma(AppCliFixture *fixture,
                                                gconstpointer user_data) {
     (void)fixture;
@@ -1800,6 +1833,8 @@ void register_app_cli_tests(void) {
                      test_cli_rejects_extra_positional_arguments);
     add_app_cli_test("/app_cli/parse/help_mentions_xdg_and_home_config_defaults",
                      test_cli_help_mentions_xdg_and_home_config_defaults);
+    add_app_cli_test("/app_cli/parse/config_abbreviation_matches_parser",
+                     test_cli_config_abbreviation_matches_parser_and_skips_option_values);
     add_app_cli_test("/app_cli/parse/protocol", test_cli_protocol_argument_parses_supported_modes);
     add_app_cli_test("/app_cli/parse/protocol_rejects_unknown_mode",
                      test_cli_protocol_argument_rejects_unknown_mode);
