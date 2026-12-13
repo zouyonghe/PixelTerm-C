@@ -240,6 +240,7 @@ gboolean preloader_get_cached_render_info(ImagePreloader *preloader,
  * @param target_height The target height (in characters) the image was rendered for.
  * @param before File signature captured before rendering. Changed files are not cached.
  */
+/* Internal API; callers must capture before before rendering. */
 void preloader_cache_add(ImagePreloader *preloader,
                          const char *filepath,
                          GString *rendered,
