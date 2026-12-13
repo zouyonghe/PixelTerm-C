@@ -6,6 +6,7 @@
 #endif
 
 #include "input_dispatch_delete_internal.h"
+#include "app_preview_render_internal.h"
 
 #include <string.h>
 #include <glib/gstdio.h>
@@ -88,7 +89,8 @@ static void clear_delete_target(PixelTermApp *app) {
 }
 
 static void capture_delete_target(PixelTermApp *app) {
-    const gchar *filepath = app_get_current_filepath(app);
+    const gchar *filepath = app_is_preview_mode(app)
+        ? app_preview_get_selected_filepath(app) : app_get_current_filepath(app);
     struct stat st;
 
     clear_delete_target(app);

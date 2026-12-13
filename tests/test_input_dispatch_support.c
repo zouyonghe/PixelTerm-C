@@ -443,6 +443,10 @@ ErrorCode app_book_preview_scroll_pages(PixelTermApp *app, gint direction) {
     return ERROR_NONE;
 }
 
+const gchar *app_preview_get_selected_filepath(PixelTermApp *app) {
+    return app ? g_list_nth_data(app->image_files, app->preview.selected) : NULL;
+}
+
 ErrorCode app_delete_current_image(PixelTermApp *app) {
     g_input_dispatch_stub_state.delete_calls++;
     if (app) app->delete_error_errno = g_input_dispatch_stub_state.delete_errno;

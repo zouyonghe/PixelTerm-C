@@ -76,6 +76,29 @@ static void test_delete_request_repeat_does_not_confirm(void) {
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
 }
 
+static void test_preview_delete_confirmation_captures_selected_image(void) {
+    PixelTermApp app = {
+        .mode = APP_MODE_PREVIEW,
+        .image_files = g_list_append(g_list_append(g_list_append(NULL, g_strdup("first.png")),
+                                                  g_strdup("current.png")),
+                                     g_strdup("selected.png")),
+        .current_directory = g_strdup("."),
+        .current_index = 1,
+        .total_images = 3,
+    };
+    app.preview.selected = 2;
+    InputEvent arm = make_key_event((KeyCode)'r');
+    InputEvent cancel = make_key_event(KEY_ESCAPE);
+
+    input_dispatch_test_reset_stubs();
+    g_assert_true(input_dispatch_handle_delete_request(&app, &arm));
+    g_assert_cmpstr(app.delete_pending_filepath, ==, "selected.png");
+    g_assert_false(input_dispatch_handle_delete_request(&app, &cancel));
+
+    g_list_free_full(app.image_files, g_free);
+    g_free(app.current_directory);
+}
+
 static void test_delete_request_executes_single_mode_delete_after_confirmation(void) {
     PixelTermApp app = {0};
     InputEvent arm = make_key_event((KeyCode)'r');
@@ -343,6 +366,8 @@ void register_input_dispatch_delete_tests(void) {
                     test_delete_request_cancels_pending_on_other_key);
     g_test_add_func("/input_dispatch_delete/request/repeat_does_not_confirm",
                     test_delete_request_repeat_does_not_confirm);
+    g_test_add_func("/input_dispatch_delete/request/captures_preview_selection",
+                    test_preview_delete_confirmation_captures_selected_image);
     g_test_add_func("/input_dispatch_delete/errors/shows_delete_failure",
                     test_delete_error_is_shown_after_redraw);
     g_test_add_func("/input_dispatch_delete/request/executes_single_mode_delete_after_confirmation",
