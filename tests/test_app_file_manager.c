@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 #include <errno.h>
+#include <fcntl.h>
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <stdio.h>
@@ -374,7 +375,20 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
 
     g_assert_cmpint(g_remove(path), ==, 0);
     g_assert_cmpint(g_rename(original_path, path), ==, 0);
-    g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_NONE);
+    app.delete_pending = FALSE;
+    g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_INVALID_IMAGE);
+    g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
+    app.delete_pending = TRUE;
+    app.delete_pending_identity_valid = FALSE;
+    g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_INVALID_IMAGE);
+    g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
+    app.delete_pending_identity_valid = TRUE;
+#if defined(O_SEARCH) || defined(O_PATH)
+    g_assert_cmpint(g_chmod(dir, 0300), ==, 0);
+#endif
+    ErrorCode result = app_delete_current_image(&app);
+    g_assert_cmpint(g_chmod(dir, 0700), ==, 0);
+    g_assert_cmpint(result, ==, ERROR_NONE);
     g_assert_false(g_file_test(path, G_FILE_TEST_EXISTS));
     g_assert_cmpint(app.total_images, ==, 0);
     GDir *remaining = g_dir_open(dir, 0, NULL);
@@ -394,10 +408,20 @@ static void test_delete_current_image_preserves_errno(void) {
     gchar *dir = create_temp_dir();
     gchar *path = g_build_filename(dir, "folder.png", NULL);
     g_assert_cmpint(g_mkdir(path, 0700), ==, 0);
+    struct stat target_stat, parent_stat;
+    g_assert_cmpint(g_lstat(path, &target_stat), ==, 0);
+    g_assert_cmpint(g_stat(dir, &parent_stat), ==, 0);
     PixelTermApp app = {
         .image_files = g_list_append(NULL, g_strdup(path)),
         .current_directory = g_strdup(dir),
         .total_images = 1,
+        .delete_pending = TRUE,
+        .delete_pending_filepath = path,
+        .delete_pending_device = target_stat.st_dev,
+        .delete_pending_inode = target_stat.st_ino,
+        .delete_pending_parent_device = parent_stat.st_dev,
+        .delete_pending_parent_inode = parent_stat.st_ino,
+        .delete_pending_identity_valid = TRUE,
     };
 
     g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_FILE_NOT_FOUND);

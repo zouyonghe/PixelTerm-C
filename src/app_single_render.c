@@ -902,7 +902,7 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
 
             // Add to cache if preloader is available
             if (cacheable && before.valid) {
-                preloader_cache_add_versioned(app->preloader,
+                preloader_cache_add(app->preloader,
                                     filepath,
                                     rendered,
                                     image_width,

@@ -66,11 +66,6 @@ typedef struct {
     ColorEnhanceMode color_enhance;
 } ImagePreloader;
 
-void preloader_cache_add_versioned(ImagePreloader *preloader, const char *filepath,
-                                   GString *rendered, gint rendered_width, gint rendered_height,
-                                   gboolean graphics_mode, gint target_width, gint target_height,
-                                   PreloadFileSignature before);
-
 // Preloader lifecycle functions
 /**
  * @brief Creates a new `ImagePreloader` instance.
@@ -234,8 +229,10 @@ gboolean preloader_get_cached_render_info(ImagePreloader *preloader,
  *                 of the provided `GString`.
  * @param rendered_width The original pixel width of the image.
  * @param rendered_height The original pixel height of the image.
+ * @param graphics_mode Whether the render uses a graphics protocol.
  * @param target_width The target width (in characters) the image was rendered for.
  * @param target_height The target height (in characters) the image was rendered for.
+ * @param before File signature captured before rendering. Changed files are not cached.
  */
 void preloader_cache_add(ImagePreloader *preloader,
                          const char *filepath,
@@ -244,7 +241,8 @@ void preloader_cache_add(ImagePreloader *preloader,
                          gint rendered_height,
                          gboolean graphics_mode,
                          gint target_width,
-                         gint target_height);
+                         gint target_height,
+                         PreloadFileSignature before);
 /**
  * @brief Removes a specific rendered image from the preloader's cache.
  * 

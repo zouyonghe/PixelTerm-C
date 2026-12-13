@@ -589,7 +589,8 @@ static void test_info_overlay_bypasses_preloader_cache(void) {
                         target_height,
                         TRUE,
                         target_width,
-                        target_height);
+                        target_height,
+                        (PreloadFileSignature){0});
     g_string_free(cached_graphics, TRUE);
 
     app_single_render_reset_stubs();
@@ -836,7 +837,8 @@ static void test_failed_async_frame_retries_after_recovery(gconstpointer data) {
     gint width, height;
     app_get_image_target_dimensions(&app, &width, &height);
     GString *cached = g_string_new("CACHED-ASYNC");
-    preloader_cache_add(app.preloader, "still.png", cached, 12, 1, FALSE, width, height);
+    preloader_cache_add(app.preloader, "still.png", cached, 12, 1, FALSE, width, height,
+                        (PreloadFileSignature){0});
     g_string_free(cached, TRUE);
     app.async.image_pending = TRUE;
     app.async.image_index = 2;

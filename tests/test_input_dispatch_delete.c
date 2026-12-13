@@ -291,6 +291,7 @@ static void test_delete_error_is_shown_after_redraw(void) {
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.delete_result = ERROR_FILE_NOT_FOUND;
     g_input_dispatch_stub_state.delete_errno = EACCES;
+    g_input_dispatch_stub_state.render_by_mode_payload = "[redraw complete]";
     FILE *saved = stdout;
     fflush(saved);
     stdout = stream;
@@ -301,7 +302,9 @@ static void test_delete_error_is_shown_after_redraw(void) {
     fclose(stream);
     stdout = saved;
     gchar *expected = g_strdup_printf("Delete failed: %s", g_strerror(EACCES));
-    g_assert_nonnull(strstr(sink.bytes->str, expected));
+    const gchar *redraw = strstr(sink.bytes->str, "[redraw complete]");
+    g_assert_nonnull(redraw);
+    g_assert_nonnull(strstr(redraw, expected));
     g_free(expected);
     g_assert_cmpint(g_input_dispatch_stub_state.render_by_mode_calls, ==, 1);
     g_string_free(sink.bytes, TRUE);

@@ -118,7 +118,7 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
     }
 
     if (!rendered_from_preload && before.valid) {
-        preloader_cache_add_versioned(app->preloader,
+        preloader_cache_add(app->preloader,
                             filepath,
                             rendered,
                             rendered_w,

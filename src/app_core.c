@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#define _DARWIN_C_SOURCE
 
 #include "app.h"
 
@@ -330,19 +331,36 @@ ErrorCode app_goto_image(PixelTermApp *app, gint index) {
     return ERROR_INVALID_IMAGE;
 }
 
+static int app_restore_staged_entry(int staging, int dir, const char *name) {
+#if defined(__linux__) && defined(RENAME_NOREPLACE)
+    if (renameat2(staging, name, dir, name, RENAME_NOREPLACE) == 0) return 0;
+    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP) return -1;
+#elif defined(__APPLE__) && defined(RENAME_EXCL)
+    if (renameatx_np(staging, name, dir, name, RENAME_EXCL) == 0) return 0;
+    if (errno != ENOTSUP && errno != EINVAL) return -1;
+#endif
+    /* Where exclusive rename is unavailable, links can still restore files. */
+    if (linkat(staging, name, dir, name, 0) != 0) return -1;
+    return unlinkat(staging, name, 0);
+}
+
 static int app_remove_confirmed_file(PixelTermApp *app, const char *parent, const char *name) {
+#if defined(O_SEARCH)
+    int dir = open(parent, O_SEARCH | O_DIRECTORY | O_CLOEXEC);
+#elif defined(O_PATH)
+    int dir = open(parent, O_PATH | O_DIRECTORY | O_CLOEXEC);
+#else
     int dir = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+#endif
     if (dir < 0) return errno;
 
     int error = 0;
     struct stat st, parent_st;
     if (fstat(dir, &parent_st) != 0 || fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
         error = errno;
-    } else if (app->delete_pending_filepath &&
-               (!app->delete_pending_identity_valid ||
-                st.st_dev != app->delete_pending_device || st.st_ino != app->delete_pending_inode ||
-                parent_st.st_dev != app->delete_pending_parent_device ||
-                parent_st.st_ino != app->delete_pending_parent_inode)) {
+    } else if (st.st_dev != app->delete_pending_device || st.st_ino != app->delete_pending_inode ||
+               parent_st.st_dev != app->delete_pending_parent_device ||
+               parent_st.st_ino != app->delete_pending_parent_inode) {
         error = ESTALE;
     } else if (!S_ISREG(st.st_mode)) {
         error = S_ISLNK(st.st_mode) ? ELOOP : EPERM;
@@ -383,8 +401,7 @@ static int app_remove_confirmed_file(PixelTermApp *app, const char *parent, cons
         }
         if (error) {
             /* Restore without overwriting anything created at the original name. */
-            retained = linkat(staging, name, dir, name, 0) != 0 ||
-                       unlinkat(staging, name, 0) != 0;
+            retained = app_restore_staged_entry(staging, dir, name) != 0;
             if (retained) app->delete_recovery_path = g_build_filename(parent, holding, name, NULL);
         }
     }
@@ -413,7 +430,7 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
         return ERROR_FILE_NOT_FOUND;
     }
 
-    if (app->delete_pending &&
+    if (!app->delete_pending || !app->delete_pending_identity_valid ||
         g_strcmp0(app->delete_pending_filepath, filepath) != 0) {
         app->delete_error_errno = ESTALE;
         return ERROR_INVALID_IMAGE;

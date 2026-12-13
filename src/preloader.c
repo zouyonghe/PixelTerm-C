@@ -635,7 +635,7 @@ gboolean preloader_get_cached_render_info(ImagePreloader *preloader,
 }
 
 // Add rendered image to cache
-void preloader_cache_add_versioned(ImagePreloader *preloader,
+void preloader_cache_add(ImagePreloader *preloader,
                          const char *filepath,
                          GString *rendered,
                          gint rendered_width,
@@ -710,14 +710,6 @@ void preloader_cache_add_versioned(ImagePreloader *preloader,
     preloader_cache_cleanup_locked(preloader);
 
     g_mutex_unlock(&preloader->mutex);
-}
-
-void preloader_cache_add(ImagePreloader *preloader, const char *filepath,
-                         GString *rendered, gint rendered_width, gint rendered_height,
-                         gboolean graphics_mode, gint target_width, gint target_height) {
-    preloader_cache_add_versioned(preloader, filepath, rendered, rendered_width, rendered_height,
-                                  graphics_mode, target_width, target_height,
-                                  preload_file_signature(filepath));
 }
 
 // Remove specific image from cache
@@ -944,7 +936,7 @@ gpointer preloader_worker_thread(gpointer data) {
                 renderer_get_rendered_dimensions(renderer, &rendered_width, &rendered_height);
 
                 // Add to cache with dimensions (makes its own copy)
-                preloader_cache_add_versioned(preloader,
+                preloader_cache_add(preloader,
                                     task->filepath,
                                     rendered,
                                     rendered_width,

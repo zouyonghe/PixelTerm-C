@@ -11,7 +11,7 @@ static void test_preloader_get_cached_image_returns_caller_owned_copy(void) {
     g_assert_nonnull(preloader);
 
     GString *rendered = g_string_new("cached-image");
-    preloader_cache_add(preloader, "image.png", rendered, 7, 3, FALSE, 10, 5);
+    preloader_cache_add(preloader, "image.png", rendered, 7, 3, FALSE, 10, 5, (PreloadFileSignature){0});
     g_string_free(rendered, TRUE);
 
     GString *first = preloader_get_cached_image(preloader, "image.png", 10, 5);
@@ -55,7 +55,7 @@ static void test_preloader_get_cached_image_invalidates_after_file_change(void) 
     ImagePreloader *preloader = preloader_create();
     g_assert_nonnull(preloader);
     GString *rendered = g_string_new("old-render");
-    preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5);
+    preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, before);
     g_string_free(rendered, TRUE);
 
     GString *cached = preloader_get_cached_image(preloader, filepath, 10, 5);
@@ -71,7 +71,7 @@ static void test_preloader_get_cached_image_invalidates_after_file_change(void) 
 
     g_assert_null(preloader_get_cached_image(preloader, filepath, 10, 5));
     rendered = g_string_new("rendered-before-rewrite");
-    preloader_cache_add_versioned(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, before);
+    preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, before);
     g_assert_null(preloader_get_cached_image(preloader, filepath, 10, 5));
     g_string_free(rendered, TRUE);
 
@@ -87,7 +87,7 @@ static void test_preloader_get_cached_render_info_returns_dimensions_and_graphic
     g_assert_nonnull(preloader);
 
     GString *rendered = g_string_new("\033_Gf=100;payload\033\\");
-    preloader_cache_add(preloader, "image.png", rendered, 8, 3, TRUE, 10, 5);
+    preloader_cache_add(preloader, "image.png", rendered, 8, 3, TRUE, 10, 5, (PreloadFileSignature){0});
     g_string_free(rendered, TRUE);
 
     gint width = 0;
@@ -113,7 +113,7 @@ static void test_preloader_get_cached_render_info_uses_terminal_width_for_text_w
     preloader->term_width = 42;
 
     GString *rendered = g_string_new("one\ntwo");
-    preloader_cache_add(preloader, "text.txt", rendered, 0, 0, FALSE, 10, 5);
+    preloader_cache_add(preloader, "text.txt", rendered, 0, 0, FALSE, 10, 5, (PreloadFileSignature){0});
     g_string_free(rendered, TRUE);
 
     gint width = 0;
@@ -139,7 +139,7 @@ static void test_preloader_get_cached_render_info_uses_fallback_size_for_graphic
     preloader->term_width = 99;
 
     GString *rendered = g_string_new("\033_Gpayload\033\\");
-    preloader_cache_add(preloader, "graphic.bin", rendered, 0, 0, TRUE, 10, 5);
+    preloader_cache_add(preloader, "graphic.bin", rendered, 0, 0, TRUE, 10, 5, (PreloadFileSignature){0});
     g_string_free(rendered, TRUE);
 
     gint width = 0;
@@ -164,7 +164,7 @@ static void test_preloader_get_cached_render_info_empty_text_has_zero_height(voi
     g_assert_nonnull(preloader);
 
     GString *rendered = g_string_new("");
-    preloader_cache_add(preloader, "empty.txt", rendered, 0, 0, FALSE, 10, 5);
+    preloader_cache_add(preloader, "empty.txt", rendered, 0, 0, FALSE, 10, 5, (PreloadFileSignature){0});
     g_string_free(rendered, TRUE);
 
     gint width = 0;
@@ -398,8 +398,8 @@ static void test_preloader_cache_cleanup_public_wrapper_enforces_limit(void) {
 
     GString *first = g_string_new("first");
     GString *second = g_string_new("second");
-    preloader_cache_add(preloader, "first.png", first, 7, 3, FALSE, 10, 5);
-    preloader_cache_add(preloader, "second.png", second, 7, 3, FALSE, 10, 5);
+    preloader_cache_add(preloader, "first.png", first, 7, 3, FALSE, 10, 5, (PreloadFileSignature){0});
+    preloader_cache_add(preloader, "second.png", second, 7, 3, FALSE, 10, 5, (PreloadFileSignature){0});
     g_string_free(first, TRUE);
     g_string_free(second, TRUE);
 
@@ -419,8 +419,8 @@ static void test_preloader_cache_add_enforces_limit_after_insert(void) {
 
     GString *first = g_string_new("first");
     GString *second = g_string_new("second");
-    preloader_cache_add(preloader, "first.png", first, 7, 3, FALSE, 10, 5);
-    preloader_cache_add(preloader, "second.png", second, 7, 3, FALSE, 10, 5);
+    preloader_cache_add(preloader, "first.png", first, 7, 3, FALSE, 10, 5, (PreloadFileSignature){0});
+    preloader_cache_add(preloader, "second.png", second, 7, 3, FALSE, 10, 5, (PreloadFileSignature){0});
     g_string_free(first, TRUE);
     g_string_free(second, TRUE);
 

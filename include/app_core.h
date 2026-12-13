@@ -15,6 +15,7 @@ ErrorCode app_goto_image(PixelTermApp *app, gint index);
 ErrorCode app_switch_to_next_directory(PixelTermApp *app);
 ErrorCode app_switch_to_parent_directory(PixelTermApp *app);
 
+/* Requires an active confirmation and the captured file and parent identities. */
 ErrorCode app_delete_current_image(PixelTermApp *app);
 
 gint app_get_current_index(const PixelTermApp *app);
