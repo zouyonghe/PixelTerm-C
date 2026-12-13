@@ -176,6 +176,10 @@ gboolean input_dispatch_handle_delete_request(PixelTermApp *app, const InputEven
 
     if (app->delete_pending) {
         if (event->key_code == (KeyCode)'y') {
+            if (app->delete_deadline_us && g_get_monotonic_time() >= app->delete_deadline_us) {
+                input_dispatch_cancel_delete_request(app);
+                return TRUE;
+            }
             app->delete_pending = FALSE;
             if (app_is_preview_mode(app)) {
                 handle_delete_current_in_preview(app);
@@ -185,16 +189,20 @@ gboolean input_dispatch_handle_delete_request(PixelTermApp *app, const InputEven
             clear_delete_target(app);
             return TRUE;
         }
-        return input_dispatch_cancel_delete_request(app) == ERROR_OUTPUT_IO;
+        ErrorCode cancelled = input_dispatch_cancel_delete_request(app);
+        return cancelled == ERROR_OUTPUT_IO || event->key_code == KEY_ESCAPE;
     }
 
     if (event->key_code == (KeyCode)'r') {
+        capture_delete_target(app);
         app->delete_pending = app_show_delete_prompt(app) == ERROR_NONE;
         if (app->delete_pending) {
-            capture_delete_target(app);
+            app->delete_deadline_us = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
             /* A click queued before the prompt must not change its target later. */
             app->input.single_click.pending = FALSE;
             app->input.preview_click.pending = FALSE;
+        } else {
+            clear_delete_target(app);
         }
         return TRUE;
     }

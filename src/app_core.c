@@ -330,10 +330,13 @@ ErrorCode app_goto_image(PixelTermApp *app, gint index) {
 }
 
 ErrorCode app_delete_current_image(PixelTermApp *app) {
-    if (!app || !app_has_images(app)) {
+    if (!app) {
         return ERROR_INVALID_IMAGE;
     }
     app->delete_error_errno = 0;
+    if (!app_has_images(app)) {
+        return ERROR_INVALID_IMAGE;
+    }
 
     GList *current_link = app_get_current_image_link(app);
     const gchar *filepath = current_link ? (const gchar*)current_link->data : NULL;
@@ -347,15 +350,16 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
         app->delete_error_errno = errno;
         return ERROR_FILE_NOT_FOUND;
     }
-    if (S_ISLNK(st.st_mode)) {
-        return ERROR_INVALID_IMAGE;
-    }
     if (app->delete_pending_filepath &&
         (!app->delete_pending_identity_valid ||
          g_strcmp0(app->delete_pending_filepath, filepath) != 0 ||
          st.st_dev != app->delete_pending_device ||
          st.st_ino != app->delete_pending_inode)) {
         app->delete_error_errno = ESTALE;
+        return ERROR_INVALID_IMAGE;
+    }
+    if (S_ISLNK(st.st_mode)) {
+        app->delete_error_errno = ELOOP;
         return ERROR_INVALID_IMAGE;
     }
     gchar *canonical_file = g_canonicalize_filename(filepath, NULL);
@@ -374,6 +378,7 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
     g_free(canonical_file);
     g_free(canonical_dir);
     if (!allowed) {
+        app->delete_error_errno = EPERM;
         return ERROR_INVALID_IMAGE;
     }
 
@@ -382,8 +387,6 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
         app->delete_error_errno = errno;
         return ERROR_FILE_NOT_FOUND;
     }
-    app->delete_error_errno = 0;
-
     // Remove from file list
     if (current_link) {
         // Remove from preload cache

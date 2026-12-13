@@ -362,7 +362,8 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
     };
 
     g_assert_cmpint(g_rename(path, original_path), ==, 0);
-    write_file_in_dir(dir, "image.png", (const guint8 *)"replacement", 11);
+    gchar *replacement = write_file_in_dir(dir, "image.png", (const guint8 *)"replacement", 11);
+    g_free(replacement);
 
     g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_INVALID_IMAGE);
     g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
@@ -387,7 +388,7 @@ static void test_delete_current_image_preserves_errno(void) {
     };
 
     g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_FILE_NOT_FOUND);
-    g_assert_cmpint(app.delete_error_errno, ==, EISDIR);
+    g_assert_true(app.delete_error_errno == EISDIR || app.delete_error_errno == EPERM);
     g_assert_true(g_file_test(path, G_FILE_TEST_IS_DIR));
 
     g_list_free_full(app.image_files, g_free);

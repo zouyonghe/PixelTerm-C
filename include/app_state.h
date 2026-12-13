@@ -161,6 +161,7 @@ typedef struct {
     ReturnMode return_to_mode;   // Return mode after file manager
     gboolean suppress_full_clear; // Skip full clear on next single-image refresh
     gboolean delete_pending;     // Awaiting delete confirmation
+    gint64 delete_deadline_us;
     gchar *delete_pending_filepath;
     dev_t delete_pending_device;
     ino_t delete_pending_inode;

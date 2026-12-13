@@ -421,6 +421,9 @@ void input_dispatch_core_handle_event(PixelTermApp *app,
 }
 
 void input_dispatch_core_process_pending(PixelTermApp *app) {
+    if (app && app->delete_pending && app->delete_deadline_us &&
+        g_get_monotonic_time() >= app->delete_deadline_us &&
+        input_dispatch_cancel_delete_request(app) == ERROR_OUTPUT_IO) return;
     input_dispatch_process_pending_clicks(app);
 }
 

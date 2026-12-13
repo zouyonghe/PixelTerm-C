@@ -1,5 +1,7 @@
 # Changelog
 
+- Unreleased: Press `r` to request deletion, `y` within five seconds to confirm, or `Esc` to cancel. If the file is replaced before confirmation or deletion fails, PixelTerm reports the error. Preloaded images refresh when files change, large galleries build their preview lists in linear time, and `--config` abbreviations follow the same rules as other options.
+
 - v1.8.15: Fix stale thumbnails in image and book previews when using Warp over SSH.
     - **Preview Grids**: Clear old Kitty thumbnails before redrawing image or book preview layouts so zooming and other layout changes do not leave thumbnails from the previous layout on screen.
     - **Linux ARM64**: PDF, EPUB, and CBZ support remains temporarily unavailable in the prebuilt binary.

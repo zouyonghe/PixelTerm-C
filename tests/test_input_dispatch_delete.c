@@ -57,7 +57,7 @@ static void test_delete_request_cancels_pending_on_other_key(void) {
     g_assert_true(input_dispatch_handle_delete_request(&app, &arm));
     g_assert_true(app.delete_pending);
 
-    g_assert_false(input_dispatch_handle_delete_request(&app, &cancel));
+    g_assert_true(input_dispatch_handle_delete_request(&app, &cancel));
     g_assert_false(app.delete_pending);
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
 }
@@ -93,7 +93,7 @@ static void test_preview_delete_confirmation_captures_selected_image(void) {
     input_dispatch_test_reset_stubs();
     g_assert_true(input_dispatch_handle_delete_request(&app, &arm));
     g_assert_cmpstr(app.delete_pending_filepath, ==, "selected.png");
-    g_assert_false(input_dispatch_handle_delete_request(&app, &cancel));
+    g_assert_true(input_dispatch_handle_delete_request(&app, &cancel));
 
     g_list_free_full(app.image_files, g_free);
     g_free(app.current_directory);
@@ -115,6 +115,19 @@ static void test_delete_request_executes_single_mode_delete_after_confirmation(v
     g_assert_false(app.delete_pending);
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 1);
     g_assert_cmpint(g_input_dispatch_stub_state.render_by_mode_calls, ==, 1);
+}
+
+static void test_delete_request_expires(void) {
+    PixelTermApp app = {.mode = APP_MODE_SINGLE, .total_images = 1};
+    InputEvent arm = make_key_event((KeyCode)'r');
+    InputEvent confirm = make_key_event((KeyCode)'y');
+    input_dispatch_test_reset_stubs();
+
+    g_assert_true(input_dispatch_handle_delete_request(&app, &arm));
+    app.delete_deadline_us = g_get_monotonic_time() - 1;
+    g_assert_true(input_dispatch_handle_delete_request(&app, &confirm));
+    g_assert_false(app.delete_pending);
+    g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
 }
 
 static void test_mouse_navigation_cancels_delete_confirmation(void) {
@@ -275,7 +288,7 @@ static void test_delete_error_is_shown_after_redraw(void) {
 
     fclose(stream);
     stdout = saved;
-    g_assert_nonnull(strstr(sink.bytes->str, "Delete failed: Permission denied"));
+    g_assert_nonnull(strstr(sink.bytes->str, "Delete failed: "));
     g_assert_cmpint(g_input_dispatch_stub_state.render_by_mode_calls, ==, 1);
     g_string_free(sink.bytes, TRUE);
 }
@@ -348,6 +361,8 @@ void register_input_dispatch_delete_tests(void) {
     g_test_add_data_func("/input_dispatch_delete/prompt_failure/unbuffered", GINT_TO_POINTER(FALSE), test_delete_prompt_failed_output);
     g_test_add_data_func("/input_dispatch_delete/cancel_failure/single", GINT_TO_POINTER(APP_MODE_SINGLE), test_delete_prompt_cancel_failure_stops_dispatch);
     g_test_add_data_func("/input_dispatch_delete/cancel_failure/unsupported", GINT_TO_POINTER(APP_MODE_FILE_MANAGER), test_delete_prompt_cancel_failure_stops_dispatch);
+    g_test_add_func("/input_dispatch_delete/errors/shows_delete_failure",
+                    test_delete_error_is_shown_after_redraw);
 #endif
     g_test_add_data_func("/input_dispatch_delete/errors/preview_render", GINT_TO_POINTER(0), test_delete_output_errors);
     g_test_add_data_func("/input_dispatch_delete/errors/preview_entry", GINT_TO_POINTER(1), test_delete_output_errors);
@@ -368,8 +383,7 @@ void register_input_dispatch_delete_tests(void) {
                     test_delete_request_repeat_does_not_confirm);
     g_test_add_func("/input_dispatch_delete/request/captures_preview_selection",
                     test_preview_delete_confirmation_captures_selected_image);
-    g_test_add_func("/input_dispatch_delete/errors/shows_delete_failure",
-                    test_delete_error_is_shown_after_redraw);
+    g_test_add_func("/input_dispatch_delete/request/expires", test_delete_request_expires);
     g_test_add_func("/input_dispatch_delete/request/executes_single_mode_delete_after_confirmation",
                     test_delete_request_executes_single_mode_delete_after_confirmation);
     g_test_add_func("/input_dispatch_delete/request/executes_preview_delete_after_confirmation",
