@@ -347,8 +347,9 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
     gchar *dir = create_temp_dir();
     gchar *path = write_png_file_in_dir(dir, "image.png");
     gchar *original_path = g_build_filename(dir, "image.original.png", NULL);
-    struct stat original_stat;
+    struct stat original_stat, parent_stat;
     g_assert_cmpint(g_lstat(path, &original_stat), ==, 0);
+    g_assert_cmpint(g_stat(dir, &parent_stat), ==, 0);
 
     PixelTermApp app = {
         .image_files = g_list_append(NULL, g_strdup(path)),
@@ -358,6 +359,8 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
         .delete_pending_filepath = g_strdup(path),
         .delete_pending_device = original_stat.st_dev,
         .delete_pending_inode = original_stat.st_ino,
+        .delete_pending_parent_device = parent_stat.st_dev,
+        .delete_pending_parent_inode = parent_stat.st_ino,
         .delete_pending_identity_valid = TRUE,
     };
 
@@ -368,6 +371,16 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
     g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_INVALID_IMAGE);
     g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
     g_assert_cmpint(app.total_images, ==, 1);
+
+    g_assert_cmpint(g_remove(path), ==, 0);
+    g_assert_cmpint(g_rename(original_path, path), ==, 0);
+    g_assert_cmpint(app_delete_current_image(&app), ==, ERROR_NONE);
+    g_assert_false(g_file_test(path, G_FILE_TEST_EXISTS));
+    g_assert_cmpint(app.total_images, ==, 0);
+    GDir *remaining = g_dir_open(dir, 0, NULL);
+    g_assert_nonnull(remaining);
+    g_assert_null(g_dir_read_name(remaining));
+    g_dir_close(remaining);
 
     g_list_free_full(app.image_files, g_free);
     g_free(app.current_directory);

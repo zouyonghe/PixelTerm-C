@@ -7,6 +7,7 @@
 #include "preload_control.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -329,11 +330,79 @@ ErrorCode app_goto_image(PixelTermApp *app, gint index) {
     return ERROR_INVALID_IMAGE;
 }
 
+static int app_remove_confirmed_file(PixelTermApp *app, const char *parent, const char *name) {
+    int dir = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dir < 0) return errno;
+
+    int error = 0;
+    struct stat st, parent_st;
+    if (fstat(dir, &parent_st) != 0 || fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+        error = errno;
+    } else if (app->delete_pending_filepath &&
+               (!app->delete_pending_identity_valid ||
+                st.st_dev != app->delete_pending_device || st.st_ino != app->delete_pending_inode ||
+                parent_st.st_dev != app->delete_pending_parent_device ||
+                parent_st.st_ino != app->delete_pending_parent_inode)) {
+        error = ESTALE;
+    } else if (!S_ISREG(st.st_mode)) {
+        error = S_ISLNK(st.st_mode) ? ELOOP : EPERM;
+    }
+    if (error) {
+        close(dir);
+        return error;
+    }
+
+    gchar *uuid = g_uuid_string_random();
+    gchar *holding = g_strconcat(".pixelterm-delete-", uuid, NULL);
+    g_free(uuid);
+    if (mkdirat(dir, holding, 0700) != 0) {
+        error = errno;
+        goto done;
+    }
+    int staging = openat(dir, holding, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    gboolean retained = FALSE;
+    struct stat staging_st;
+    if (staging < 0) {
+        error = errno;
+    } else if (fstat(staging, &staging_st) != 0) {
+        error = errno;
+    } else if (staging_st.st_uid != geteuid() || (staging_st.st_mode & 077) != 0) {
+        error = EPERM;
+        retained = TRUE;
+    } else if (renameat(dir, name, staging, name) != 0) {
+        error = errno;
+    } else {
+        /* Validate the entry we actually moved, inside a private directory. */
+        struct stat moved;
+        if (fstatat(staging, name, &moved, AT_SYMLINK_NOFOLLOW) != 0) {
+            error = errno;
+        } else if (moved.st_dev != st.st_dev || moved.st_ino != st.st_ino) {
+            error = ESTALE;
+        } else if (unlinkat(staging, name, 0) != 0) {
+            error = errno;
+        }
+        if (error) {
+            /* Restore without overwriting anything created at the original name. */
+            retained = linkat(staging, name, dir, name, 0) != 0 ||
+                       unlinkat(staging, name, 0) != 0;
+            if (retained) app->delete_recovery_path = g_build_filename(parent, holding, name, NULL);
+        }
+    }
+    if (staging >= 0) close(staging);
+    if (!retained) (void)unlinkat(dir, holding, AT_REMOVEDIR);
+
+done:
+    close(dir);
+    g_free(holding);
+    return error;
+}
+
 ErrorCode app_delete_current_image(PixelTermApp *app) {
     if (!app) {
         return ERROR_INVALID_IMAGE;
     }
     app->delete_error_errno = 0;
+    g_clear_pointer(&app->delete_recovery_path, g_free);
     if (!app_has_images(app)) {
         return ERROR_INVALID_IMAGE;
     }
@@ -344,48 +413,31 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
         return ERROR_FILE_NOT_FOUND;
     }
 
-    // Safety guard: refuse to delete symlinks or files outside current directory
-    struct stat st;
-    if (lstat(filepath, &st) != 0) {
-        app->delete_error_errno = errno;
-        return ERROR_FILE_NOT_FOUND;
-    }
-    if (app->delete_pending_filepath &&
-        (!app->delete_pending_identity_valid ||
-         g_strcmp0(app->delete_pending_filepath, filepath) != 0 ||
-         st.st_dev != app->delete_pending_device ||
-         st.st_ino != app->delete_pending_inode)) {
+    if (app->delete_pending &&
+        g_strcmp0(app->delete_pending_filepath, filepath) != 0) {
         app->delete_error_errno = ESTALE;
         return ERROR_INVALID_IMAGE;
     }
-    if (S_ISLNK(st.st_mode)) {
-        app->delete_error_errno = ELOOP;
-        return ERROR_INVALID_IMAGE;
-    }
-    gchar *canonical_file = g_canonicalize_filename(filepath, NULL);
+    gchar *parent = g_path_get_dirname(filepath);
+    gchar *canonical_parent = g_canonicalize_filename(parent, NULL);
     gchar *canonical_dir = app->current_directory ? g_canonicalize_filename(app->current_directory, NULL)
                                                   : g_get_current_dir();
-    gboolean allowed = FALSE;
-    if (canonical_file && canonical_dir) {
-        size_t dir_len = strlen(canonical_dir);
-        if (dir_len > 0 && canonical_file && strncmp(canonical_file, canonical_dir, dir_len) == 0) {
-            // Ensure boundary: either exact dir or subpath separator
-            if (canonical_file[dir_len] == '\0' || canonical_file[dir_len] == '/') {
-                allowed = TRUE;
-            }
-        }
-    }
-    g_free(canonical_file);
+    gboolean allowed = g_strcmp0(canonical_parent, canonical_dir) == 0;
+    g_free(canonical_parent);
     g_free(canonical_dir);
     if (!allowed) {
+        g_free(parent);
         app->delete_error_errno = EPERM;
         return ERROR_INVALID_IMAGE;
     }
 
-    // Remove file
-    if (unlink(filepath) != 0) {
-        app->delete_error_errno = errno;
-        return ERROR_FILE_NOT_FOUND;
+    gchar *name = g_path_get_basename(filepath);
+    app->delete_error_errno = app_remove_confirmed_file(app, parent, name);
+    g_free(name);
+    g_free(parent);
+    if (app->delete_error_errno) {
+        return app->delete_error_errno == ESTALE || app->delete_error_errno == ELOOP
+            ? ERROR_INVALID_IMAGE : ERROR_FILE_NOT_FOUND;
     }
     // Remove from file list
     if (current_link) {

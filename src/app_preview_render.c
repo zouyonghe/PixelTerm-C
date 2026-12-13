@@ -51,6 +51,8 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
     gint rendered_w = 0;
     gint rendered_h = 0;
     gboolean graphics_mode = FALSE;
+    gboolean cacheable = !app->help_visible && app->preloader && app->preload_enabled;
+    PreloadFileSignature before = {0};
 
     if (!app->help_visible && app->preloader && app->preload_enabled) {
         rendered = preloader_get_cached_image(app->preloader,
@@ -71,6 +73,7 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
     }
 
     if (!rendered) {
+        if (cacheable) before = preload_file_signature(filepath);
         if (is_video) {
             guint8 *frame_pixels = NULL;
             gint frame_width = 0;
@@ -114,15 +117,15 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
         graphics_mode = renderer_is_graphics_mode(render_ctx->renderer);
     }
 
-    if (!rendered_from_preload && !app->help_visible && app->preloader && app->preload_enabled) {
-        preloader_cache_add(app->preloader,
+    if (!rendered_from_preload && before.valid) {
+        preloader_cache_add_versioned(app->preloader,
                             filepath,
                             rendered,
                             rendered_w,
                             rendered_h,
                             graphics_mode,
                             context->content_width,
-                            context->content_height);
+                            context->content_height, before);
     }
 
     app_draw_preview_content(cell->content_x,

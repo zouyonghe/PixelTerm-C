@@ -133,13 +133,15 @@ static void test_delete_request_expires(void) {
 static void test_mouse_navigation_cancels_delete_confirmation(void) {
     PixelTermApp app = {.mode = APP_MODE_SINGLE, .total_images = 2};
     InputHandler input = {0};
-    InputEvent confirm = make_key_event((KeyCode)'r');
+    InputEvent arm = make_key_event((KeyCode)'r');
+    InputEvent confirm = make_key_event((KeyCode)'y');
     InputEvent click = {.type = INPUT_MOUSE_PRESS, .mouse_button = MOUSE_BUTTON_LEFT};
     input_dispatch_test_reset_stubs();
 
-    input_dispatch_core_handle_event(&app, &input, &confirm);
+    input_dispatch_core_handle_event(&app, &input, &arm);
     g_assert_true(app.delete_pending);
     input_dispatch_core_handle_event(&app, &input, &click);
+    g_assert_false(app.delete_pending);
     app.input.single_click.pending_time = g_get_monotonic_time() - G_TIME_SPAN_SECOND;
     input_dispatch_core_process_pending(&app);
     g_assert_cmpint(app.current_index, ==, 1);
@@ -158,6 +160,10 @@ static void test_delete_request_executes_preview_delete_after_confirmation(void)
     app.total_images = 4;
     app.current_index = 0;
     app.preview.selected = 2;
+    for (gint i = 0; i < app.total_images; i++) {
+        app.image_files = g_list_prepend(app.image_files, g_strdup_printf("image-%d.png", i));
+    }
+    app.image_files = g_list_reverse(app.image_files);
 
     g_assert_true(input_dispatch_handle_delete_request(&app, &arm));
     g_assert_true(input_dispatch_handle_delete_request(&app, &confirm));
@@ -167,6 +173,12 @@ static void test_delete_request_executes_preview_delete_after_confirmation(void)
     g_assert_cmpint(app.current_index, ==, 2);
     g_assert_cmpint(app.preview.selected, ==, 2);
     g_assert_cmpint(g_input_dispatch_stub_state.preview_render_calls, ==, 1);
+    g_assert_true(input_dispatch_handle_delete_request(&app, &arm));
+    g_assert_cmpstr(app.delete_pending_filepath, ==, "image-3.png");
+    g_assert_true(input_dispatch_handle_delete_request(&app, &confirm));
+    g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 2);
+    g_assert_cmpuint(g_list_length(app.image_files), ==, 2);
+    g_list_free_full(app.image_files, g_free);
 }
 
 static void test_delete_request_deletes_last_preview_image_and_enters_file_manager(void) {
@@ -288,7 +300,9 @@ static void test_delete_error_is_shown_after_redraw(void) {
 
     fclose(stream);
     stdout = saved;
-    g_assert_nonnull(strstr(sink.bytes->str, "Delete failed: "));
+    gchar *expected = g_strdup_printf("Delete failed: %s", g_strerror(EACCES));
+    g_assert_nonnull(strstr(sink.bytes->str, expected));
+    g_free(expected);
     g_assert_cmpint(g_input_dispatch_stub_state.render_by_mode_calls, ==, 1);
     g_string_free(sink.bytes, TRUE);
 }

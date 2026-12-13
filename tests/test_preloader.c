@@ -2,6 +2,7 @@
 #include <glib/gstdio.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <utime.h>
 
 #include "preloader.h"
 
@@ -47,6 +48,9 @@ static void test_preloader_get_cached_image_invalidates_after_file_change(void) 
     gchar *filepath = g_build_filename(directory, "image.png", NULL);
     g_assert_true(g_file_set_contents(filepath, "old", 3, &error));
     g_assert_no_error(error);
+    struct utimbuf initial_times = {.actime = 1000000000, .modtime = 1000000000};
+    g_assert_cmpint(utime(filepath, &initial_times), ==, 0);
+    PreloadFileSignature before = preload_file_signature(filepath);
 
     ImagePreloader *preloader = preloader_create();
     g_assert_nonnull(preloader);
@@ -62,8 +66,14 @@ static void test_preloader_get_cached_image_invalidates_after_file_change(void) 
     g_assert_cmpint(fd, >=, 0);
     g_assert_cmpint(write(fd, "new", 3), ==, 3);
     g_assert_cmpint(close(fd), ==, 0);
+    struct utimbuf changed_times = {.actime = 1000000100, .modtime = 1000000100};
+    g_assert_cmpint(utime(filepath, &changed_times), ==, 0);
 
     g_assert_null(preloader_get_cached_image(preloader, filepath, 10, 5));
+    rendered = g_string_new("rendered-before-rewrite");
+    preloader_cache_add_versioned(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, before);
+    g_assert_null(preloader_get_cached_image(preloader, filepath, 10, 5));
+    g_string_free(rendered, TRUE);
 
     preloader_destroy(preloader);
     g_remove(filepath);

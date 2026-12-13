@@ -510,6 +510,11 @@ static ErrorCode app_config_preload_from_args(int argc, char *argv[], AppConfig 
             app_cli_reset_getopt_state();
             return ERROR_INVALID_ARGS;
         }
+        if (option == '?' || option == ':') {
+            g_free(config_path);
+            app_cli_reset_getopt_state();
+            return ERROR_NONE;
+        }
         if (option == 1007) {
             g_free(config_path);
             config_path = g_strdup(optarg);

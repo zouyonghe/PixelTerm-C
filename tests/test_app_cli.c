@@ -925,6 +925,15 @@ static void test_cli_config_abbreviation_matches_parser_and_skips_option_values(
     stderr_output = capture_stderr(invoke_parse_cli_args, &invocation);
     g_assert_cmpint(invocation.error, ==, ERROR_INVALID_ARGS);
     g_assert_null(strstr(stderr_output, "Failed to load config file"));
+    g_free(stderr_output);
+
+    gchar *invalid_option_argv[] = {
+        "pixelterm", "--unknown-option", "--config=/missing/config.ini", NULL
+    };
+    invocation.argv = invalid_option_argv;
+    stderr_output = capture_stderr(invoke_parse_cli_args, &invocation);
+    g_assert_cmpint(invocation.error, ==, ERROR_INVALID_ARGS);
+    g_assert_nonnull(strstr(stderr_output, "Invalid option: --unknown-option"));
 
     g_free(stderr_output);
     g_free(config_path);

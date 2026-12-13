@@ -3,6 +3,14 @@
 
 #include "common.h"
 
+typedef struct {
+    gboolean valid;
+    guint64 size, modified, changed, device, inode;
+    guint32 modified_nsec, changed_nsec;
+} PreloadFileSignature;
+
+PreloadFileSignature preload_file_signature(const char *filepath);
+
 // Preload task structure
 typedef struct {
     gchar *filepath;
@@ -57,6 +65,11 @@ typedef struct {
     gdouble gamma;
     ColorEnhanceMode color_enhance;
 } ImagePreloader;
+
+void preloader_cache_add_versioned(ImagePreloader *preloader, const char *filepath,
+                                   GString *rendered, gint rendered_width, gint rendered_height,
+                                   gboolean graphics_mode, gint target_width, gint target_height,
+                                   PreloadFileSignature before);
 
 // Preloader lifecycle functions
 /**

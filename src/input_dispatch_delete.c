@@ -68,7 +68,10 @@ static void app_show_delete_error(PixelTermApp *app) {
         return;
     }
 
-    gchar *message = g_strdup_printf("Delete failed: %s", g_strerror(app->delete_error_errno));
+    gchar *message = app->delete_recovery_path
+        ? g_strdup_printf("Delete failed: %s; retained in %s", g_strerror(app->delete_error_errno),
+                          app->delete_recovery_path)
+        : g_strdup_printf("Delete failed: %s", g_strerror(app->delete_error_errno));
     gchar *safe_message = sanitize_for_terminal(message);
     gint row = MAX(1, app->term_height > 0 ? app->term_height - 1 : 23);
     gchar *output = g_strdup_printf("\033[%d;1H\033[2K%s", row, safe_message);
@@ -99,11 +102,16 @@ static void capture_delete_target(PixelTermApp *app) {
     }
 
     app->delete_pending_filepath = g_strdup(filepath);
-    if (g_lstat(filepath, &st) == 0) {
+    gchar *parent = g_path_get_dirname(filepath);
+    struct stat parent_st;
+    if (g_stat(parent, &parent_st) == 0 && g_lstat(filepath, &st) == 0) {
         app->delete_pending_device = st.st_dev;
         app->delete_pending_inode = st.st_ino;
+        app->delete_pending_parent_device = parent_st.st_dev;
+        app->delete_pending_parent_inode = parent_st.st_ino;
         app->delete_pending_identity_valid = TRUE;
     }
+    g_free(parent);
 }
 
 static ErrorCode app_show_delete_prompt(PixelTermApp *app) {
@@ -180,12 +188,12 @@ gboolean input_dispatch_handle_delete_request(PixelTermApp *app, const InputEven
                 input_dispatch_cancel_delete_request(app);
                 return TRUE;
             }
-            app->delete_pending = FALSE;
             if (app_is_preview_mode(app)) {
                 handle_delete_current_in_preview(app);
             } else {
                 delete_current_image_and_refresh(app);
             }
+            app->delete_pending = FALSE;
             clear_delete_target(app);
             return TRUE;
         }

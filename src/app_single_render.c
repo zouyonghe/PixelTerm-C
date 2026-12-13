@@ -879,6 +879,10 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
             }
 
             // Render image
+            gboolean cacheable = app->preloader && app->preload_enabled &&
+                                 !app->info_visible && !app->help_visible;
+            PreloadFileSignature before = cacheable ? preload_file_signature(filepath)
+                                                     : (PreloadFileSignature){0};
             rendered = APP_SINGLE_RENDER_CALL(renderer_render_image_file,
                                               renderer_render_image_file,
                                               renderer,
@@ -897,15 +901,15 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
                                    &image_height);
 
             // Add to cache if preloader is available
-            if (app->preloader && app->preload_enabled && !app->info_visible && !app->help_visible) {
-                preloader_cache_add(app->preloader,
+            if (cacheable && before.valid) {
+                preloader_cache_add_versioned(app->preloader,
                                     filepath,
                                     rendered,
                                     image_width,
                                     image_height,
                                     renderer_is_graphics_mode(renderer),
                                     target_width,
-                                    target_height);
+                                    target_height, before);
             }
 
             APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);

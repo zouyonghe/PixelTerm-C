@@ -9,33 +9,27 @@
 #include "renderer.h"
 
 typedef struct {
-    gboolean valid;
-    guint64 size;
-    guint64 modified;
-    guint32 modified_nsec;
-    guint64 device;
-    guint64 inode;
-} PreloadFileSignature;
-
-typedef struct {
     gchar *filepath;
     gint target_width;
     gint target_height;
     PreloadFileSignature signature;
 } PreloadCacheKey;
 
-static PreloadFileSignature preload_file_signature(const char *filepath) {
+PreloadFileSignature preload_file_signature(const char *filepath) {
     PreloadFileSignature signature = {0};
     struct stat st;
-    if (stat(filepath, &st) == 0) {
+    if (filepath && stat(filepath, &st) == 0) {
         signature.valid = TRUE;
 #if defined(__APPLE__)
         signature.modified_nsec = (guint32)st.st_mtimespec.tv_nsec;
+        signature.changed_nsec = (guint32)st.st_ctimespec.tv_nsec;
 #else
         signature.modified_nsec = (guint32)st.st_mtim.tv_nsec;
+        signature.changed_nsec = (guint32)st.st_ctim.tv_nsec;
 #endif
         signature.size = (guint64)st.st_size;
         signature.modified = (guint64)st.st_mtime;
+        signature.changed = (guint64)st.st_ctime;
         signature.device = (guint64)st.st_dev;
         signature.inode = (guint64)st.st_ino;
     }
@@ -50,7 +44,7 @@ static gboolean preload_signature_equal(const PreloadFileSignature *a,
                                         const PreloadFileSignature *b) {
     return a->valid == b->valid && a->size == b->size && a->modified == b->modified &&
            a->modified_nsec == b->modified_nsec && a->device == b->device &&
-           a->inode == b->inode;
+           a->inode == b->inode && a->changed == b->changed && a->changed_nsec == b->changed_nsec;
 }
 
 static guint preload_cache_key_hash(gconstpointer data) {
@@ -641,19 +635,21 @@ gboolean preloader_get_cached_render_info(ImagePreloader *preloader,
 }
 
 // Add rendered image to cache
-void preloader_cache_add(ImagePreloader *preloader,
+void preloader_cache_add_versioned(ImagePreloader *preloader,
                          const char *filepath,
                          GString *rendered,
                          gint rendered_width,
                          gint rendered_height,
                          gboolean graphics_mode,
                          gint target_width,
-                         gint target_height) {
+                         gint target_height,
+                         PreloadFileSignature before) {
     if (!preloader || !filepath || !rendered) {
         return;
     }
 
     PreloadFileSignature signature = preload_file_signature(filepath);
+    if (!preload_signature_equal(&before, &signature)) return;
     g_mutex_lock(&preloader->mutex);
     gint key_width = target_width;
     gint key_height = target_height;
@@ -714,6 +710,14 @@ void preloader_cache_add(ImagePreloader *preloader,
     preloader_cache_cleanup_locked(preloader);
 
     g_mutex_unlock(&preloader->mutex);
+}
+
+void preloader_cache_add(ImagePreloader *preloader, const char *filepath,
+                         GString *rendered, gint rendered_width, gint rendered_height,
+                         gboolean graphics_mode, gint target_width, gint target_height) {
+    preloader_cache_add_versioned(preloader, filepath, rendered, rendered_width, rendered_height,
+                                  graphics_mode, target_width, target_height,
+                                  preload_file_signature(filepath));
 }
 
 // Remove specific image from cache
@@ -931,26 +935,25 @@ gpointer preloader_worker_thread(gpointer data) {
             }
 
             // Render the image
+            PreloadFileSignature before = preload_file_signature(task->filepath);
             GString *rendered = renderer_render_image_file(renderer, task->filepath);
 
-            if (rendered) {
+            if (rendered && before.valid) {
                 // Get the actual rendered dimensions
                 gint rendered_width, rendered_height;
                 renderer_get_rendered_dimensions(renderer, &rendered_width, &rendered_height);
 
                 // Add to cache with dimensions (makes its own copy)
-                preloader_cache_add(preloader,
+                preloader_cache_add_versioned(preloader,
                                     task->filepath,
                                     rendered,
                                     rendered_width,
                                     rendered_height,
                                     renderer_is_graphics_mode(renderer),
                                     task_width,
-                                    task_height);
-
-                // Free the original GString
-                g_string_free(rendered, TRUE);
+                                    task_height, before);
             }
+            if (rendered) g_string_free(rendered, TRUE);
 
             // The outer preloader cache owns bounded entries; do not retain a
             // second unbounded copy in the worker renderer.

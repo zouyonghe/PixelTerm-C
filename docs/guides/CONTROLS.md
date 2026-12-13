@@ -46,7 +46,7 @@ This is the default mode when viewing a single image.
 | TAB | Cycle between Image View / Grid Preview / File Manager |
 | i | Toggle image information display |
 | `~` / `` ` `` | Toggle Zen mode (hide/show all UI text) |
-| r | Request deletion; press y to confirm or Esc to cancel |
+| r | Request deletion; press y within 5 seconds to confirm, or Esc to cancel |
 | d/D | Toggle dithering on/off |
 
 ### Video Playback
@@ -76,7 +76,7 @@ This mode displays multiple image thumbnails in a grid.
 | Enter | Open selected image in Image View |
 | TAB | Cycle between Image View / Grid Preview / File Manager |
 | `~` / `` ` `` | Toggle Zen mode (hide/show all UI text) |
-| r | Request deletion; press y to confirm or Esc to cancel |
+| r | Request deletion; press y within 5 seconds to confirm, or Esc to cancel |
 | d/D | Toggle dithering on/off |
 | +/= | Zoom in |
 | - | Zoom out |
