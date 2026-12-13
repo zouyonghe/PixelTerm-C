@@ -193,6 +193,10 @@ ErrorCode preloader_clear_queue(ImagePreloader *preloader);
  *         or NULL on cache miss. The caller owns the returned `GString` and must free it.
  */
 GString* preloader_get_cached_image(ImagePreloader *preloader, const char *filepath, gint target_width, gint target_height);
+/* Copies payload and metadata from one cache entry. Caller frees image->rendered. */
+gboolean preloader_get_cached_image_details(ImagePreloader *preloader, const char *filepath,
+                                            gint target_width, gint target_height,
+                                            CachedImageData *image);
 /**
  * @brief Retrieves the original dimensions of a rendered image from the cache.
  * 

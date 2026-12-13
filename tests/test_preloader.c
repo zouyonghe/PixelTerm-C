@@ -61,6 +61,14 @@ static void test_preloader_get_cached_image_invalidates_after_file_change(void) 
     GString *cached = preloader_get_cached_image(preloader, filepath, 10, 5);
     g_assert_nonnull(cached);
     g_string_free(cached, TRUE);
+    CachedImageData cached_details = {0};
+    g_assert_true(preloader_get_cached_image_details(preloader, filepath, 10, 5,
+                                                     &cached_details));
+    g_assert_cmpstr(cached_details.rendered->str, ==, "old-render");
+    g_assert_cmpint(cached_details.width, ==, 7);
+    g_assert_cmpint(cached_details.height, ==, 3);
+    g_assert_false(cached_details.graphics_mode);
+    g_string_free(cached_details.rendered, TRUE);
 
     gint fd = g_open(filepath, O_WRONLY | O_TRUNC, 0);
     g_assert_cmpint(fd, >=, 0);
@@ -70,6 +78,14 @@ static void test_preloader_get_cached_image_invalidates_after_file_change(void) 
     g_assert_cmpint(utime(filepath, &changed_times), ==, 0);
 
     g_assert_null(preloader_get_cached_image(preloader, filepath, 10, 5));
+    g_assert_false(preloader_get_cached_render_info(preloader, filepath, 10, 5,
+                                                    &(gint){0}, &(gint){0}, NULL));
+    g_assert_false(preloader_get_cached_image_details(preloader, filepath, 10, 5,
+                                                      &cached_details));
+    g_assert_null(cached_details.rendered);
+    g_assert_cmpint(cached_details.width, ==, 0);
+    g_assert_cmpint(cached_details.height, ==, 0);
+    g_assert_false(cached_details.graphics_mode);
     rendered = g_string_new("rendered-before-rewrite");
     preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, before);
     g_assert_null(preloader_get_cached_image(preloader, filepath, 10, 5));

@@ -54,22 +54,18 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
     gboolean cacheable = !app->help_visible && app->preloader && app->preload_enabled;
     PreloadFileSignature before = {0};
 
-    if (!app->help_visible && app->preloader && app->preload_enabled) {
-        rendered = preloader_get_cached_image(app->preloader,
-                                              filepath,
-                                              context->content_width,
-                                              context->content_height);
+    if (cacheable) {
+        CachedImageData cached = {0};
+        if (preloader_get_cached_image_details(app->preloader, filepath,
+                                               context->content_width,
+                                               context->content_height, &cached)) {
+            rendered = cached.rendered;
+            rendered_w = cached.width;
+            rendered_h = cached.height;
+            graphics_mode = cached.graphics_mode;
+        }
         rendered_from_preload = (rendered != NULL);
         rendered_owned = rendered_from_preload;
-        if (rendered_from_preload) {
-            (void)preloader_get_cached_render_info(app->preloader,
-                                                   filepath,
-                                                   context->content_width,
-                                                   context->content_height,
-                                                   &rendered_w,
-                                                   &rendered_h,
-                                                   &graphics_mode);
-        }
     }
 
     if (!rendered) {
@@ -94,6 +90,7 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
             }
             av_free(frame_pixels);
         } else {
+            if (cacheable) renderer_cache_clear(render_ctx->renderer);
             rendered = renderer_render_image_file(render_ctx->renderer, filepath);
             rendered_owned = (rendered != NULL);
         }
