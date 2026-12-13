@@ -77,11 +77,15 @@ static void test_delete_request_repeat_does_not_confirm(void) {
 }
 
 static void test_preview_delete_confirmation_captures_selected_image(void) {
+    gchar *selected = NULL;
+    int fixture = g_file_open_tmp("pixelterm-selected-XXXXXX.png", &selected, NULL);
+    g_assert_cmpint(fixture, >=, 0);
+    g_assert_cmpint(close(fixture), ==, 0);
     PixelTermApp app = {
         .mode = APP_MODE_PREVIEW,
         .image_files = g_list_append(g_list_append(g_list_append(NULL, g_strdup("first.png")),
                                                   g_strdup("current.png")),
-                                     g_strdup("selected.png")),
+                                     selected),
         .current_directory = g_strdup("."),
         .current_index = 1,
         .total_images = 3,
@@ -92,8 +96,16 @@ static void test_preview_delete_confirmation_captures_selected_image(void) {
 
     input_dispatch_test_reset_stubs();
     g_assert_true(input_dispatch_handle_delete_request(&app, &arm));
-    g_assert_cmpstr(app.delete_pending_filepath, ==, "selected.png");
+    g_assert_cmpstr(app.delete_pending_filepath, ==, selected);
+    g_assert_true(app.delete_pending_identity_valid);
+    int pinned = app.delete_pending_fd;
+    g_assert_cmpint(unlink(selected), ==, 0);
+    struct stat st;
+    g_assert_cmpint(fstat(pinned, &st), ==, 0);
+    g_assert_cmpuint(st.st_nlink, ==, 0);
     g_assert_true(input_dispatch_handle_delete_request(&app, &cancel));
+    g_assert_cmpint(fstat(pinned, &st), ==, -1);
+    g_assert_cmpint(errno, ==, EBADF);
 
     g_list_free_full(app.image_files, g_free);
     g_free(app.current_directory);

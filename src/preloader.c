@@ -666,6 +666,18 @@ void preloader_cache_add(ImagePreloader *preloader,
     gint key_height = target_height;
     preloader_normalize_dims(preloader, &key_width, &key_height);
 
+    /* Keep other sizes for this version, but reclaim slots from older versions. */
+    for (GList *link = preloader->lru_queue->head; link;) {
+        GList *next = link->next;
+        PreloadCacheKey *key = link->data;
+        if (g_strcmp0(key->filepath, filepath) == 0 &&
+            !preload_signature_equal(&key->signature, &signature)) {
+            g_queue_delete_link(preloader->lru_queue, link);
+            g_hash_table_remove(preloader->preload_cache, key);
+        }
+        link = next;
+    }
+
     // If already cached, replace content and move to front
     gpointer stored_key = NULL;
     gpointer stored_value = NULL;

@@ -357,10 +357,11 @@ static int app_remove_confirmed_file(PixelTermApp *app, const char *parent, cons
     if (dir < 0) return errno;
 
     int error = 0;
-    struct stat st, parent_st;
-    if (fstat(dir, &parent_st) != 0 || fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+    struct stat st, parent_st, confirmed;
+    if (fstat(app->delete_pending_fd, &confirmed) != 0 || fstat(dir, &parent_st) != 0 ||
+        fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
         error = errno;
-    } else if (st.st_dev != app->delete_pending_device || st.st_ino != app->delete_pending_inode ||
+    } else if (st.st_dev != confirmed.st_dev || st.st_ino != confirmed.st_ino ||
                parent_st.st_dev != app->delete_pending_parent_device ||
                parent_st.st_ino != app->delete_pending_parent_inode) {
         error = ESTALE;
@@ -404,7 +405,13 @@ static int app_remove_confirmed_file(PixelTermApp *app, const char *parent, cons
         if (error) {
             /* Restore without overwriting anything created at the original name. */
             retained = app_restore_staged_entry(staging, dir, name) != 0;
-            if (retained) app->delete_recovery_path = g_build_filename(parent, holding, name, NULL);
+            if (retained) {
+                if (!app->delete_recovery_paths) {
+                    app->delete_recovery_paths = g_ptr_array_new_with_free_func(g_free);
+                }
+                g_ptr_array_add(app->delete_recovery_paths,
+                                g_build_filename(parent, holding, name, NULL));
+            }
         }
     }
     if (staging >= 0) close(staging);
@@ -421,7 +428,6 @@ ErrorCode app_delete_current_image(PixelTermApp *app, gint *out_errno) {
     if (!app) {
         return ERROR_INVALID_IMAGE;
     }
-    g_clear_pointer(&app->delete_recovery_path, g_free);
     if (!app_has_images(app)) {
         return ERROR_INVALID_IMAGE;
     }

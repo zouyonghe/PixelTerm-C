@@ -91,6 +91,14 @@ static void test_preloader_get_cached_image_invalidates_after_file_change(void) 
     g_assert_null(preloader_get_cached_image(preloader, filepath, 10, 5));
     g_string_free(rendered, TRUE);
 
+    rendered = g_string_new("new-render");
+    PreloadFileSignature current = preload_file_signature(filepath);
+    preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, current);
+    preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 20, 10, current);
+    g_string_free(rendered, TRUE);
+    g_assert_cmpuint(g_hash_table_size(preloader->preload_cache), ==, 2);
+    g_assert_cmpuint(g_queue_get_length(preloader->lru_queue), ==, 2);
+
     preloader_destroy(preloader);
     g_remove(filepath);
     g_rmdir(directory);

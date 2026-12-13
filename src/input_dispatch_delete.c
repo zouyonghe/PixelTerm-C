@@ -9,6 +9,7 @@
 #include "app_preview_render_internal.h"
 
 #include <string.h>
+#include <fcntl.h>
 #include <glib/gstdio.h>
 
 #include "input_dispatch_media_internal.h"
@@ -63,14 +64,17 @@ static gint delete_prompt_row(const PixelTermApp *app) {
 
 static void delete_current_image_and_refresh(PixelTermApp *app);
 
-static void app_show_delete_error(PixelTermApp *app, gint fs_error) {
+static void app_show_delete_error(PixelTermApp *app, gint fs_error, guint recovery_count) {
     if (!app || app->last_error == ERROR_OUTPUT_IO || fs_error == 0) {
         return;
     }
 
-    gchar *message = app->delete_recovery_path
+    const gchar *recovery_path = app->delete_recovery_paths &&
+        app->delete_recovery_paths->len > recovery_count
+        ? g_ptr_array_index(app->delete_recovery_paths, recovery_count) : NULL;
+    gchar *message = recovery_path
         ? g_strdup_printf("Delete failed: %s; retained in %s", g_strerror(fs_error),
-                          app->delete_recovery_path)
+                          recovery_path)
         : g_strdup_printf("Delete failed: %s", g_strerror(fs_error));
     gchar *safe_message = sanitize_for_terminal(message);
     gint row = MAX(1, app->term_height > 0 ? app->term_height - 1 : 23);
@@ -86,8 +90,7 @@ static void app_show_delete_error(PixelTermApp *app, gint fs_error) {
 
 static void clear_delete_target(PixelTermApp *app) {
     g_clear_pointer(&app->delete_pending_filepath, g_free);
-    app->delete_pending_device = 0;
-    app->delete_pending_inode = 0;
+    if (app->delete_pending_identity_valid) close(app->delete_pending_fd);
     app->delete_pending_identity_valid = FALSE;
 }
 
@@ -104,12 +107,20 @@ static void capture_delete_target(PixelTermApp *app) {
     app->delete_pending_filepath = g_strdup(filepath);
     gchar *parent = g_path_get_dirname(filepath);
     struct stat parent_st;
-    if (g_stat(parent, &parent_st) == 0 && g_lstat(filepath, &st) == 0) {
-        app->delete_pending_device = st.st_dev;
-        app->delete_pending_inode = st.st_ino;
+#if defined(O_PATH)
+    int fd = open(filepath, O_PATH | O_NOFOLLOW | O_CLOEXEC);
+#elif defined(O_EVTONLY)
+    int fd = open(filepath, O_EVTONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+#else
+    int fd = open(filepath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+#endif
+    if (fd >= 0 && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && g_stat(parent, &parent_st) == 0) {
+        app->delete_pending_fd = fd;
         app->delete_pending_parent_device = parent_st.st_dev;
         app->delete_pending_parent_inode = parent_st.st_ino;
         app->delete_pending_identity_valid = TRUE;
+    } else if (fd >= 0) {
+        close(fd);
     }
     g_free(parent);
 }
@@ -155,6 +166,7 @@ ErrorCode input_dispatch_cancel_delete_request(PixelTermApp *app) {
 
 static void handle_delete_current_in_preview(PixelTermApp *app) {
     gint fs_error = 0;
+    guint recovery_count = app->delete_recovery_paths ? app->delete_recovery_paths->len : 0;
     if (app_has_images(app)) {
         app->current_index = app->preview.selected;
         if (record_dispatch_error(app, app_delete_current_image(app, &fs_error)) == ERROR_OUTPUT_IO) return;
@@ -166,7 +178,7 @@ static void handle_delete_current_in_preview(PixelTermApp *app) {
         app->preview.selected = app->current_index;
         app->needs_screen_clear = TRUE;
         if (record_dispatch_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) return;
-        app_show_delete_error(app, fs_error);
+        app_show_delete_error(app, fs_error, recovery_count);
     } else {
         if (record_dispatch_error(app, app_transition_mode(app, APP_MODE_SINGLE)) != ERROR_NONE) return;
         app->needs_screen_clear = TRUE;
@@ -186,6 +198,7 @@ gboolean input_dispatch_handle_delete_request(PixelTermApp *app, const InputEven
     if (app->delete_pending) {
         if (event->key_code == (KeyCode)'y') {
             if (app->delete_deadline_us && g_get_monotonic_time() >= app->delete_deadline_us) {
+                /* Cancellation latches output errors; consume the expired key either way. */
                 input_dispatch_cancel_delete_request(app);
                 return TRUE;
             }
@@ -225,11 +238,12 @@ static void delete_current_image_and_refresh(PixelTermApp *app) {
     }
 
     gint fs_error;
+    guint recovery_count = app->delete_recovery_paths ? app->delete_recovery_paths->len : 0;
     ErrorCode err = record_dispatch_error(app, app_delete_current_image(app, &fs_error));
     if (err == ERROR_OUTPUT_IO) return;
     if (err != ERROR_NONE) {
         if (record_dispatch_error(app, app_render_by_mode(app)) == ERROR_OUTPUT_IO) return;
-        app_show_delete_error(app, fs_error);
+        app_show_delete_error(app, fs_error, recovery_count);
         return;
     }
 

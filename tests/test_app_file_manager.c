@@ -348,8 +348,9 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
     gchar *dir = create_temp_dir();
     gchar *path = write_png_file_in_dir(dir, "image.png");
     gchar *original_path = g_build_filename(dir, "image.original.png", NULL);
-    struct stat original_stat, parent_stat;
-    g_assert_cmpint(g_lstat(path, &original_stat), ==, 0);
+    struct stat parent_stat;
+    int fd = g_open(path, O_RDONLY, 0);
+    g_assert_cmpint(fd, >=, 0);
     g_assert_cmpint(g_stat(dir, &parent_stat), ==, 0);
 
     PixelTermApp app = {
@@ -358,8 +359,7 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
         .total_images = 1,
         .delete_pending = TRUE,
         .delete_pending_filepath = g_strdup(path),
-        .delete_pending_device = original_stat.st_dev,
-        .delete_pending_inode = original_stat.st_ino,
+        .delete_pending_fd = fd,
         .delete_pending_parent_device = parent_stat.st_dev,
         .delete_pending_parent_inode = parent_stat.st_ino,
         .delete_pending_identity_valid = TRUE,
@@ -402,6 +402,7 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
     g_assert_nonnull(remaining);
     g_assert_null(g_dir_read_name(remaining));
     g_dir_close(remaining);
+    close(fd);
 
     g_list_free_full(app.image_files, g_free);
     g_free(app.current_directory);
@@ -415,8 +416,9 @@ static void test_delete_current_image_preserves_errno(void) {
     gchar *dir = create_temp_dir();
     gchar *path = g_build_filename(dir, "folder.png", NULL);
     g_assert_cmpint(g_mkdir(path, 0700), ==, 0);
-    struct stat target_stat, parent_stat;
-    g_assert_cmpint(g_lstat(path, &target_stat), ==, 0);
+    struct stat parent_stat;
+    int fd = g_open(path, O_RDONLY, 0);
+    g_assert_cmpint(fd, >=, 0);
     g_assert_cmpint(g_stat(dir, &parent_stat), ==, 0);
     PixelTermApp app = {
         .image_files = g_list_append(NULL, g_strdup(path)),
@@ -424,8 +426,7 @@ static void test_delete_current_image_preserves_errno(void) {
         .total_images = 1,
         .delete_pending = TRUE,
         .delete_pending_filepath = path,
-        .delete_pending_device = target_stat.st_dev,
-        .delete_pending_inode = target_stat.st_ino,
+        .delete_pending_fd = fd,
         .delete_pending_parent_device = parent_stat.st_dev,
         .delete_pending_parent_inode = parent_stat.st_ino,
         .delete_pending_identity_valid = TRUE,
@@ -435,6 +436,7 @@ static void test_delete_current_image_preserves_errno(void) {
     g_assert_cmpint(app_delete_current_image(&app, &fs_error), ==, ERROR_FILE_NOT_FOUND);
     g_assert_true(fs_error == EISDIR || fs_error == EPERM);
     g_assert_true(g_file_test(path, G_FILE_TEST_IS_DIR));
+    close(fd);
 
     g_list_free_full(app.image_files, g_free);
     g_free(app.current_directory);
