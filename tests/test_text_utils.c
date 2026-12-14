@@ -44,6 +44,13 @@ static void test_sanitize_for_terminal_replaces_escape_and_preserves_utf8(void) 
     g_free(result);
 }
 
+static void test_sanitize_for_terminal_replaces_bidi_controls(void) {
+    gchar *result = sanitize_for_terminal("/媒体/\u061C\u200E\u200F\u202A\u202B\u202C\u202D\u202E"
+                                          "\u2066\u2067\u2068\u2069صورة.png");
+    g_assert_cmpstr(result, ==, "/媒体/????????????صورة.png");
+    g_free(result);
+}
+
 static void test_sanitize_for_terminal_preserves_valid_utf8(void) {
     const gchar *input = "中文 日本語 emoji 😀";
     gchar *result = sanitize_for_terminal(input);
@@ -172,6 +179,7 @@ void register_text_utils_tests(void) {
     g_test_add_func("/text_utils/sanitize/c1_controls", test_sanitize_for_terminal_replaces_c1_controls);
     g_test_add_func("/text_utils/sanitize/escape_and_utf8", test_sanitize_for_terminal_replaces_escape_and_preserves_utf8);
     g_test_add_func("/text_utils/sanitize/preserves_valid_utf8", test_sanitize_for_terminal_preserves_valid_utf8);
+    g_test_add_func("/text_utils/sanitize/bidi_controls", test_sanitize_for_terminal_replaces_bidi_controls);
 
     // utf8_display_width tests
     g_test_add_func("/text_utils/display_width/ascii", test_utf8_display_width_ascii);
