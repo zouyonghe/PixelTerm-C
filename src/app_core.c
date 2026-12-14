@@ -340,7 +340,8 @@ static int app_restore_staged_entry(int staging, int dir, const char *name) {
     if (renameatx_np(staging, name, dir, name, RENAME_EXCL) == 0) return 0;
     if (errno != ENOTSUP && errno != EINVAL) return -1;
 #endif
-    /* Where exclusive rename is unavailable, links can still restore files. */
+    /* Without exclusive rename or hard links, the caller retains the staged entry
+     * and reports its recovery path. Plain rename could overwrite a new file. */
     if (linkat(staging, name, dir, name, 0) != 0) return -1;
     return unlinkat(staging, name, 0);
 }
