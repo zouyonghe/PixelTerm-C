@@ -169,12 +169,23 @@ jobs:
           # Install build tools from archives; three FFmpeg dependencies lack Intel archives.
           sudo /opt/local/bin/port -b install autoconf automake libtool meson nasm ninja clang-18
           sudo /opt/local/bin/port install dav1d libmodplug mpg123
-          # Let MacPorts build FFmpeg if its binary archive is temporarily unavailable.
+          # PixelTerm does not use FFmpeg's optional SVG decoder; omit its failing configure probe.
+          ffmpeg_portfile="$(sudo find /opt/local/var/macports/sources -path '*/multimedia/ffmpeg/Portfile' -print -quit)"
+          if [ -z "${ffmpeg_portfile}" ] || [ "$(sudo /usr/bin/grep -F -c 'enable-librsvg' "${ffmpeg_portfile}")" -ne 1 ]; then
+            echo "Could not find the expected FFmpeg MacPorts Portfile option"
+            exit 1
+          fi
+          sudo /usr/bin/sed -i '' '/enable-librsvg/d' "${ffmpeg_portfile}"
           if ! sudo /opt/local/bin/port install ffmpeg; then
             ffmpeg_log="$(sudo find /opt/local/var/macports/logs -type f -path '*/ffmpeg/main.log' -print -quit)"
             if [ -n "${ffmpeg_log}" ]; then
               echo "FFmpeg MacPorts log: ${ffmpeg_log}"
               sudo tail -n 250 "${ffmpeg_log}"
+            fi
+            ffmpeg_config_log="$(sudo find /opt/local/var/macports/build -type f -path '*/work/ffmpeg-*/ffbuild/config.log' -print -quit)"
+            if [ -n "${ffmpeg_config_log}" ]; then
+              echo "FFmpeg configure log: ${ffmpeg_config_log}"
+              sudo tail -n 200 "${ffmpeg_config_log}"
             fi
             exit 1
           fi
