@@ -3,6 +3,7 @@
 #include "app.h"
 #include "preload_control.h"
 #include "ui_render_utils.h"
+#include "text_utils.h"
 
 static const gdouble k_book_spread_ratio = 1.0;
 static const gint k_book_spread_min_cols = 120;
@@ -198,6 +199,20 @@ void app_destroy(PixelTermApp *app) {
 
     // Cleanup directory path
     g_free(app->current_directory);
+    g_free(app->delete_pending_filepath);
+    if (app->delete_pending_identity_valid) close(app->delete_pending_fd);
+    if (app->delete_recovery_paths) {
+        for (guint i = 0; i < app->delete_recovery_paths->len; i++) {
+            const gchar *path = g_ptr_array_index(app->delete_recovery_paths, i);
+            struct stat st;
+            if (lstat(path, &st) == 0) {
+                gchar *safe_path = sanitize_for_terminal(path);
+                fprintf(stderr, "Delete recovery file: %s\n", safe_path);
+                g_free(safe_path);
+            }
+        }
+        g_ptr_array_unref(app->delete_recovery_paths);
+    }
 
     // Cleanup file manager entries
     if (app->file_manager.entries) {

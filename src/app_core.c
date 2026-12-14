@@ -1,11 +1,15 @@
 #define _GNU_SOURCE
+#define _DARWIN_C_SOURCE
 
 #include "app.h"
 
 #include "book.h"
 #include "browser.h"
 #include "preload_control.h"
+#include "app_single_render_internal.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -328,8 +332,106 @@ ErrorCode app_goto_image(PixelTermApp *app, gint index) {
     return ERROR_INVALID_IMAGE;
 }
 
-ErrorCode app_delete_current_image(PixelTermApp *app) {
-    if (!app || !app_has_images(app)) {
+static int app_restore_staged_entry(int staging, int dir, const char *name) {
+#if defined(__linux__) && defined(RENAME_NOREPLACE)
+    if (renameat2(staging, name, dir, name, RENAME_NOREPLACE) == 0) return 0;
+    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP) return -1;
+#elif defined(__APPLE__) && defined(RENAME_EXCL)
+    if (renameatx_np(staging, name, dir, name, RENAME_EXCL) == 0) return 0;
+    if (errno != ENOTSUP && errno != EINVAL) return -1;
+#endif
+    /* Without exclusive rename or hard links, the caller retains the staged entry
+     * and reports its recovery path. Plain rename could overwrite a new file. */
+    if (linkat(staging, name, dir, name, 0) != 0) return -1;
+    return unlinkat(staging, name, 0);
+}
+
+static int app_remove_confirmed_file(PixelTermApp *app, const char *parent, const char *name) {
+#if defined(O_SEARCH)
+    int dir = open(parent, O_SEARCH | O_DIRECTORY | O_CLOEXEC);
+#elif defined(O_PATH)
+    int dir = open(parent, O_PATH | O_DIRECTORY | O_CLOEXEC);
+#elif defined(O_EXEC)
+    int dir = open(parent, O_EXEC | O_DIRECTORY | O_CLOEXEC);
+#else
+    int dir = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+#endif
+    if (dir < 0) return errno;
+
+    int error = 0;
+    struct stat st, parent_st, confirmed;
+    if (fstat(app->delete_pending_fd, &confirmed) != 0 || fstat(dir, &parent_st) != 0 ||
+        fstatat(dir, name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+        error = errno;
+    } else if (st.st_dev != confirmed.st_dev || st.st_ino != confirmed.st_ino ||
+               parent_st.st_dev != app->delete_pending_parent_device ||
+               parent_st.st_ino != app->delete_pending_parent_inode) {
+        error = ESTALE;
+    } else if (!S_ISREG(st.st_mode)) {
+        error = S_ISLNK(st.st_mode) ? ELOOP : EPERM;
+    }
+    if (error) {
+        close(dir);
+        return error;
+    }
+
+    gchar *uuid = g_uuid_string_random();
+    gchar *holding = g_strconcat(".pixelterm-delete-", uuid, NULL);
+    g_free(uuid);
+    if (mkdirat(dir, holding, 0700) != 0) {
+        error = errno;
+        goto done;
+    }
+    int staging = openat(dir, holding, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    gboolean retained = FALSE;
+    struct stat staging_st;
+    if (staging < 0) {
+        error = errno;
+    } else if (fstat(staging, &staging_st) != 0) {
+        error = errno;
+    } else if (staging_st.st_uid != geteuid() || (staging_st.st_mode & 077) != 0) {
+        error = EPERM;
+        retained = TRUE;
+    } else if (renameat(dir, name, staging, name) != 0) {
+        error = errno;
+    } else {
+        /* Validate the entry we actually moved, inside a private directory. */
+        struct stat moved;
+        if (fstatat(staging, name, &moved, AT_SYMLINK_NOFOLLOW) != 0) {
+            error = errno;
+        } else if (moved.st_dev != st.st_dev || moved.st_ino != st.st_ino) {
+            error = ESTALE;
+        } else if (unlinkat(staging, name, 0) != 0) {
+            error = errno;
+        }
+        if (error) {
+            /* Restore without overwriting anything created at the original name. */
+            retained = app_restore_staged_entry(staging, dir, name) != 0;
+            if (retained) {
+                if (!app->delete_recovery_paths) {
+                    app->delete_recovery_paths = g_ptr_array_new_with_free_func(g_free);
+                }
+                g_ptr_array_add(app->delete_recovery_paths,
+                                g_build_filename(parent, holding, name, NULL));
+            }
+        }
+    }
+    if (staging >= 0) close(staging);
+    if (!retained) (void)unlinkat(dir, holding, AT_REMOVEDIR);
+
+done:
+    close(dir);
+    g_free(holding);
+    return error;
+}
+
+ErrorCode app_delete_current_image(PixelTermApp *app, gint *out_errno) {
+    if (!out_errno) return ERROR_INVALID_ARGS;
+    *out_errno = 0;
+    if (!app) {
+        return ERROR_INVALID_IMAGE;
+    }
+    if (!app_has_images(app)) {
         return ERROR_INVALID_IMAGE;
     }
 
@@ -339,38 +441,36 @@ ErrorCode app_delete_current_image(PixelTermApp *app) {
         return ERROR_FILE_NOT_FOUND;
     }
 
-    // Safety guard: refuse to delete symlinks or files outside current directory
-    struct stat st;
-    if (lstat(filepath, &st) != 0) {
-        return ERROR_FILE_NOT_FOUND;
-    }
-    if (S_ISLNK(st.st_mode)) {
+    if (!app->delete_pending || !app->delete_pending_identity_valid ||
+        g_strcmp0(app->delete_pending_filepath, filepath) != 0) {
+        *out_errno = ESTALE;
         return ERROR_INVALID_IMAGE;
     }
-    gchar *canonical_file = g_canonicalize_filename(filepath, NULL);
+    gchar *parent = g_path_get_dirname(filepath);
+    gchar *canonical_parent = g_canonicalize_filename(parent, NULL);
     gchar *canonical_dir = app->current_directory ? g_canonicalize_filename(app->current_directory, NULL)
                                                   : g_get_current_dir();
-    gboolean allowed = FALSE;
-    if (canonical_file && canonical_dir) {
-        size_t dir_len = strlen(canonical_dir);
-        if (dir_len > 0 && canonical_file && strncmp(canonical_file, canonical_dir, dir_len) == 0) {
-            // Ensure boundary: either exact dir or subpath separator
-            if (canonical_file[dir_len] == '\0' || canonical_file[dir_len] == '/') {
-                allowed = TRUE;
-            }
-        }
-    }
-    g_free(canonical_file);
+    gboolean allowed = g_strcmp0(canonical_parent, canonical_dir) == 0;
+    g_free(canonical_parent);
     g_free(canonical_dir);
     if (!allowed) {
+        g_free(parent);
+        *out_errno = EPERM;
         return ERROR_INVALID_IMAGE;
     }
 
-    // Remove file
-    if (unlink(filepath) != 0) {
-        return ERROR_FILE_NOT_FOUND;
+    gchar *name = g_path_get_basename(filepath);
+    gint fs_error = app_remove_confirmed_file(app, parent, name);
+    g_free(name);
+    g_free(parent);
+    if (fs_error) {
+        *out_errno = fs_error;
+        return fs_error == ESTALE || fs_error == ELOOP
+            ? ERROR_INVALID_IMAGE : ERROR_FILE_NOT_FOUND;
     }
-
+    app_clear_async_render_state(app);
+    app->async.render_request = FALSE;
+    app->async.render_force_sync = FALSE;
     // Remove from file list
     if (current_link) {
         // Remove from preload cache

@@ -14,6 +14,24 @@
 #include <string.h>
 #include <math.h>
 
+static struct option long_options[] = {
+    {"help", no_argument, 0, 'h'},
+    {"version", no_argument, 0, 'v'},
+    {"Version", no_argument, 0, 'V'},
+    {"preload", required_argument, 0, 1000},
+    {"dither", no_argument, 0, 1001},
+    {"alt-screen", required_argument, 0, 1002},
+    {"clear-workaround", no_argument, 0, 1003},
+    {"work-factor", required_argument, 0, 1004},
+    {"protocol", required_argument, 0, 1005},
+    {"gamma", required_argument, 0, 1006},
+    {"config", required_argument, 0, 1007},
+    {"text-symbols", required_argument, 0, 1008},
+    {"color-enhance", required_argument, 0, 1009},
+    {"kitty-transfer", required_argument, 0, 1010},
+    {0, 0, 0, 0}
+};
+
 static void print_usage(const char *program_name) {
     printf("PixelTerm-C: A high-performance terminal image/video/book browser written in C.\n");
     printf("\n");
@@ -482,30 +500,27 @@ static ErrorCode app_config_load_file(AppConfig *config,
 
 static ErrorCode app_config_preload_from_args(int argc, char *argv[], AppConfig *config) {
     gchar *config_path = NULL;
-    for (int i = 1; i < argc; i++) {
-        const char *arg = argv[i];
-        if (strcmp(arg, "--") == 0) {
-            break;
+    app_cli_reset_getopt_state();
+    opterr = 0;
+    int option;
+    while ((option = getopt_long(argc, argv, ":hvVD", long_options, NULL)) != -1) {
+        if ((option == ':' && optopt == 1007) || (option == 1007 && !*optarg)) {
+            fprintf(stderr, "Invalid --config value: (expected path)\n");
+            g_free(config_path);
+            app_cli_reset_getopt_state();
+            return ERROR_INVALID_ARGS;
         }
-        if (g_str_has_prefix(arg, "--config=")) {
-            const char *value = arg + strlen("--config=");
-            if (!value || value[0] == '\0') {
-                fprintf(stderr, "Invalid --config value: (expected path)\n");
-                g_free(config_path);
-                return ERROR_INVALID_ARGS;
-            }
+        if (option == '?' || option == ':') {
             g_free(config_path);
-            config_path = g_strdup(value);
-        } else if (strcmp(arg, "--config") == 0) {
-            if (i + 1 >= argc) {
-                fprintf(stderr, "Invalid --config value: (expected path)\n");
-                g_free(config_path);
-                return ERROR_INVALID_ARGS;
-            }
+            app_cli_reset_getopt_state();
+            return ERROR_NONE;
+        }
+        if (option == 1007) {
             g_free(config_path);
-            config_path = g_strdup(argv[i + 1]);
+            config_path = g_strdup(optarg);
         }
     }
+    app_cli_reset_getopt_state();
 
     ErrorCode error = ERROR_NONE;
     if (config_path) {
@@ -768,29 +783,6 @@ void app_config_init(AppConfig *config) {
 }
 
 ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *config) {
-    static struct option long_options[] = {
-        {"help",      no_argument,       0, 'h'},
-        {"version",   no_argument,       0, 'v'},
-        {"Version",   no_argument,       0, 'V'},
-        {"preload", required_argument,   0, 1000},
-        {"dither",     no_argument,      0, 1001},
-        {"alt-screen", required_argument,   0, 1002},
-        {"clear-workaround", no_argument, 0, 1003},
-        {"work-factor", required_argument, 0, 1004},
-        {"protocol", required_argument, 0, 1005},
-        {"gamma", required_argument, 0, 1006},
-        {"config", required_argument, 0, 1007},
-        {"text-symbols", required_argument, 0, 1008},
-        {"color-enhance", required_argument, 0, 1009},
-        {"kitty-transfer", required_argument, 0, 1010},
-        {0, 0, 0, 0}
-    };
-
-    app_cli_reset_getopt_state();
-
-    // Disable getopt error messages
-    opterr = 0;
-
     if (!config) {
         return ERROR_MEMORY_ALLOC;
     }

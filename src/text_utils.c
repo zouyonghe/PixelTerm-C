@@ -72,7 +72,11 @@ gchar* sanitize_for_terminal(const gchar *text) {
             continue;
         }
 
-        if (ch < 0x20 || ch == 0x7f || (ch >= 0x80 && ch <= 0x9f)) {
+        /* Explicit bidi formatting can disguise the displayed filename. */
+        gboolean bidi_control = ch == 0x061c || ch == 0x200e || ch == 0x200f ||
+                                (ch >= 0x202a && ch <= 0x202e) ||
+                                (ch >= 0x2066 && ch <= 0x2069);
+        if (ch < 0x20 || (ch >= 0x7f && ch <= 0x9f) || bidi_control) {
             g_string_append_c(safe, '?');
         } else {
             g_string_append_unichar(safe, ch);

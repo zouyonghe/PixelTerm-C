@@ -443,9 +443,24 @@ ErrorCode app_book_preview_scroll_pages(PixelTermApp *app, gint direction) {
     return ERROR_NONE;
 }
 
-ErrorCode app_delete_current_image(PixelTermApp *app) {
+const gchar *app_preview_get_selected_filepath(PixelTermApp *app) {
+    if (!app || app->preview.selected < 0 || app->preview.selected >= app->total_images) {
+        return NULL;
+    }
+    return g_list_nth_data(app->image_files, app->preview.selected);
+}
+
+ErrorCode app_delete_current_image(PixelTermApp *app, gint *out_errno) {
     g_input_dispatch_stub_state.delete_calls++;
+    if (out_errno) *out_errno = g_input_dispatch_stub_state.delete_errno;
     if (g_input_dispatch_stub_state.delete_result == ERROR_NONE && app && app->total_images > 0) {
+        GList *link = g_list_nth(app->image_files, app->current_index);
+        if (link) {
+            g_free(link->data);
+            app->image_files = g_list_delete_link(app->image_files, link);
+        }
+        app->preview.selected_link = NULL;
+        app->preview.selected_link_index = -1;
         app->total_images--;
         if (app->total_images <= 0) {
             app->total_images = 0;

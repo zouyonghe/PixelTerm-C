@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 #include <errno.h>
+#include <fcntl.h>
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <stdio.h>
@@ -218,6 +219,15 @@ void app_preloader_clear_queue(PixelTermApp *app) {
     (void)app;
 }
 
+void app_preloader_queue_directory(PixelTermApp *app) {
+    (void)app;
+}
+
+void preloader_cache_remove(ImagePreloader *preloader, const char *filepath) {
+    (void)preloader;
+    (void)filepath;
+}
+
 ErrorCode app_media_stop_inactive_players(PixelTermApp *app, MediaKind active_kind) {
     (void)app;
     (void)active_kind;
@@ -332,6 +342,113 @@ static gchar *write_png_file_in_dir(const gchar *dir, const gchar *name) {
     gchar *path = write_file_in_dir(dir, name, data, len);
     g_free(data);
     return path;
+}
+
+static void test_delete_confirmation_preserves_replacement_file(void) {
+    gchar *dir = create_temp_dir();
+    gchar *path = write_png_file_in_dir(dir, "image.png");
+    gchar *original_path = g_build_filename(dir, "image.original.png", NULL);
+    struct stat parent_stat;
+    int fd = g_open(path, O_RDONLY, 0);
+    g_assert_cmpint(fd, >=, 0);
+    g_assert_cmpint(g_stat(dir, &parent_stat), ==, 0);
+
+    PixelTermApp app = {
+        .image_files = g_list_append(NULL, g_strdup(path)),
+        .current_directory = g_strdup(dir),
+        .total_images = 1,
+        .delete_pending = TRUE,
+        .delete_pending_filepath = g_strdup(path),
+        .delete_pending_fd = fd,
+        .delete_pending_parent_device = parent_stat.st_dev,
+        .delete_pending_parent_inode = parent_stat.st_ino,
+        .delete_pending_identity_valid = TRUE,
+        .async = {.image_pending = TRUE, .image_path = g_strdup(path), .render_force_sync = TRUE},
+    };
+
+    g_assert_cmpint(g_rename(path, original_path), ==, 0);
+    gchar *replacement = write_file_in_dir(dir, "image.png", (const guint8 *)"replacement", 11);
+    g_free(replacement);
+
+    gint fs_error;
+    g_assert_cmpint(app_delete_current_image(&app, &fs_error), ==, ERROR_INVALID_IMAGE);
+    g_assert_cmpint(fs_error, ==, ESTALE);
+    gchar *contents = NULL;
+    gsize length;
+    g_assert_true(g_file_get_contents(path, &contents, &length, NULL));
+    g_assert_cmpmem(contents, length, "replacement", sizeof("replacement") - 1);
+    g_free(contents);
+    g_assert_cmpint(app.total_images, ==, 1);
+    g_assert_true(app.async.image_pending);
+
+    g_assert_cmpint(g_remove(path), ==, 0);
+    g_assert_cmpint(g_rename(original_path, path), ==, 0);
+    app.delete_pending = FALSE;
+    g_assert_cmpint(app_delete_current_image(&app, &fs_error), ==, ERROR_INVALID_IMAGE);
+    g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
+    app.delete_pending = TRUE;
+    app.delete_pending_identity_valid = FALSE;
+    g_assert_cmpint(app_delete_current_image(&app, &fs_error), ==, ERROR_INVALID_IMAGE);
+    g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
+    app.delete_pending_identity_valid = TRUE;
+    g_assert_cmpint(app_delete_current_image(&app, NULL), ==, ERROR_INVALID_ARGS);
+    g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
+#if defined(O_SEARCH) || defined(O_PATH) || defined(O_EXEC)
+    g_assert_cmpint(g_chmod(dir, 0300), ==, 0);
+#endif
+    ErrorCode result = app_delete_current_image(&app, &fs_error);
+    g_assert_cmpint(g_chmod(dir, 0700), ==, 0);
+    g_assert_cmpint(result, ==, ERROR_NONE);
+    g_assert_cmpint(fs_error, ==, 0);
+    g_assert_false(g_file_test(path, G_FILE_TEST_EXISTS));
+    g_assert_cmpint(app.total_images, ==, 0);
+    g_assert_false(app.async.image_pending);
+    g_assert_null(app.async.image_path);
+    g_assert_false(app.async.render_force_sync);
+    GDir *remaining = g_dir_open(dir, 0, NULL);
+    g_assert_nonnull(remaining);
+    g_assert_null(g_dir_read_name(remaining));
+    g_dir_close(remaining);
+    close(fd);
+
+    g_list_free_full(app.image_files, g_free);
+    g_free(app.current_directory);
+    g_free(app.delete_pending_filepath);
+    g_free(original_path);
+    g_free(path);
+    g_free(dir);
+}
+
+static void test_delete_current_image_preserves_errno(void) {
+    gchar *dir = create_temp_dir();
+    gchar *path = g_build_filename(dir, "folder.png", NULL);
+    g_assert_cmpint(g_mkdir(path, 0700), ==, 0);
+    struct stat parent_stat;
+    int fd = g_open(path, O_RDONLY, 0);
+    g_assert_cmpint(fd, >=, 0);
+    g_assert_cmpint(g_stat(dir, &parent_stat), ==, 0);
+    PixelTermApp app = {
+        .image_files = g_list_append(NULL, g_strdup(path)),
+        .current_directory = g_strdup(dir),
+        .total_images = 1,
+        .delete_pending = TRUE,
+        .delete_pending_filepath = path,
+        .delete_pending_fd = fd,
+        .delete_pending_parent_device = parent_stat.st_dev,
+        .delete_pending_parent_inode = parent_stat.st_ino,
+        .delete_pending_identity_valid = TRUE,
+    };
+
+    gint fs_error;
+    g_assert_cmpint(app_delete_current_image(&app, &fs_error), ==, ERROR_FILE_NOT_FOUND);
+    g_assert_true(fs_error == EISDIR || fs_error == EPERM);
+    g_assert_true(g_file_test(path, G_FILE_TEST_IS_DIR));
+    close(fd);
+
+    g_list_free_full(app.image_files, g_free);
+    g_free(app.current_directory);
+    g_free(path);
+    g_free(dir);
 }
 
 static gchar *create_dir_in_dir(const gchar *dir, const gchar *name) {
@@ -1395,6 +1512,10 @@ int main(int argc, char **argv) {
     g_test_add_data_func("/app_file_manager/entry/missing_directory_redraw", GINT_TO_POINTER(FALSE), test_enter_missing_directory_redraw);
     g_test_add_data_func("/app_file_manager/entry/missing_directory_redraw_failure", GINT_TO_POINTER(TRUE), test_enter_missing_directory_redraw);
     g_test_add_func("/app_core/open_book/failure_preserves_book", test_open_book_failure_preserves_book);
+    g_test_add_func("/app_core/delete_current_image/preserves_replacement_file",
+                    test_delete_confirmation_preserves_replacement_file);
+    g_test_add_func("/app_core/delete_current_image/preserves_errno",
+                    test_delete_current_image_preserves_errno);
     g_test_add_data_func("/app_file_manager/open/image_invalid_render", GINT_TO_POINTER(136), test_open_loaded_file_output);
     g_test_add_data_func("/app_file_manager/open/book_invalid_render", GINT_TO_POINTER(137), test_open_loaded_file_output);
     g_test_add_data_func("/app_file_manager/open/image_invalid_render_redraw_failure", GINT_TO_POINTER(200), test_open_loaded_file_output);

@@ -3,6 +3,14 @@
 
 #include "common.h"
 
+typedef struct {
+    gboolean valid;
+    guint64 size, modified, changed, device, inode;
+    guint32 modified_nsec, changed_nsec;
+} PreloadFileSignature;
+
+PreloadFileSignature preload_file_signature(const char *filepath);
+
 // Preload task structure
 typedef struct {
     gchar *filepath;
@@ -40,7 +48,7 @@ typedef struct {
     gboolean enabled;
     gint max_queue_size;
     gint max_cache_size;
-    gint active_tasks;
+    PreloadTask *active_task; /* Protected by mutex; owned by the worker. */
     
     // Terminal dimensions for rendering
     gint term_width;
@@ -145,6 +153,8 @@ void preloader_update_terminal_size(ImagePreloader *preloader, gint width, gint 
  * @return `ERROR_NONE` on success, or `ERROR_MEMORY_ALLOC` if memory allocation fails.
  */
 ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gint priority, gint target_width, gint target_height);
+gboolean preloader_has_pending_task(ImagePreloader *preloader, const char *filepath,
+                                    gint target_width, gint target_height);
 /**
  * @brief Adds preload tasks for multiple files, typically from a directory listing.
  * 
@@ -185,6 +195,10 @@ ErrorCode preloader_clear_queue(ImagePreloader *preloader);
  *         or NULL on cache miss. The caller owns the returned `GString` and must free it.
  */
 GString* preloader_get_cached_image(ImagePreloader *preloader, const char *filepath, gint target_width, gint target_height);
+/* Copies payload and metadata from one cache entry. Caller frees image->rendered. */
+gboolean preloader_get_cached_image_details(ImagePreloader *preloader, const char *filepath,
+                                            gint target_width, gint target_height,
+                                            CachedImageData *image);
 /**
  * @brief Retrieves the original dimensions of a rendered image from the cache.
  * 
@@ -221,9 +235,12 @@ gboolean preloader_get_cached_render_info(ImagePreloader *preloader,
  *                 of the provided `GString`.
  * @param rendered_width The original pixel width of the image.
  * @param rendered_height The original pixel height of the image.
+ * @param graphics_mode Whether the render uses a graphics protocol.
  * @param target_width The target width (in characters) the image was rendered for.
  * @param target_height The target height (in characters) the image was rendered for.
+ * @param before File signature captured before rendering. Changed files are not cached.
  */
+/* Internal API; callers must capture before before rendering. */
 void preloader_cache_add(ImagePreloader *preloader,
                          const char *filepath,
                          GString *rendered,
@@ -231,7 +248,8 @@ void preloader_cache_add(ImagePreloader *preloader,
                          gint rendered_height,
                          gboolean graphics_mode,
                          gint target_width,
-                         gint target_height);
+                         gint target_height,
+                         PreloadFileSignature before);
 /**
  * @brief Removes a specific rendered image from the preloader's cache.
  * 

@@ -180,6 +180,7 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
                      !gif_player_is_playing(app->gif_player));
             }
             input_dispatch_pause_video_for_resize(app);
+            if (app->last_error != ERROR_NONE) break;
             if (app->gif_player && gif_player_is_playing(app->gif_player)) {
                 error = gif_player_pause(app->gif_player);
                 if (error != ERROR_NONE) break;

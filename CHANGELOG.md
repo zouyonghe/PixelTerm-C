@@ -1,5 +1,10 @@
 # Changelog
 
+- v1.8.16: Safer deletion, fresher image previews, and faster entry into large galleries.
+    - **Deletion**: Press `r` to request deletion, `y` within five seconds to confirm, or `Esc` to cancel. PixelTerm checks the selected file's identity and reports deletion failures. Recovery messages replace Unicode bidirectional controls with visible placeholders.
+    - **Rendering**: Refresh preloaded images when files change, recover from preload misses, and build large gallery preview lists in linear time.
+    - **CLI and packaging**: Parse `--config` abbreviations consistently and include test dependencies in source archives.
+
 - v1.8.15: Fix stale thumbnails in image and book previews when using Warp over SSH.
     - **Preview Grids**: Clear old Kitty thumbnails before redrawing image or book preview layouts so zooming and other layout changes do not leave thumbnails from the previous layout on screen.
     - **Linux ARM64**: PDF, EPUB, and CBZ support remains temporarily unavailable in the prebuilt binary.

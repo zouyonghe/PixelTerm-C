@@ -60,6 +60,7 @@ typedef struct {
     gint64 last_video_seek_delta_ms;
     gint64 video_seek_total_delta_ms;
     ErrorCode delete_result;
+    gint delete_errno;
     ErrorCode open_book_result;
     ErrorCode enter_file_manager_result;
     gboolean enter_file_manager_renders_before_error;

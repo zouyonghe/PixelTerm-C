@@ -1,4 +1,8 @@
 #include <glib.h>
+#include <glib/gstdio.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <utime.h>
 
 #include "preloader.h"
 
@@ -7,7 +11,7 @@ static void test_preloader_get_cached_image_returns_caller_owned_copy(void) {
     g_assert_nonnull(preloader);
 
     GString *rendered = g_string_new("cached-image");
-    preloader_cache_add(preloader, "image.png", rendered, 7, 3, FALSE, 10, 5);
+    preloader_cache_add(preloader, "image.png", rendered, 7, 3, FALSE, 10, 5, (PreloadFileSignature){0});
     g_string_free(rendered, TRUE);
 
     GString *first = preloader_get_cached_image(preloader, "image.png", 10, 5);
@@ -36,12 +40,91 @@ static void test_preloader_get_cached_image_miss_returns_null(void) {
     preloader_destroy(preloader);
 }
 
+static void test_preloader_get_cached_image_invalidates_after_file_change(void) {
+    GError *error = NULL;
+    gchar *directory = g_dir_make_tmp("pixelterm-preloader-cache-XXXXXX", &error);
+    g_assert_no_error(error);
+    g_assert_nonnull(directory);
+    gchar *filepath = g_build_filename(directory, "image.png", NULL);
+    g_assert_true(g_file_set_contents(filepath, "old", 3, &error));
+    g_assert_no_error(error);
+    struct utimbuf initial_times = {.actime = 1000000000, .modtime = 1000000000};
+    g_assert_cmpint(utime(filepath, &initial_times), ==, 0);
+    PreloadFileSignature before = preload_file_signature(filepath);
+
+    ImagePreloader *preloader = preloader_create();
+    g_assert_nonnull(preloader);
+    GString *rendered = g_string_new("old-render");
+    preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, before);
+    g_string_free(rendered, TRUE);
+
+    GString *cached = preloader_get_cached_image(preloader, filepath, 10, 5);
+    g_assert_nonnull(cached);
+    g_string_free(cached, TRUE);
+    CachedImageData cached_details = {0};
+    g_assert_true(preloader_get_cached_image_details(preloader, filepath, 10, 5,
+                                                     &cached_details));
+    g_assert_cmpstr(cached_details.rendered->str, ==, "old-render");
+    g_assert_cmpint(cached_details.width, ==, 7);
+    g_assert_cmpint(cached_details.height, ==, 3);
+    g_assert_false(cached_details.graphics_mode);
+    g_string_free(cached_details.rendered, TRUE);
+
+    gint fd = g_open(filepath, O_WRONLY | O_TRUNC, 0);
+    g_assert_cmpint(fd, >=, 0);
+    g_assert_cmpint(write(fd, "new", 3), ==, 3);
+    g_assert_cmpint(close(fd), ==, 0);
+    struct utimbuf changed_times = {.actime = 1000000100, .modtime = 1000000100};
+    g_assert_cmpint(utime(filepath, &changed_times), ==, 0);
+
+    g_assert_null(preloader_get_cached_image(preloader, filepath, 10, 5));
+    g_assert_false(preloader_get_cached_render_info(preloader, filepath, 10, 5,
+                                                    &(gint){0}, &(gint){0}, NULL));
+    g_assert_false(preloader_get_cached_image_details(preloader, filepath, 10, 5,
+                                                      &cached_details));
+    g_assert_null(cached_details.rendered);
+    g_assert_cmpint(cached_details.width, ==, 0);
+    g_assert_cmpint(cached_details.height, ==, 0);
+    g_assert_false(cached_details.graphics_mode);
+    rendered = g_string_new("rendered-before-rewrite");
+    preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, before);
+    g_assert_null(preloader_get_cached_image(preloader, filepath, 10, 5));
+    PreloadFileSignature current = preload_file_signature(filepath);
+    g_string_assign(rendered, "new-render");
+    preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, current);
+    cached = preloader_get_cached_image(preloader, filepath, 10, 5);
+    g_assert_nonnull(cached);
+    g_string_free(cached, TRUE);
+    GString *stale = g_string_new("stale-render");
+    preloader_cache_add(preloader, filepath, stale, 7, 3, FALSE, 10, 5, before);
+    g_string_free(stale, TRUE);
+    cached = preloader_get_cached_image(preloader, filepath, 10, 5);
+    g_assert_nonnull(cached);
+    g_assert_cmpstr(cached->str, ==, "new-render");
+    g_string_free(cached, TRUE);
+    g_string_free(rendered, TRUE);
+
+    rendered = g_string_new("new-render");
+    current = preload_file_signature(filepath);
+    preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 10, 5, current);
+    preloader_cache_add(preloader, filepath, rendered, 7, 3, FALSE, 20, 10, current);
+    g_string_free(rendered, TRUE);
+    g_assert_cmpuint(g_hash_table_size(preloader->preload_cache), ==, 2);
+    g_assert_cmpuint(g_queue_get_length(preloader->lru_queue), ==, 2);
+
+    preloader_destroy(preloader);
+    g_remove(filepath);
+    g_rmdir(directory);
+    g_free(filepath);
+    g_free(directory);
+}
+
 static void test_preloader_get_cached_render_info_returns_dimensions_and_graphics_mode(void) {
     ImagePreloader *preloader = preloader_create();
     g_assert_nonnull(preloader);
 
     GString *rendered = g_string_new("\033_Gf=100;payload\033\\");
-    preloader_cache_add(preloader, "image.png", rendered, 8, 3, TRUE, 10, 5);
+    preloader_cache_add(preloader, "image.png", rendered, 8, 3, TRUE, 10, 5, (PreloadFileSignature){0});
     g_string_free(rendered, TRUE);
 
     gint width = 0;
@@ -67,7 +150,7 @@ static void test_preloader_get_cached_render_info_uses_terminal_width_for_text_w
     preloader->term_width = 42;
 
     GString *rendered = g_string_new("one\ntwo");
-    preloader_cache_add(preloader, "text.txt", rendered, 0, 0, FALSE, 10, 5);
+    preloader_cache_add(preloader, "text.txt", rendered, 0, 0, FALSE, 10, 5, (PreloadFileSignature){0});
     g_string_free(rendered, TRUE);
 
     gint width = 0;
@@ -93,7 +176,7 @@ static void test_preloader_get_cached_render_info_uses_fallback_size_for_graphic
     preloader->term_width = 99;
 
     GString *rendered = g_string_new("\033_Gpayload\033\\");
-    preloader_cache_add(preloader, "graphic.bin", rendered, 0, 0, TRUE, 10, 5);
+    preloader_cache_add(preloader, "graphic.bin", rendered, 0, 0, TRUE, 10, 5, (PreloadFileSignature){0});
     g_string_free(rendered, TRUE);
 
     gint width = 0;
@@ -118,7 +201,7 @@ static void test_preloader_get_cached_render_info_empty_text_has_zero_height(voi
     g_assert_nonnull(preloader);
 
     GString *rendered = g_string_new("");
-    preloader_cache_add(preloader, "empty.txt", rendered, 0, 0, FALSE, 10, 5);
+    preloader_cache_add(preloader, "empty.txt", rendered, 0, 0, FALSE, 10, 5, (PreloadFileSignature){0});
     g_string_free(rendered, TRUE);
 
     gint width = 0;
@@ -286,6 +369,17 @@ static void test_preloader_add_task_rejects_duplicate_target(void) {
     g_assert_cmpint(preloader_add_task(preloader, "duplicate.png", 2, 20, 10), ==, ERROR_NONE);
     g_assert_cmpuint(g_queue_get_length(preloader->task_queue), ==, 1);
 
+    /* Model the worker taking the queued task without racing a real render. */
+    PreloadTask *active = g_queue_pop_head(preloader->task_queue);
+    preloader->active_task = active;
+    g_assert_cmpint(preloader_add_task(preloader, "duplicate.png", 0, 20, 10), ==, ERROR_NONE);
+    g_assert_true(g_queue_is_empty(preloader->task_queue));
+    g_assert_cmpint(preloader_add_task(preloader, "duplicate.png", 0, 30, 10), ==, ERROR_NONE);
+    g_assert_cmpuint(g_queue_get_length(preloader->task_queue), ==, 1);
+    preloader->active_task = NULL;
+    g_free(active->filepath);
+    g_free(active);
+
     preloader_destroy(preloader);
 }
 
@@ -352,8 +446,8 @@ static void test_preloader_cache_cleanup_public_wrapper_enforces_limit(void) {
 
     GString *first = g_string_new("first");
     GString *second = g_string_new("second");
-    preloader_cache_add(preloader, "first.png", first, 7, 3, FALSE, 10, 5);
-    preloader_cache_add(preloader, "second.png", second, 7, 3, FALSE, 10, 5);
+    preloader_cache_add(preloader, "first.png", first, 7, 3, FALSE, 10, 5, (PreloadFileSignature){0});
+    preloader_cache_add(preloader, "second.png", second, 7, 3, FALSE, 10, 5, (PreloadFileSignature){0});
     g_string_free(first, TRUE);
     g_string_free(second, TRUE);
 
@@ -373,8 +467,8 @@ static void test_preloader_cache_add_enforces_limit_after_insert(void) {
 
     GString *first = g_string_new("first");
     GString *second = g_string_new("second");
-    preloader_cache_add(preloader, "first.png", first, 7, 3, FALSE, 10, 5);
-    preloader_cache_add(preloader, "second.png", second, 7, 3, FALSE, 10, 5);
+    preloader_cache_add(preloader, "first.png", first, 7, 3, FALSE, 10, 5, (PreloadFileSignature){0});
+    preloader_cache_add(preloader, "second.png", second, 7, 3, FALSE, 10, 5, (PreloadFileSignature){0});
     g_string_free(first, TRUE);
     g_string_free(second, TRUE);
 
@@ -389,11 +483,24 @@ static void test_preloader_cache_add_enforces_limit_after_insert(void) {
     preloader_destroy(preloader);
 }
 
+static void test_preloader_has_pending_task_rejects_null_inputs(void) {
+    g_assert_false(preloader_has_pending_task(NULL, "image.png", 10, 5));
+
+    ImagePreloader *preloader = preloader_create();
+    g_assert_nonnull(preloader);
+    g_assert_false(preloader_has_pending_task(preloader, NULL, 10, 5));
+    preloader_destroy(preloader);
+}
+
 void register_preloader_tests(void) {
+    g_test_add_func("/preloader/has_pending_task/rejects_null_inputs",
+                    test_preloader_has_pending_task_rejects_null_inputs);
     g_test_add_func("/preloader/get_cached_image/caller_owned_copy",
                     test_preloader_get_cached_image_returns_caller_owned_copy);
     g_test_add_func("/preloader/get_cached_image/miss_returns_null",
                     test_preloader_get_cached_image_miss_returns_null);
+    g_test_add_func("/preloader/get_cached_image/invalidates_after_file_change",
+                    test_preloader_get_cached_image_invalidates_after_file_change);
     g_test_add_func("/preloader/get_cached_render_info/returns_dimensions_and_graphics_mode",
                     test_preloader_get_cached_render_info_returns_dimensions_and_graphics_mode);
     g_test_add_func("/preloader/get_cached_render_info/text_without_reported_size_uses_terminal_width",

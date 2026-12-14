@@ -801,6 +801,8 @@ static void test_gif_player_native_animation_hands_complete_loop_to_kitty(void) 
     player->total_frames = 2;
     g_free(capture_output(play_capture, player));
 
+    /* Exercise handoff at the start of the loop, independent of test latency. */
+    player->kitty_animation_play_started_us = 0;
     g_source_remove(player->timer_id);
     player->timer_id = 0;
     gchar *output = capture_output(next_frame_capture, player);

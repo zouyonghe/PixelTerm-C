@@ -39,13 +39,20 @@ ComSpec COMSPEC XTERM_VERSION
 
 class TerminalStartupTests(unittest.TestCase):
     def run_terminal(self, mode, early_escape, fragmented=None, queued_reply=None,
-                     response_delay_ms=0, da_reply=None, preview=False, zoom=False):
+                     response_delay_ms=0, da_reply=None, preview=False, zoom=False,
+                     rapid_delete=False):
         preview = preview or zoom
         with tempfile.TemporaryDirectory(prefix="pixelterm-terminal-") as directory:
             config = Path(directory) / "config.ini"
             config.write_text("[default]\nprotocol=auto\n", encoding="utf-8")
             image = Path(directory) / "image.png"
-            image.write_bytes((ROOT / "screenshots/1.png").read_bytes())
+            image.write_bytes((ROOT / "tests/fixtures/terminal-startup.png").read_bytes())
+            images = [image]
+            if rapid_delete:
+                for index in range(3):
+                    sibling = Path(directory) / f"image-{index + 2}.png"
+                    sibling.write_bytes(image.read_bytes())
+                    images.append(sibling)
             env = os.environ.copy()
             for key in HINT_KEYS:
                 env.pop(key, None)
@@ -59,9 +66,12 @@ class TerminalStartupTests(unittest.TestCase):
             try:
                 if queued_reply:
                     os.write(master, queued_reply)
+                arguments = [str(BINARY), "--config", str(config), "--preload", "false"]
+                if rapid_delete:
+                    arguments.extend(("--protocol", "text"))
+                arguments.append(str(image))
                 process = subprocess.Popen(
-                    [str(BINARY), "--config", str(config),
-                     "--preload", "false", str(image)],
+                    arguments,
                     stdin=slave, stdout=slave, stderr=slave, env=env, cwd=ROOT,
                 )
                 output = bytearray()
@@ -75,6 +85,10 @@ class TerminalStartupTests(unittest.TestCase):
                 delayed = []
                 sent_fragmented = False
                 exit_after = time.monotonic() + 1 if queued_reply else 0.0
+                delete_started = False
+                delete_repeats_sent = False
+                delete_escape_sent = False
+                delete_escape_after = 0.0
                 deadline = time.monotonic() + 10
                 while time.monotonic() < deadline:
                     while delayed and delayed[0][0] <= time.monotonic():
@@ -124,6 +138,8 @@ class TerminalStartupTests(unittest.TestCase):
                         pending = pending[-100:]
                         if mode in IMAGE:
                             rendered = rendered or re.search(IMAGE[mode], output) is not None
+                        elif rapid_delete:
+                            rendered = rendered or b"Image View" in output
                     if process.poll() is not None:
                         break
                     if preview and rendered and preview_start is None:
@@ -133,11 +149,25 @@ class TerminalStartupTests(unittest.TestCase):
                         frame = output[preview_start if zoom_start is None else zoom_start:]
                         title = frame.find(b"Preview Grid")
                         preview_ready = title >= 0 and re.search(IMAGE["kitty"], frame[title:]) is not None
+                    if rapid_delete and rendered and not delete_started:
+                        os.write(master, b"r")
+                        delete_started = True
+                    if (delete_started and not delete_repeats_sent and
+                            (b"Press y to delete" in output or b"Press r again to delete" in output)):
+                        os.write(master, b"rrrrrrr")
+                        delete_repeats_sent = True
+                        delete_escape_after = time.monotonic() + 0.25
+                    if (delete_repeats_sent and not delete_escape_sent and
+                            time.monotonic() >= delete_escape_after):
+                        os.write(master, b"\x1b")
+                        delete_escape_sent = True
                     if zoom and preview_ready and zoom_start is None:
                         zoom_start = len(output)
                         preview_ready = False
                         os.write(master, b"-")
-                    if not early_escape and (preview_ready if preview else rendered or queued_reply) and time.monotonic() >= max(next_escape, exit_after):
+                    if (not early_escape and not rapid_delete and
+                            (preview_ready if preview else rendered or queued_reply) and
+                            time.monotonic() >= max(next_escape, exit_after)):
                         os.write(master, b"\x1b")
                         next_escape = time.monotonic() + 0.3
                 self.assertIsNotNone(process.poll(), "pixelterm did not exit within the 10 s test deadline")
@@ -166,6 +196,11 @@ class TerminalStartupTests(unittest.TestCase):
                     self.assertLess(clear, title)
                     self.assertIsNotNone(re.search(IMAGE["kitty"], transition[title:]),
                                          "Preview graphics were not drawn after cleanup")
+                if rapid_delete:
+                    self.assertTrue(delete_repeats_sent, "Delete confirmation prompt was not shown")
+                    self.assertTrue(delete_escape_sent, "Did not send the exit key after repeated input")
+                    self.assertTrue(all(path.is_file() for path in images),
+                                    "Repeated r input deleted an image without y confirmation")
                 restored = termios.tcgetattr(slave)
                 # Kernels may mark buffered canonical input for reprocessing.
                 restored[3] &= ~getattr(termios, "PENDIN", 0)
@@ -185,6 +220,9 @@ class TerminalStartupTests(unittest.TestCase):
 
     def test_warp_ssh_preview_deletes_single_image(self):
         self.run_terminal("warp", early_escape=False, preview=True)
+
+    def test_repeated_delete_key_does_not_delete_files(self):
+        self.run_terminal("unknown", early_escape=False, rapid_delete=True)
 
     def test_warp_ssh_grid_zoom_deletes_old_thumbnails(self):
         self.run_terminal("warp", early_escape=False, zoom=True)

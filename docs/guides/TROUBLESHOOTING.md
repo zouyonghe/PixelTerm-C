@@ -2,6 +2,12 @@
 
 *English | [中文](TROUBLESHOOTING_zh.md) | [日本語](TROUBLESHOOTING_ja.md)*
 
+## A file was retained after deletion failed or was interrupted
+
+If the filesystem supports neither no-overwrite rename nor hard links, PixelTerm cannot automatically move a staged file back without risking an overwrite. It reports the deletion failure and the retained file's path for manual recovery.
+
+Show hidden files in the media folder and look for `.pixelterm-delete-*` directories. PixelTerm temporarily moves a file there under its original name before verifying and removing it. Once the PixelTerm instance that was deleting the file has exited, move the retained file back to the media folder. If its original name is now taken, restore it under a different name. Restarting PixelTerm leaves retained files untouched.
+
 ## No image or video appears
 
 - Try an explicit protocol override:

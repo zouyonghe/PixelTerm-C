@@ -1,3 +1,10 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE
+#endif
+
 #include "preloader.h"
 #include "renderer.h"
 
@@ -5,13 +12,52 @@ typedef struct {
     gchar *filepath;
     gint target_width;
     gint target_height;
+    PreloadFileSignature signature;
 } PreloadCacheKey;
+
+PreloadFileSignature preload_file_signature(const char *filepath) {
+    PreloadFileSignature signature = {0};
+    struct stat st;
+    if (filepath && stat(filepath, &st) == 0) {
+        signature.valid = TRUE;
+#if defined(__APPLE__)
+        signature.modified_nsec = (guint32)st.st_mtimespec.tv_nsec;
+        signature.changed_nsec = (guint32)st.st_ctimespec.tv_nsec;
+#else
+        signature.modified_nsec = (guint32)st.st_mtim.tv_nsec;
+        signature.changed_nsec = (guint32)st.st_ctim.tv_nsec;
+#endif
+        signature.size = (guint64)st.st_size;
+        signature.modified = (guint64)st.st_mtime;
+        signature.changed = (guint64)st.st_ctime;
+        signature.device = (guint64)st.st_dev;
+        signature.inode = (guint64)st.st_ino;
+    }
+    return signature;
+}
+
+static guint preload_signature_hash(guint hash, guint64 value) {
+    return hash * 31 + (guint)value + (guint)(value >> 32);
+}
+
+static gboolean preload_signature_equal(const PreloadFileSignature *a,
+                                        const PreloadFileSignature *b) {
+    return a->valid == b->valid && a->size == b->size && a->modified == b->modified &&
+           a->modified_nsec == b->modified_nsec && a->device == b->device &&
+           a->inode == b->inode && a->changed == b->changed && a->changed_nsec == b->changed_nsec;
+}
 
 static guint preload_cache_key_hash(gconstpointer data) {
     const PreloadCacheKey *key = (const PreloadCacheKey*)data;
     guint hash = g_str_hash(key->filepath);
     hash = hash * 31 + (guint)key->target_width;
     hash = hash * 31 + (guint)key->target_height;
+    hash = hash * 31 + key->signature.valid;
+    hash = preload_signature_hash(hash, key->signature.size);
+    hash = preload_signature_hash(hash, key->signature.modified);
+    hash = hash * 31 + key->signature.modified_nsec;
+    hash = preload_signature_hash(hash, key->signature.device);
+    hash = preload_signature_hash(hash, key->signature.inode);
     return hash;
 }
 
@@ -20,7 +66,8 @@ static gboolean preload_cache_key_equal(gconstpointer a, gconstpointer b) {
     const PreloadCacheKey *kb = (const PreloadCacheKey*)b;
     return ka->target_width == kb->target_width &&
            ka->target_height == kb->target_height &&
-           g_strcmp0(ka->filepath, kb->filepath) == 0;
+           g_strcmp0(ka->filepath, kb->filepath) == 0 &&
+           preload_signature_equal(&ka->signature, &kb->signature);
 }
 
 static void preload_cache_key_destroy(gpointer data) {
@@ -31,7 +78,10 @@ static void preload_cache_key_destroy(gpointer data) {
     }
 }
 
-static PreloadCacheKey* preload_cache_key_new(const char *filepath, gint width, gint height) {
+static PreloadCacheKey* preload_cache_key_new(const char *filepath,
+                                              gint width,
+                                              gint height,
+                                              PreloadFileSignature signature) {
     PreloadCacheKey *key = g_new0(PreloadCacheKey, 1);
     if (!key) {
         return NULL;
@@ -39,6 +89,7 @@ static PreloadCacheKey* preload_cache_key_new(const char *filepath, gint width, 
     key->filepath = g_strdup(filepath);
     key->target_width = width;
     key->target_height = height;
+    key->signature = signature;
     return key;
 }
 
@@ -186,7 +237,6 @@ ImagePreloader* preloader_create(void) {
     preloader->enabled = TRUE;
     preloader->max_queue_size = PRELOAD_QUEUE_SIZE;
     preloader->max_cache_size = MAX_CACHE_SIZE;
-    preloader->active_tasks = 0;
     preloader->work_factor = 9;
     preloader->force_text = FALSE;
     preloader->force_sixel = FALSE;
@@ -334,6 +384,31 @@ ErrorCode preloader_stop(ImagePreloader *preloader) {
 }
 
 // Add a preload task
+static gboolean preload_task_matches(const PreloadTask *task, const char *filepath,
+                                     gint width, gint height) {
+    return task && task->target_width == width && task->target_height == height &&
+           g_strcmp0(task->filepath, filepath) == 0;
+}
+
+gboolean preloader_has_pending_task(ImagePreloader *preloader, const char *filepath,
+                                    gint target_width, gint target_height) {
+    if (!preloader || !filepath) {
+        return FALSE;
+    }
+
+    g_mutex_lock(&preloader->mutex);
+    preloader_normalize_dims(preloader, &target_width, &target_height);
+    gboolean pending = preload_task_matches(preloader->active_task, filepath,
+                                            target_width, target_height);
+    if (preloader->enabled && preloader->status == PRELOADER_ACTIVE) {
+        for (GList *node = preloader->task_queue->head; node && !pending; node = node->next) {
+            pending = preload_task_matches(node->data, filepath, target_width, target_height);
+        }
+    }
+    g_mutex_unlock(&preloader->mutex);
+    return pending;
+}
+
 ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gint priority, gint target_width, gint target_height) {
     if (!preloader || !filepath) {
         return ERROR_MEMORY_ALLOC;
@@ -343,6 +418,7 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
         return ERROR_NONE;
     }
 
+    PreloadFileSignature signature = preload_file_signature(filepath);
     g_mutex_lock(&preloader->mutex);
     if (!preloader->enabled || preloader->status == PRELOADER_STOPPING) {
         g_mutex_unlock(&preloader->mutex);
@@ -354,19 +430,24 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
     preloader_normalize_dims(preloader, &task_width, &task_height);
 
     // Check if already in cache
-    PreloadCacheKey lookup_key = {(gchar*)filepath, task_width, task_height};
+    PreloadCacheKey lookup_key = {
+        .filepath = (gchar*)filepath,
+        .target_width = task_width,
+        .target_height = task_height,
+        .signature = signature,
+    };
     if (g_hash_table_lookup(preloader->preload_cache, &lookup_key)) {
         g_mutex_unlock(&preloader->mutex);
         return ERROR_NONE; // Already cached
     }
 
     // Avoid enqueueing duplicate work for the same target size
+    if (preload_task_matches(preloader->active_task, filepath, task_width, task_height)) {
+        g_mutex_unlock(&preloader->mutex);
+        return ERROR_NONE;
+    }
     for (GList *node = preloader->task_queue->head; node; node = node->next) {
-        PreloadTask *queued = (PreloadTask*)node->data;
-        if (queued &&
-            queued->target_width == task_width &&
-            queued->target_height == task_height &&
-            g_strcmp0(queued->filepath, filepath) == 0) {
+        if (preload_task_matches(node->data, filepath, task_width, task_height)) {
             g_mutex_unlock(&preloader->mutex);
             return ERROR_NONE;
         }
@@ -477,13 +558,18 @@ ErrorCode preloader_clear_queue(ImagePreloader *preloader) {
     return ERROR_NONE;
 }
 
-// Check if there are pending tasks
-// Get cached image
-GString* preloader_get_cached_image(ImagePreloader *preloader, const char *filepath, gint target_width, gint target_height) {
-    if (!preloader || !filepath) {
-        return NULL;
-    }
+static gboolean preloader_cache_lookup(ImagePreloader *preloader, const char *filepath,
+                                       gint target_width, gint target_height,
+                                       GString **rendered, gint *width, gint *height,
+                                       gboolean *graphics_mode) {
+    if (rendered) *rendered = NULL;
+    if (width) *width = 0;
+    if (height) *height = 0;
+    if (graphics_mode) *graphics_mode = FALSE;
+    if (!preloader || !filepath) return FALSE;
 
+    PreloadFileSignature signature = preload_file_signature(filepath);
+    gboolean found = FALSE;
     g_mutex_lock(&preloader->mutex);
     gint lookup_width = target_width;
     gint lookup_height = target_height;
@@ -491,7 +577,12 @@ GString* preloader_get_cached_image(ImagePreloader *preloader, const char *filep
     gpointer stored_key = NULL;
     gpointer stored_value = NULL;
     CachedImageData *cached_data = NULL;
-    PreloadCacheKey lookup = {(gchar*)filepath, lookup_width, lookup_height};
+    PreloadCacheKey lookup = {
+        .filepath = (gchar*)filepath,
+        .target_width = lookup_width,
+        .target_height = lookup_height,
+        .signature = signature,
+    };
     if (g_hash_table_lookup_extended(preloader->preload_cache, &lookup, &stored_key, &stored_value)) {
         cached_data = (CachedImageData*)stored_value;
         // Move to front of LRU
@@ -500,13 +591,51 @@ GString* preloader_get_cached_image(ImagePreloader *preloader, const char *filep
             g_queue_push_head(preloader->lru_queue, stored_key);
         }
     }
-    GString *rendered = NULL;
-    if (cached_data && cached_data->rendered) {
-        rendered = g_string_new_len(cached_data->rendered->str, cached_data->rendered->len);
+    if (cached_data) {
+        found = TRUE;
+        if (rendered && cached_data->rendered) {
+            *rendered = g_string_new_len(cached_data->rendered->str, cached_data->rendered->len);
+        }
+        if (width) *width = cached_data->width;
+        if (height) *height = cached_data->height;
+        if (graphics_mode) *graphics_mode = cached_data->graphics_mode;
     }
     g_mutex_unlock(&preloader->mutex);
 
+    if (!found) return FALSE;
+    PreloadFileSignature current_signature = preload_file_signature(filepath);
+    if (!preload_signature_equal(&signature, &current_signature)) {
+        if (rendered && *rendered) {
+            g_string_free(*rendered, TRUE);
+            *rendered = NULL;
+        }
+        if (width) *width = 0;
+        if (height) *height = 0;
+        if (graphics_mode) *graphics_mode = FALSE;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+GString* preloader_get_cached_image(ImagePreloader *preloader, const char *filepath,
+                                    gint target_width, gint target_height) {
+    GString *rendered = NULL;
+    if (!preloader_cache_lookup(preloader, filepath, target_width, target_height,
+                                &rendered, NULL, NULL, NULL)) return NULL;
     return rendered;
+}
+
+gboolean preloader_get_cached_image_details(ImagePreloader *preloader, const char *filepath,
+                                            gint target_width, gint target_height,
+                                            CachedImageData *image) {
+    if (!image) return FALSE;
+    image->rendered = NULL;
+    image->width = 0;
+    image->height = 0;
+    image->graphics_mode = FALSE;
+    return preloader_cache_lookup(preloader, filepath, target_width, target_height,
+                                  &image->rendered, &image->width, &image->height,
+                                  &image->graphics_mode);
 }
 
 // Get cached image dimensions
@@ -536,33 +665,8 @@ gboolean preloader_get_cached_render_info(ImagePreloader *preloader,
         *graphics_mode = FALSE;
     }
 
-    g_mutex_lock(&preloader->mutex);
-    gint lookup_width = target_width;
-    gint lookup_height = target_height;
-    preloader_normalize_dims(preloader, &lookup_width, &lookup_height);
-    gpointer stored_key = NULL;
-    gpointer stored_value = NULL;
-    CachedImageData *cached_data = NULL;
-    PreloadCacheKey lookup = {(gchar*)filepath, lookup_width, lookup_height};
-    if (g_hash_table_lookup_extended(preloader->preload_cache, &lookup, &stored_key, &stored_value)) {
-        cached_data = (CachedImageData*)stored_value;
-        if (stored_key) {
-            g_queue_remove(preloader->lru_queue, stored_key);
-            g_queue_push_head(preloader->lru_queue, stored_key);
-        }
-    }
-    if (cached_data) {
-        *width = cached_data->width;
-        *height = cached_data->height;
-        if (graphics_mode) {
-            *graphics_mode = cached_data->graphics_mode;
-        }
-        g_mutex_unlock(&preloader->mutex);
-        return TRUE;
-    }
-    g_mutex_unlock(&preloader->mutex);
-
-    return FALSE;
+    return preloader_cache_lookup(preloader, filepath, target_width, target_height,
+                                  NULL, width, height, graphics_mode);
 }
 
 // Add rendered image to cache
@@ -573,20 +677,46 @@ void preloader_cache_add(ImagePreloader *preloader,
                          gint rendered_height,
                          gboolean graphics_mode,
                          gint target_width,
-                         gint target_height) {
+                         gint target_height,
+                         PreloadFileSignature before) {
     if (!preloader || !filepath || !rendered) {
         return;
     }
 
+    PreloadFileSignature signature = preload_file_signature(filepath);
+    if (!preload_signature_equal(&before, &signature)) return;
     g_mutex_lock(&preloader->mutex);
+    /* Another render may have replaced this path while this writer waited. */
+    PreloadFileSignature locked_signature = preload_file_signature(filepath);
+    if (!preload_signature_equal(&signature, &locked_signature)) {
+        g_mutex_unlock(&preloader->mutex);
+        return;
+    }
     gint key_width = target_width;
     gint key_height = target_height;
     preloader_normalize_dims(preloader, &key_width, &key_height);
 
+    /* Keep other sizes for this version, but reclaim slots from older versions. */
+    for (GList *link = preloader->lru_queue->head; link;) {
+        GList *next = link->next;
+        PreloadCacheKey *key = link->data;
+        if (g_strcmp0(key->filepath, filepath) == 0 &&
+            !preload_signature_equal(&key->signature, &signature)) {
+            g_queue_delete_link(preloader->lru_queue, link);
+            g_hash_table_remove(preloader->preload_cache, key);
+        }
+        link = next;
+    }
+
     // If already cached, replace content and move to front
     gpointer stored_key = NULL;
     gpointer stored_value = NULL;
-    PreloadCacheKey lookup = {(gchar*)filepath, key_width, key_height};
+    PreloadCacheKey lookup = {
+        .filepath = (gchar*)filepath,
+        .target_width = key_width,
+        .target_height = key_height,
+        .signature = signature,
+    };
     if (g_hash_table_lookup_extended(preloader->preload_cache, &lookup, &stored_key, &stored_value)) {
         CachedImageData *existing = (CachedImageData*)stored_value;
         cached_image_data_set(existing,
@@ -606,7 +736,7 @@ void preloader_cache_add(ImagePreloader *preloader,
     }
 
     // Add to cache with dimensions
-    PreloadCacheKey *key = preload_cache_key_new(filepath, key_width, key_height);
+    PreloadCacheKey *key = preload_cache_key_new(filepath, key_width, key_height, signature);
     CachedImageData *value = g_new0(CachedImageData, 1);
     if (value) {
         cached_image_data_set(value,
@@ -732,6 +862,14 @@ void preloader_update_terminal_size(ImagePreloader *preloader, gint width, gint 
     }
 }
 
+static void preloader_worker_start_failed(ImagePreloader *preloader) {
+    g_mutex_lock(&preloader->mutex);
+    /* Keep the thread joinable by preloader_stop(), but stop accepting work. */
+    preloader->status = PRELOADER_STOPPING;
+    preloader_clear_queue_locked(preloader);
+    g_mutex_unlock(&preloader->mutex);
+}
+
 // Worker thread function
 gpointer preloader_worker_thread(gpointer data) {
     ImagePreloader *preloader = (ImagePreloader*)data;
@@ -743,6 +881,7 @@ gpointer preloader_worker_thread(gpointer data) {
     // Create renderer for this thread
     ImageRenderer *renderer = renderer_create();
     if (!renderer) {
+        preloader_worker_start_failed(preloader);
         return NULL;
     }
 
@@ -792,10 +931,7 @@ gpointer preloader_worker_thread(gpointer data) {
 
     ErrorCode init_result = renderer_initialize(renderer, &config);
     if (init_result != ERROR_NONE) {
-        // Failed to initialize renderer, set status to failed and exit thread
-        g_mutex_lock(&preloader->mutex);
-        preloader->status = PRELOADER_STOPPING;
-        g_mutex_unlock(&preloader->mutex);
+        preloader_worker_start_failed(preloader);
         renderer_destroy(renderer);
         return NULL;
     }
@@ -830,7 +966,7 @@ gpointer preloader_worker_thread(gpointer data) {
             preloader->enabled &&
             !g_queue_is_empty(preloader->task_queue)) {
             task = (PreloadTask*)g_queue_pop_head(preloader->task_queue);
-            preloader->active_tasks++;
+            preloader->active_task = task;
         }
 
         g_mutex_unlock(&preloader->mutex);
@@ -850,9 +986,10 @@ gpointer preloader_worker_thread(gpointer data) {
             }
 
             // Render the image
+            PreloadFileSignature before = preload_file_signature(task->filepath);
             GString *rendered = renderer_render_image_file(renderer, task->filepath);
 
-            if (rendered) {
+            if (rendered && before.valid) {
                 // Get the actual rendered dimensions
                 gint rendered_width, rendered_height;
                 renderer_get_rendered_dimensions(renderer, &rendered_width, &rendered_height);
@@ -865,24 +1002,19 @@ gpointer preloader_worker_thread(gpointer data) {
                                     rendered_height,
                                     renderer_is_graphics_mode(renderer),
                                     task_width,
-                                    task_height);
-
-                // Free the original GString
-                g_string_free(rendered, TRUE);
+                                    task_height, before);
             }
+            if (rendered) g_string_free(rendered, TRUE);
 
             // The outer preloader cache owns bounded entries; do not retain a
             // second unbounded copy in the worker renderer.
             renderer_cache_clear(renderer);
 
-            // Cleanup task
+            g_mutex_lock(&preloader->mutex);
+            preloader->active_task = NULL;
+            g_mutex_unlock(&preloader->mutex);
             g_free(task->filepath);
             g_free(task);
-
-            // Update active task count
-            g_mutex_lock(&preloader->mutex);
-            preloader->active_tasks--;
-            g_mutex_unlock(&preloader->mutex);
         }
     }
 
