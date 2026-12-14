@@ -117,6 +117,7 @@ jobs:
     timeout-minutes: 60
     runs-on: ${{ matrix.runs-on }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - arch: amd64
@@ -145,8 +146,12 @@ jobs:
             https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-15-Sequoia.pkg
           echo '87b2e87ed7adc4aca947b42eb7ff991614cc0edfccb486237f2bbc75f28aae63  /tmp/MacPorts-2.12.7-15-Sequoia.pkg' | shasum -a 256 -c -
           sudo installer -pkg "${macports_pkg}" -target /
-          # Intel Homebrew bottles are no longer maintained; binary-only mode prevents source builds.
-          sudo /opt/local/bin/port -b install pkgconf glib2 gdk-pixbuf2 chafa ffmpeg mupdf
+          sudo /opt/local/bin/port -b install pkgconf
+          # These current ports have universal archives while their Intel-only archives lag behind.
+          sudo /opt/local/bin/port -b install xz +universal
+          sudo /opt/local/bin/port -b install python314 +universal
+          # Binary-only mode prevents source builds for the remaining runtime dependencies.
+          sudo /opt/local/bin/port -b install glib2 gdk-pixbuf2 chafa ffmpeg mupdf
           export PATH="/opt/local/bin:${PATH}"
           export PKG_CONFIG_PATH=/opt/local/lib/pkgconfig:/opt/local/share/pkgconfig
         else
