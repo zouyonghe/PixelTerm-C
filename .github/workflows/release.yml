@@ -137,9 +137,32 @@ jobs:
         bash scripts/validate_release_version.sh "${RELEASE_VERSION}"
         mkdir -p release-${{ matrix.arch }}
         
-        # Link Python explicitly before Homebrew installs it as an Intel dependency.
-        if [ '${{ matrix.arch }}' = amd64 ] && ! brew list --formula --versions gdk-pixbuf >/dev/null 2>&1; then
-          brew install --overwrite python@3.15
+        # Intel runners can contain python.org and older Homebrew links in the
+        # Homebrew prefix. Remove only those symlinks before gdk-pixbuf pulls
+        # in Python; never remove real files from the runner.
+        if [ '${{ matrix.arch }}' = amd64 ]; then
+          brew unlink python@3.14 >/dev/null 2>&1 || true
+          for path in \
+            /usr/local/bin/idle3.15 \
+            /usr/local/bin/pip3 \
+            /usr/local/bin/pip3.15 \
+            /usr/local/bin/pydoc3 \
+            /usr/local/bin/pydoc3.15 \
+            /usr/local/bin/python3 \
+            /usr/local/bin/python3-config \
+            /usr/local/bin/python3.15 \
+            /usr/local/bin/python3.15-config \
+            /usr/local/share/man/man1/python3.1 \
+            /usr/local/lib/pkgconfig/python3-embed.pc \
+            /usr/local/lib/pkgconfig/python3.pc \
+            /usr/local/Frameworks/Python.framework/Headers \
+            /usr/local/Frameworks/Python.framework/Python \
+            /usr/local/Frameworks/Python.framework/Resources \
+            /usr/local/Frameworks/Python.framework/Versions/Current; do
+            if [ -L "${path}" ]; then
+              rm -f "${path}"
+            fi
+          done
         fi
 
         # Install dependencies using Homebrew only when a formula is missing.
