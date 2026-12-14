@@ -147,9 +147,10 @@ jobs:
           echo '87b2e87ed7adc4aca947b42eb7ff991614cc0edfccb486237f2bbc75f28aae63  /tmp/MacPorts-2.12.7-15-Sequoia.pkg' | shasum -a 256 -c -
           sudo installer -pkg "${macports_pkg}" -target /
           sudo /opt/local/bin/port -b install pkgconf
-          # These current ports have universal archives while their Intel-only archives lag behind.
+          # Use universal archives where current Intel-only archives lag behind.
           sudo /opt/local/bin/port -b install xz +universal
           sudo /opt/local/bin/port -b install python314 +universal
+          sudo /opt/local/bin/port -b install cairo +universal
           # Binary-only mode prevents source builds for the remaining runtime dependencies.
           sudo /opt/local/bin/port -b install glib2 gdk-pixbuf2 chafa ffmpeg mupdf
           export PATH="/opt/local/bin:${PATH}"
