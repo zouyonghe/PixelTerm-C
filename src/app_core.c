@@ -425,7 +425,8 @@ done:
 }
 
 ErrorCode app_delete_current_image(PixelTermApp *app, gint *out_errno) {
-    if (out_errno) *out_errno = 0;
+    if (!out_errno) return ERROR_INVALID_ARGS;
+    *out_errno = 0;
     if (!app) {
         return ERROR_INVALID_IMAGE;
     }
@@ -441,7 +442,7 @@ ErrorCode app_delete_current_image(PixelTermApp *app, gint *out_errno) {
 
     if (!app->delete_pending || !app->delete_pending_identity_valid ||
         g_strcmp0(app->delete_pending_filepath, filepath) != 0) {
-        if (out_errno) *out_errno = ESTALE;
+        *out_errno = ESTALE;
         return ERROR_INVALID_IMAGE;
     }
     gchar *parent = g_path_get_dirname(filepath);
@@ -453,7 +454,7 @@ ErrorCode app_delete_current_image(PixelTermApp *app, gint *out_errno) {
     g_free(canonical_dir);
     if (!allowed) {
         g_free(parent);
-        if (out_errno) *out_errno = EPERM;
+        *out_errno = EPERM;
         return ERROR_INVALID_IMAGE;
     }
 
@@ -462,7 +463,7 @@ ErrorCode app_delete_current_image(PixelTermApp *app, gint *out_errno) {
     g_free(name);
     g_free(parent);
     if (fs_error) {
-        if (out_errno) *out_errno = fs_error;
+        *out_errno = fs_error;
         return fs_error == ESTALE || fs_error == ELOOP
             ? ERROR_INVALID_IMAGE : ERROR_FILE_NOT_FOUND;
     }

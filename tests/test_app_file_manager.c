@@ -384,13 +384,15 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
     g_assert_cmpint(g_remove(path), ==, 0);
     g_assert_cmpint(g_rename(original_path, path), ==, 0);
     app.delete_pending = FALSE;
-    g_assert_cmpint(app_delete_current_image(&app, NULL), ==, ERROR_INVALID_IMAGE);
+    g_assert_cmpint(app_delete_current_image(&app, &fs_error), ==, ERROR_INVALID_IMAGE);
     g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
     app.delete_pending = TRUE;
     app.delete_pending_identity_valid = FALSE;
-    g_assert_cmpint(app_delete_current_image(&app, NULL), ==, ERROR_INVALID_IMAGE);
+    g_assert_cmpint(app_delete_current_image(&app, &fs_error), ==, ERROR_INVALID_IMAGE);
     g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
     app.delete_pending_identity_valid = TRUE;
+    g_assert_cmpint(app_delete_current_image(&app, NULL), ==, ERROR_INVALID_ARGS);
+    g_assert_true(g_file_test(path, G_FILE_TEST_IS_REGULAR));
 #if defined(O_SEARCH) || defined(O_PATH) || defined(O_EXEC)
     g_assert_cmpint(g_chmod(dir, 0300), ==, 0);
 #endif

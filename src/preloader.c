@@ -442,6 +442,10 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
     }
 
     // Avoid enqueueing duplicate work for the same target size
+    if (preload_task_matches(preloader->active_task, filepath, task_width, task_height)) {
+        g_mutex_unlock(&preloader->mutex);
+        return ERROR_NONE;
+    }
     for (GList *node = preloader->task_queue->head; node; node = node->next) {
         if (preload_task_matches(node->data, filepath, task_width, task_height)) {
             g_mutex_unlock(&preloader->mutex);

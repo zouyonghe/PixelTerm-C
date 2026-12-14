@@ -134,7 +134,7 @@ static void test_delete_request_repeat_does_not_confirm(void) {
 
 static void test_preview_delete_confirmation_captures_selected_image(void) {
     gchar *selected = NULL;
-    int fixture = g_file_open_tmp("pixelterm-selected-XXXXXX.png", &selected, NULL);
+    int fixture = g_file_open_tmp("pixelterm-selected-XXXXXX", &selected, NULL);
     g_assert_cmpint(fixture, >=, 0);
     g_assert_cmpint(close(fixture), ==, 0);
     PixelTermApp app = {

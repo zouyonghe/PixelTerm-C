@@ -369,6 +369,17 @@ static void test_preloader_add_task_rejects_duplicate_target(void) {
     g_assert_cmpint(preloader_add_task(preloader, "duplicate.png", 2, 20, 10), ==, ERROR_NONE);
     g_assert_cmpuint(g_queue_get_length(preloader->task_queue), ==, 1);
 
+    /* Model the worker taking the queued task without racing a real render. */
+    PreloadTask *active = g_queue_pop_head(preloader->task_queue);
+    preloader->active_task = active;
+    g_assert_cmpint(preloader_add_task(preloader, "duplicate.png", 0, 20, 10), ==, ERROR_NONE);
+    g_assert_true(g_queue_is_empty(preloader->task_queue));
+    g_assert_cmpint(preloader_add_task(preloader, "duplicate.png", 0, 30, 10), ==, ERROR_NONE);
+    g_assert_cmpuint(g_queue_get_length(preloader->task_queue), ==, 1);
+    preloader->active_task = NULL;
+    g_free(active->filepath);
+    g_free(active);
+
     preloader_destroy(preloader);
 }
 
