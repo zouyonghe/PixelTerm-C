@@ -151,10 +151,26 @@ jobs:
           sudo /opt/local/bin/port -b install xz +universal
           sudo /opt/local/bin/port -b install python314 +universal
           sudo /opt/local/bin/port -b install cairo +universal
-          # Binary-only mode prevents source builds for the remaining runtime dependencies.
-          sudo /opt/local/bin/port -b install glib2 gdk-pixbuf2 chafa ffmpeg mupdf
+          sudo /opt/local/bin/port -b install glib2 gdk-pixbuf2
           export PATH="/opt/local/bin:${PATH}"
           export PKG_CONFIG_PATH=/opt/local/lib/pkgconfig:/opt/local/share/pkgconfig
+          # PixelTerm uses libchafa only; upstream no longer needs ImageMagick.
+          chafa_archive=/tmp/chafa-1.18.3.tar.xz
+          curl --fail --location --retry 3 \
+            --output "${chafa_archive}" \
+            https://github.com/hpjansson/chafa/releases/download/1.18.3/chafa-1.18.3.tar.xz
+          echo 'fb995ef21dce6c73dd0dd454ba3e0f7fac08e053ea16060a2e5ce69a3746ee27  /tmp/chafa-1.18.3.tar.xz' | shasum -a 256 -c -
+          tar -xJf "${chafa_archive}" -C /tmp
+          cd /tmp/chafa-1.18.3
+          ./configure --prefix=/opt/local --without-tools --disable-gtk-doc --disable-man
+          make -j"$(sysctl -n hw.ncpu)"
+          sudo make install
+          cd "${GITHUB_WORKSPACE}"
+          # Install build tools from archives; three FFmpeg dependencies lack Intel archives.
+          sudo /opt/local/bin/port -b install autoconf automake libtool meson nasm ninja clang-18
+          sudo /opt/local/bin/port install dav1d libmodplug mpg123
+          # Require binary archives for the remaining runtime dependencies.
+          sudo /opt/local/bin/port -b install ffmpeg mupdf
         else
           deps=(pkgconf glib gdk-pixbuf chafa ffmpeg mupdf)
           for dep in "${deps[@]}"; do
