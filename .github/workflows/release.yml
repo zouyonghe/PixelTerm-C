@@ -170,7 +170,14 @@ jobs:
           sudo /opt/local/bin/port -b install autoconf automake libtool meson nasm ninja clang-18
           sudo /opt/local/bin/port install dav1d libmodplug mpg123
           # Let MacPorts build FFmpeg if its binary archive is temporarily unavailable.
-          sudo /opt/local/bin/port install ffmpeg
+          if ! sudo /opt/local/bin/port install ffmpeg; then
+            ffmpeg_log="$(sudo find /opt/local/var/macports/logs -type f -path '*/ffmpeg/main.log' -print -quit)"
+            if [ -n "${ffmpeg_log}" ]; then
+              echo "FFmpeg MacPorts log: ${ffmpeg_log}"
+              sudo tail -n 250 "${ffmpeg_log}"
+            fi
+            exit 1
+          fi
           sudo /opt/local/bin/port -b install mupdf
         else
           deps=(pkgconf glib gdk-pixbuf chafa ffmpeg mupdf)
