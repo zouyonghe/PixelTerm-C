@@ -114,6 +114,7 @@ jobs:
   build-macos:
     env:
       RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+    timeout-minutes: 60
     runs-on: ${{ matrix.runs-on }}
     strategy:
       matrix:
@@ -137,47 +138,28 @@ jobs:
         bash scripts/validate_release_version.sh "${RELEASE_VERSION}"
         mkdir -p release-${{ matrix.arch }}
         
-        # Intel runners can contain python.org and older Homebrew links in the
-        # Homebrew prefix. Remove only those symlinks before gdk-pixbuf pulls
-        # in Python; never remove real files from the runner.
         if [ '${{ matrix.arch }}' = amd64 ]; then
-          brew unlink python@3.14 >/dev/null 2>&1 || true
-          for path in \
-            /usr/local/bin/idle3.15 \
-            /usr/local/bin/pip3 \
-            /usr/local/bin/pip3.15 \
-            /usr/local/bin/pydoc3 \
-            /usr/local/bin/pydoc3.15 \
-            /usr/local/bin/python3 \
-            /usr/local/bin/python3-config \
-            /usr/local/bin/python3.15 \
-            /usr/local/bin/python3.15-config \
-            /usr/local/share/man/man1/python3.1 \
-            /usr/local/lib/pkgconfig/python3-embed.pc \
-            /usr/local/lib/pkgconfig/python3.pc \
-            /usr/local/Frameworks/Python.framework/Headers \
-            /usr/local/Frameworks/Python.framework/Python \
-            /usr/local/Frameworks/Python.framework/Resources \
-            /usr/local/Frameworks/Python.framework/Versions/Current; do
-            if [ -L "${path}" ]; then
-              rm -f "${path}"
+          macports_pkg=/tmp/MacPorts-2.12.7-15-Sequoia.pkg
+          curl --fail --location --retry 3 \
+            --output "${macports_pkg}" \
+            https://github.com/macports/macports-base/releases/download/v2.12.7/MacPorts-2.12.7-15-Sequoia.pkg
+          echo '87b2e87ed7adc4aca947b42eb7ff991614cc0edfccb486237f2bbc75f28aae63  /tmp/MacPorts-2.12.7-15-Sequoia.pkg' | shasum -a 256 -c -
+          sudo installer -pkg "${macports_pkg}" -target /
+          # Intel Homebrew bottles are no longer maintained; binary-only mode prevents source builds.
+          sudo /opt/local/bin/port -b install pkgconf glib2 gdk-pixbuf2 chafa ffmpeg mupdf
+          export PATH="/opt/local/bin:${PATH}"
+          export PKG_CONFIG_PATH=/opt/local/lib/pkgconfig:/opt/local/share/pkgconfig
+        else
+          deps=(pkgconf glib gdk-pixbuf chafa ffmpeg mupdf)
+          for dep in "${deps[@]}"; do
+            if brew list --formula --versions "${dep}" >/dev/null 2>&1; then
+              echo "Using Homebrew ${dep}"
+            else
+              brew install "${dep}"
             fi
           done
+          export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/share/pkgconfig"
         fi
-
-        # Install dependencies using Homebrew only when a formula is missing.
-        deps=(pkgconf glib gdk-pixbuf chafa ffmpeg mupdf)
-        for dep in "${deps[@]}"; do
-          if brew list --formula --versions "${dep}" >/dev/null 2>&1; then
-            echo "Using Homebrew ${dep}"
-          else
-            brew install "${dep}"
-          fi
-        done
-        export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/share/pkgconfig"
-        
-        # Chafa is already installed by Homebrew, no need to build from source
-        echo "Using Homebrew Chafa"
         
         # Build PixelTerm-C
         make clean
