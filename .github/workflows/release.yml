@@ -169,8 +169,9 @@ jobs:
           # Install build tools from archives; three FFmpeg dependencies lack Intel archives.
           sudo /opt/local/bin/port -b install autoconf automake libtool meson nasm ninja clang-18
           sudo /opt/local/bin/port install dav1d libmodplug mpg123
-          # Require binary archives for the remaining runtime dependencies.
-          sudo /opt/local/bin/port -b install ffmpeg mupdf
+          # Let MacPorts build FFmpeg if its binary archive is temporarily unavailable.
+          sudo /opt/local/bin/port install ffmpeg
+          sudo /opt/local/bin/port -b install mupdf
         else
           deps=(pkgconf glib gdk-pixbuf chafa ffmpeg mupdf)
           for dep in "${deps[@]}"; do
