@@ -79,6 +79,7 @@ static void test_delete_request_arms_in_supported_single_mode(void) {
     g_assert_true(input_dispatch_handle_delete_request(&app, &event));
     g_assert_true(app.delete_pending);
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
+    g_assert_cmpint(input_dispatch_cancel_delete_request(&app), ==, ERROR_NONE);
     remove_delete_test_gallery(&app, directory);
 }
 
