@@ -156,11 +156,9 @@ ErrorCode app_render_book_preview(PixelTermApp *app) {
 }
 
 ErrorCode app_enter_book_preview(PixelTermApp *app) {
-    if (g_input_dispatch_stub_state.enter_book_preview_result == ERROR_NONE) {
-        app->mode = APP_MODE_BOOK_PREVIEW;
-    }
     g_input_dispatch_stub_state.enter_book_preview_calls++;
-    return g_input_dispatch_stub_state.enter_book_preview_result;
+    ErrorCode result = g_input_dispatch_stub_state.enter_book_preview_result;
+    return result == ERROR_NONE ? app_transition_mode(app, APP_MODE_BOOK_PREVIEW) : result;
 }
 
 ErrorCode app_render_book_preview_selection_change(PixelTermApp *app, gint old_index) {
@@ -530,9 +528,7 @@ ErrorCode app_enter_file_manager(PixelTermApp *app) {
 }
 
 ErrorCode app_enter_preview(PixelTermApp *app) {
-    if (g_input_dispatch_stub_state.enter_preview_result == ERROR_NONE) {
-        app->mode = APP_MODE_PREVIEW;
-    }
     g_input_dispatch_stub_state.enter_preview_calls++;
-    return g_input_dispatch_stub_state.enter_preview_result;
+    ErrorCode result = g_input_dispatch_stub_state.enter_preview_result;
+    return result == ERROR_NONE ? app_transition_mode(app, APP_MODE_PREVIEW) : result;
 }
