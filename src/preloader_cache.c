@@ -161,22 +161,18 @@ static gint cached_render_height(gint rendered_height,
     return cached_text_render_height(rendered);
 }
 
-static void cached_image_data_set(CachedImageData *data,
+static void cached_image_data_take(CachedImageData *data,
                                   ImagePreloader *preloader,
-                                  const GString *rendered,
+                                  GString *rendered,
                                   gint rendered_width,
                                   gint rendered_height,
                                   gboolean graphics_mode,
                                   gint fallback_width,
                                   gint fallback_height) {
-    if (!data || !preloader || !rendered) {
-        return;
-    }
-
     if (data->rendered) {
         g_string_free(data->rendered, TRUE);
     }
-    data->rendered = g_string_new_len(rendered->str, rendered->len);
+    data->rendered = rendered;
 
     /*
      * Cached render metadata prefers renderer-reported size first.
@@ -371,21 +367,29 @@ void preloader_cache_add(ImagePreloader *preloader,
     gint key_height = target_height;
     preloader_normalize_dims(preloader, &key_width, &key_height);
 
+    /* Budget the retained copy, independent of spare capacity in the caller's buffer. */
+    GString *copy = NULL;
+    if (rendered->len < preloader->max_cache_bytes) {
+        copy = g_string_new_len(rendered->str, rendered->len);
+        if (copy->allocated_len > preloader->max_cache_bytes) {
+            g_string_free(copy, TRUE);
+            copy = NULL;
+        }
+    }
     /* An uncacheable replacement still invalidates the previous render at this size. */
-    gboolean oversized = rendered->len >= preloader->max_cache_bytes;
     for (GList *link = preloader->lru_queue->head; link;) {
         GList *next = link->next;
         PreloadCacheKey *key = link->data;
         if (g_strcmp0(key->filepath, filepath) == 0 &&
             (!preload_signature_equal(&key->signature, &signature) ||
-             (oversized && key->target_width == key_width && key->target_height == key_height))) {
+             (!copy && key->target_width == key_width && key->target_height == key_height))) {
             g_queue_delete_link(preloader->lru_queue, link);
             g_hash_table_remove(preloader->preload_cache, key);
         }
         link = next;
     }
 
-    if (oversized) {
+    if (!copy) {
         g_mutex_unlock(&preloader->mutex);
         return;
     }
@@ -401,14 +405,8 @@ void preloader_cache_add(ImagePreloader *preloader,
     };
     if (g_hash_table_lookup_extended(preloader->preload_cache, &lookup, &stored_key, &stored_value)) {
         CachedImageData *existing = (CachedImageData*)stored_value;
-        cached_image_data_set(existing,
-                              preloader,
-                              rendered,
-                              rendered_width,
-                              rendered_height,
-                              graphics_mode,
-                              key_width,
-                              key_height);
+        cached_image_data_take(existing, preloader, copy, rendered_width, rendered_height,
+                               graphics_mode, key_width, key_height);
         if (stored_key) {
             g_queue_remove(preloader->lru_queue, stored_key);
             g_queue_push_head(preloader->lru_queue, stored_key);
@@ -421,25 +419,15 @@ void preloader_cache_add(ImagePreloader *preloader,
     // Add to cache with dimensions
     PreloadCacheKey *key = preload_cache_key_new(filepath, key_width, key_height, signature);
     CachedImageData *value = g_new0(CachedImageData, 1);
-    if (value) {
-        cached_image_data_set(value,
-                              preloader,
-                              rendered,
-                              rendered_width,
-                              rendered_height,
-                              graphics_mode,
-                              key_width,
-                              key_height);
-    }
     if (!key || !value) {
         preload_cache_key_destroy(key);
-        if (value && value->rendered) {
-            g_string_free(value->rendered, TRUE);
-        }
+        g_string_free(copy, TRUE);
         g_free(value);
         g_mutex_unlock(&preloader->mutex);
         return;
     }
+    cached_image_data_take(value, preloader, copy, rendered_width, rendered_height,
+                           graphics_mode, key_width, key_height);
     g_hash_table_insert(preloader->preload_cache, key, value);
     g_queue_remove(preloader->lru_queue, key);
     g_queue_push_head(preloader->lru_queue, key);
