@@ -142,6 +142,8 @@ jobs:
           export PATH="/opt/local/bin:${PATH}"
           export PKG_CONFIG_PATH=/opt/local/lib/pkgconfig:/opt/local/share/pkgconfig
           bash scripts/install_macos_intel_deps.sh
+          # MacPorts installs MuPDF outside the Makefile's Homebrew fallback paths.
+          export MUPDF_PREFIX=/opt/local
         else
           for dep in pkgconf glib gdk-pixbuf chafa ffmpeg mupdf; do
             if ! brew list --formula --versions "${dep}" >/dev/null 2>&1; then
@@ -154,6 +156,8 @@ jobs:
         # Build PixelTerm-C
         make clean
         make VERSION="${RELEASE_VERSION}"
+        # Both macOS packages must include book support.
+        otool -L bin/pixelterm | grep -F 'libmupdf'
         make VERSION="${RELEASE_VERSION}" EXTRA_CFLAGS=-Werror test
         if command -v strip >/dev/null; then
           strip bin/pixelterm || true
