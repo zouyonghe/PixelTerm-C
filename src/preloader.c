@@ -102,17 +102,17 @@ static void preloader_clear_queue_locked(ImagePreloader *preloader) {
 }
 
 static void preloader_cache_cleanup_locked(ImagePreloader *preloader) {
-    guint size = g_hash_table_size(preloader->preload_cache);
-    if (size <= preloader->max_cache_size) {
-        return;
+    // The queue is short; compute the retained MRU prefix without a second ledger.
+    gsize remaining = preloader->max_cache_bytes;
+    gint keep = 0;
+    for (GList *link = preloader->lru_queue->head; link; link = link->next) {
+        CachedImageData *data = g_hash_table_lookup(preloader->preload_cache, link->data);
+        if (keep >= preloader->max_cache_size || data->rendered->allocated_len > remaining) break;
+        remaining -= data->rendered->allocated_len;
+        keep++;
     }
-
-    while (g_hash_table_size(preloader->preload_cache) > preloader->max_cache_size) {
-        gpointer key = g_queue_pop_tail(preloader->lru_queue);
-        if (!key) {
-            break;
-        }
-        g_hash_table_remove(preloader->preload_cache, key);
+    while (preloader->lru_queue->length > (guint)keep) {
+        g_hash_table_remove(preloader->preload_cache, g_queue_pop_tail(preloader->lru_queue));
     }
 }
 
@@ -237,6 +237,7 @@ ImagePreloader* preloader_create(void) {
     preloader->enabled = TRUE;
     preloader->max_queue_size = PRELOAD_QUEUE_SIZE;
     preloader->max_cache_size = MAX_CACHE_SIZE;
+    preloader->max_cache_bytes = 64u * 1024 * 1024;
     preloader->work_factor = 9;
     preloader->force_text = FALSE;
     preloader->force_sixel = FALSE;
@@ -687,6 +688,10 @@ void preloader_cache_add(ImagePreloader *preloader,
     if (!preload_signature_equal(&before, &signature)) return;
     g_mutex_lock(&preloader->mutex);
     /* Another render may have replaced this path while this writer waited. */
+    if (rendered->len >= preloader->max_cache_bytes) {
+        g_mutex_unlock(&preloader->mutex);
+        return;
+    }
     PreloadFileSignature locked_signature = preload_file_signature(filepath);
     if (!preload_signature_equal(&signature, &locked_signature)) {
         g_mutex_unlock(&preloader->mutex);
@@ -731,6 +736,7 @@ void preloader_cache_add(ImagePreloader *preloader,
             g_queue_remove(preloader->lru_queue, stored_key);
             g_queue_push_head(preloader->lru_queue, stored_key);
         }
+        preloader_cache_cleanup_locked(preloader);
         g_mutex_unlock(&preloader->mutex);
         return;
     }

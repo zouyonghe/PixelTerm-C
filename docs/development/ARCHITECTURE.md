@@ -97,7 +97,7 @@ These seams are intentionally incremental: broader `PixelTermApp` state-structur
 
 #### Cache Implementation
 - **LRU Cache**: Keep most recently used rendered images
-- **Memory Pressure**: Automatic cleanup when memory is low
+- **Preload cache**: Retains up to 50 entries and 64 MiB of allocated render buffers in LRU order. This excludes metadata, temporary renders and caller copies.
 - **Thread Safety**: Mutex protection for shared cache
 
 

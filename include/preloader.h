@@ -48,6 +48,7 @@ typedef struct {
     gboolean enabled;
     gint max_queue_size;
     gint max_cache_size;
+    gsize max_cache_bytes;
     PreloadTask *active_task; /* Protected by mutex; owned by the worker. */
     
     // Terminal dimensions for rendering
