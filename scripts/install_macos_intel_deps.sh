@@ -37,5 +37,9 @@ if [ -z "$ffmpeg_portfile" ]; then
   exit 1
 fi
 sudo /usr/bin/sed -i '' '/^[[:space:]]*--enable-librsvg[[:space:]]*\\[[:space:]]*$/d' "$ffmpeg_portfile"
+sudo /usr/bin/awk '!/^[[:space:]]*#/ && /--enable-librsvg/ {
+  print "Unexpected FFmpeg SVG option in " FILENAME ":" FNR > "/dev/stderr"
+  exit 1
+}' "$ffmpeg_portfile"
 sudo "$port" install ffmpeg
 sudo "$port" -b install mupdf

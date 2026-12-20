@@ -112,7 +112,6 @@ jobs:
         path: release/pixelterm-${{ matrix.arch }}-linux
 
   build-macos:
-    timeout-minutes: 60
     env:
       RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
     runs-on: ${{ matrix.runs-on }}
