@@ -1,4 +1,5 @@
 #include "video_player_playback_internal.h"
+#include "video_player_queue_internal.h"
 #include "video_player_clock_internal.h"
 
 enum {

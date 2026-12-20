@@ -17,6 +17,20 @@ typedef int (*VideoPlayerSeekHook)(struct AVFormatContext *format_context,
                                    int64_t timestamp,
                                    int flags);
 
+void video_player_debug_log(VideoPlayer *player,
+                                   const gchar *event,
+                                   gint64 a,
+                                   gint64 b,
+                                   gint64 c,
+                                   gint64 d);
+void video_player_debug_log_snapshot(VideoPlayer *player,
+                                            const gchar *event,
+                                            gint64 a,
+                                            gint64 b,
+                                            gint64 c,
+                                            gint64 d,
+                                            guint backlog);
+
 gboolean video_player_debug_enabled(void);
 FILE *video_player_debug_get_stream(void);
 gboolean video_player_debug_has_current_stream_for_test(void);

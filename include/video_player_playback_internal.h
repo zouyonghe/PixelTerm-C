@@ -29,9 +29,8 @@ gint video_player_get_frame_delay_ms(VideoPlayer *player);
 gboolean video_player_is_eof_pending(VideoPlayer *player);
 gboolean video_player_is_eof_ended(VideoPlayer *player);
 
-/* Frame queue helpers used by the playback timing logic */
-guint video_player_queue_length(VideoPlayer *player);
-gboolean video_player_queue_peek_pts_ms(VideoPlayer *player, gint64 *pts_ms);
+/* Caller holds queue_mutex; takes state_mutex internally. */
+void video_player_wake_tick_locked(VideoPlayer *player);
 
 /* Calculate next tick delay in ms, in [1, G_MAXINT]. */
 gint video_player_calc_delay_ms(VideoPlayer *player);
