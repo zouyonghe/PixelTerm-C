@@ -888,6 +888,38 @@ static void test_render_selected_row_uses_full_width_highlight_with_size(void) {
     g_free(dir);
 }
 
+static void test_render_retries_unreadable_directory(void) {
+    gchar *dir = create_temp_dir();
+    gchar *child = create_dir_in_dir(dir, "child");
+    gchar *png = write_file_in_dir(child, "inside.png", k_png_data, sizeof(k_png_data));
+    gchar *selected = write_file_in_dir(dir, "a.png", k_png_data, sizeof(k_png_data));
+    PixelTermApp app = {0};
+    init_file_manager_app(&app, dir, 24);
+    app.term_width = 80;
+    g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
+    g_assert_cmpint(app_file_manager_select_path(&app, selected), ==, ERROR_NONE);
+    g_assert_cmpint(g_chmod(child, 0000), ==, 0);
+    GDir *readable = g_dir_open(child, 0, NULL);
+    if (readable) {
+        g_dir_close(readable);
+        g_assert_cmpint(g_chmod(child, 0700), ==, 0);
+        g_test_skip("Directory permissions do not prevent reads for this user");
+    } else {
+        gchar *output = capture_render_output(render_file_manager_capture, &app);
+        g_assert_cmpint(g_chmod(child, 0700), ==, 0);
+        g_assert_nonnull(strstr(output, "\033[34m[DIR]  child/"));
+        g_free(output);
+        output = capture_render_output(render_file_manager_capture, &app);
+        g_assert_nonnull(strstr(output, "\033[33m[DIR]  child/"));
+        g_free(output);
+    }
+    cleanup_file_manager_app(&app);
+    g_free(selected);
+    g_free(png);
+    g_free(child);
+    g_free(dir);
+}
+
 static void test_render_marks_directory_containing_media(void) {
     gchar *dir = create_temp_dir();
     gchar *child_dir = create_dir_in_dir(dir, "child");
@@ -901,10 +933,6 @@ static void test_render_marks_directory_containing_media(void) {
     g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
     g_assert_cmpint(app_file_manager_select_path(&app, a_png), ==, ERROR_NONE);
 
-    // A failed scan must not hide the badge once access returns, even without refresh.
-    g_assert_cmpint(g_chmod(child_dir, 0000), ==, 0);
-    g_free(capture_render_output(render_file_manager_capture, &app));
-    g_assert_cmpint(g_chmod(child_dir, 0700), ==, 0);
     gchar *output = capture_render_output(render_file_manager_capture, &app);
 
     g_assert_nonnull(g_strstr_len(output, -1, "\033[33m[DIR]  child/"));
@@ -1586,6 +1614,8 @@ int main(int argc, char **argv) {
                     test_load_single_file_matches_full_canonical_path_before_basename);
     g_test_add_func("/app_file_manager/render/selected_row_uses_full_width_highlight_with_size",
                     test_render_selected_row_uses_full_width_highlight_with_size);
+    g_test_add_func("/app_file_manager/render/retries_unreadable_directory",
+                    test_render_retries_unreadable_directory);
     g_test_add_func("/app_file_manager/render/marks_directory_containing_media",
                     test_render_marks_directory_containing_media);
 

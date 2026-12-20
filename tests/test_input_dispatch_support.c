@@ -521,13 +521,10 @@ ErrorCode app_enter_file_manager(PixelTermApp *app) {
     app->info_visible = FALSE;
     app->help_visible = FALSE;
     app->input.preview_click.pending = FALSE;
+    app->mode = APP_MODE_FILE_MANAGER;
     if (g_input_dispatch_stub_state.enter_file_manager_renders_before_error) {
-        app->mode = APP_MODE_FILE_MANAGER;
         ErrorCode rendered = app_render_file_manager(app);
         if (rendered != ERROR_NONE) return rendered;
-    }
-    if (g_input_dispatch_stub_state.enter_file_manager_result == ERROR_NONE) {
-        app->mode = APP_MODE_FILE_MANAGER;
     }
     return g_input_dispatch_stub_state.enter_file_manager_result;
 }

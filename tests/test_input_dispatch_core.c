@@ -407,6 +407,26 @@ static void test_preview_key_output_errors(gconstpointer data) {
     }
 }
 
+static void test_single_entry_recovery(gconstpointer data) {
+    ErrorCode result = GPOINTER_TO_INT(data);
+    PixelTermApp app = {.mode = APP_MODE_SINGLE, .return_to_mode = RETURN_MODE_NONE,
+                        .total_images = 1, .info_visible = TRUE, .suppress_full_clear = TRUE};
+    InputEvent event = make_key_event(KEY_TAB);
+    input_dispatch_test_reset_stubs();
+    g_input_dispatch_stub_state.enter_file_manager_result = result;
+    g_input_dispatch_stub_state.enter_file_manager_renders_before_error = TRUE;
+    input_dispatch_core_handle_event(&app, NULL, &event);
+
+    g_assert_cmpint(g_input_dispatch_stub_state.file_manager_render_calls, ==, 1);
+    g_assert_cmpint(app.mode, ==, APP_MODE_SINGLE);
+    g_assert_cmpint(app.return_to_mode, ==, RETURN_MODE_NONE);
+    g_assert_true(app.info_visible);
+    g_assert_true(app.needs_screen_clear);
+    g_assert_false(app.suppress_full_clear);
+    g_assert_cmpint(g_input_dispatch_stub_state.refresh_display_calls, ==, result != ERROR_OUTPUT_IO);
+    g_assert_cmpint(app.last_error, ==, result == ERROR_OUTPUT_IO ? ERROR_OUTPUT_IO : ERROR_NONE);
+}
+
 static void test_preview_entry_recovery(gconstpointer data) {
     gboolean render_fails = GPOINTER_TO_INT(data);
     PixelTermApp app = {.mode = APP_MODE_PREVIEW,
@@ -508,6 +528,8 @@ void register_input_dispatch_core_tests(void) {
         }
     }
     g_test_add_data_func("/input_dispatch_core/preview_entry/recovery", GINT_TO_POINTER(0), test_preview_entry_recovery);
+    g_test_add_data_func("/input_dispatch_core/single_entry/refresh_failure", GINT_TO_POINTER(ERROR_FILE_NOT_FOUND), test_single_entry_recovery);
+    g_test_add_data_func("/input_dispatch_core/single_entry/output_failure", GINT_TO_POINTER(ERROR_OUTPUT_IO), test_single_entry_recovery);
     g_test_add_func("/input_dispatch_core/preview_entry/entry_render_output_failure", test_preview_entry_render_output_failure);
     g_test_add_data_func("/input_dispatch_core/preview_entry/recovery_output_failure", GINT_TO_POINTER(1), test_preview_entry_recovery);
     g_test_add_data_func("/input_dispatch_core/preview_errors/grid", GINT_TO_POINTER(0), test_preview_key_output_errors);
