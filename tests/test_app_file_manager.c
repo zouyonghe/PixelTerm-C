@@ -1367,7 +1367,9 @@ static void test_open_loaded_file_output(gconstpointer data) {
     g_book_entry_error = g_render_error = ERROR_NONE;
     g_browser_scan_error = ERROR_NONE;
     g_media_stop_error = ERROR_NONE;
+    AppMode before_close = app.mode;
     app_close_book(&app);
+    g_assert_cmpint(app.mode, ==, before_close);
     cleanup_file_manager_app(&app);
     g_list_free_full(app.image_files, g_free);
     g_free(app.current_directory);

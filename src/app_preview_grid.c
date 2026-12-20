@@ -647,9 +647,7 @@ ErrorCode app_exit_preview(PixelTermApp *app, gboolean open_selected) {
         if (app->preview.selected >= 0 && app->preview.selected < app->total_images) {
             app->current_index = app->preview.selected;
         }
-        app->image_zoom = 1.0;
-        app->image_pan_x = 0.0;
-        app->image_pan_y = 0.0;
+        app_reset_image_view(app);
     }
 
     (void)app_transition_mode(app, APP_MODE_SINGLE);

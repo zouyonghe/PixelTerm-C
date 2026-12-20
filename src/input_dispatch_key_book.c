@@ -446,8 +446,6 @@ void input_dispatch_handle_key_press_book(PixelTermApp *app,
                 break;
             }
             app_close_book(app);
-            /* Book cleanup resets mode; destination entry already succeeded. */
-            app_set_mode(app, APP_MODE_FILE_MANAGER);
             if (book_path) {
                 app_file_manager_select_path(app, book_path);
                 g_free(book_path);

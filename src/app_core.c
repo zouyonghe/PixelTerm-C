@@ -241,7 +241,6 @@ void app_close_book(PixelTermApp *app) {
     app->book.toc_selected = 0;
     app->book.toc_scroll = 0;
     app->book.toc_visible = FALSE;
-    (void)app_transition_mode(app, APP_MODE_SINGLE);
 }
 
 ErrorCode app_next_image(PixelTermApp *app) {

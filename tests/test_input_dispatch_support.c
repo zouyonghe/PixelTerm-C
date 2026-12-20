@@ -250,7 +250,6 @@ ErrorCode app_book_jump_clear_prompt(PixelTermApp *app) {
 void app_close_book(PixelTermApp *app) {
     app->book.doc = NULL;
     g_clear_pointer(&app->book.path, g_free);
-    app_set_mode(app, APP_MODE_SINGLE);
     g_input_dispatch_stub_state.close_book_calls++;
 }
 
