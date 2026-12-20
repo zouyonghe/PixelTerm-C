@@ -97,7 +97,7 @@ These seams are intentionally incremental: broader `PixelTermApp` state-structur
 ### Memory Management Strategy
 
 #### Cache Implementation
-- **Directory summaries**: The file manager caches child media counts for one listing. Refresh the listing to see external changes. A failed refresh preserves the existing cache.
+- **Directory summaries**: The file manager caches three presence flags per child directory: `has_images`, `has_media` (images or videos), and `has_books`. If opening a directory fails, the next render retries. A successful listing refresh clears cached flags; a failed refresh preserves them.
 - **Media changes**: File manager opens retain the old list, selection and preloader until the first render succeeds. Preview filtering removes invalid links only after entry succeeds.
 - **Cache ownership**: `src/preloader_cache.c` owns signatures, keys, rendered data and eviction. `src/preloader.c` owns the worker and task queue.
 - **Preload cache**: Retains up to 50 entries and 64 MiB of allocated render buffers in LRU order. This excludes metadata, temporary renders and caller copies.

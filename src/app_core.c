@@ -180,6 +180,13 @@ ErrorCode app_load_single_file(PixelTermApp *app, const char *filepath) {
     return ERROR_NONE;
 }
 
+static void release_book(BookState *book) {
+    if (book->doc) book_close(book->doc);
+    g_free(book->path);
+    if (book->toc) book_toc_free(book->toc);
+    *book = (BookState){0};
+}
+
 ErrorCode app_open_book(PixelTermApp *app, const char *filepath) {
     if (!app || !filepath) {
         return ERROR_FILE_NOT_FOUND;
@@ -197,7 +204,7 @@ ErrorCode app_open_book(PixelTermApp *app, const char *filepath) {
     /* filepath may alias the current book's path or current_directory. */
     gchar *path = g_strdup(filepath);
     gchar *directory = g_path_get_dirname(filepath);
-    app_close_book(app);
+    release_book(&app->book);
     app->book.doc = doc;
     app->book.path = path;
     app->book.page_count = book_get_page_count(doc);
@@ -220,27 +227,10 @@ void app_close_book(PixelTermApp *app) {
     if (!app) {
         return;
     }
-    if (app->book.doc) {
-        book_close(app->book.doc);
-        app->book.doc = NULL;
+    release_book(&app->book);
+    if (app_is_book_mode(app) || app_is_book_preview_mode(app)) {
+        app_transition_mode(app, APP_MODE_SINGLE);
     }
-    g_clear_pointer(&app->book.path, g_free);
-    app->book.page = 0;
-    app->book.page_count = 0;
-    app->book.preview_selected = 0;
-    app->book.preview_scroll = 0;
-    app->book.preview_zoom = 0;
-    app->book.jump_active = FALSE;
-    app->book.jump_dirty = FALSE;
-    app->book.jump_len = 0;
-    app->book.jump_buf[0] = '\0';
-    if (app->book.toc) {
-        book_toc_free(app->book.toc);
-        app->book.toc = NULL;
-    }
-    app->book.toc_selected = 0;
-    app->book.toc_scroll = 0;
-    app->book.toc_visible = FALSE;
 }
 
 ErrorCode app_next_image(PixelTermApp *app) {

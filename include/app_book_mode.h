@@ -4,6 +4,7 @@
 #include "app_state.h"
 
 ErrorCode app_open_book(PixelTermApp *app, const char *filepath);
+/* Exit reading or book preview; preserve any other active mode. */
 void app_close_book(PixelTermApp *app);
 ErrorCode app_enter_book_preview(PixelTermApp *app);
 ErrorCode app_enter_book_page(PixelTermApp *app, gint page_index);

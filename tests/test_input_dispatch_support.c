@@ -519,6 +519,7 @@ ErrorCode app_enter_file_manager(PixelTermApp *app) {
     g_input_dispatch_stub_state.enter_file_manager_calls++;
     g_input_dispatch_stub_state.last_enter_file_manager_index = app->current_index;
     app->info_visible = FALSE;
+    app->help_visible = FALSE;
     app->input.preview_click.pending = FALSE;
     if (g_input_dispatch_stub_state.enter_file_manager_renders_before_error) {
         app->mode = APP_MODE_FILE_MANAGER;

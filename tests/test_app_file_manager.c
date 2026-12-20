@@ -187,6 +187,13 @@ static BookState existing_book(void) {
         .jump_len = 2, .jump_buf = "12"};
 }
 
+static void test_close_book_exits_reading(void) {
+    PixelTermApp app = {.book = existing_book(), .mode = APP_MODE_BOOK};
+    app_close_book(&app);
+    g_assert_null(app.book.doc);
+    g_assert_cmpint(app.mode, ==, APP_MODE_SINGLE);
+}
+
 static void test_open_book_failure_preserves_book(void) {
     PixelTermApp app = {.book = existing_book(), .current_directory = g_strdup("/old"),
                         .mode = APP_MODE_BOOK_PREVIEW};
@@ -200,6 +207,7 @@ static void test_open_book_failure_preserves_book(void) {
     g_assert_cmpint(app.mode, ==, APP_MODE_BOOK_PREVIEW);
     g_assert_cmpint(g_book_close_calls, ==, 0);
     app_close_book(&app);
+    g_assert_cmpint(app.mode, ==, APP_MODE_SINGLE);
     g_free(app.current_directory);
 }
 
@@ -893,6 +901,10 @@ static void test_render_marks_directory_containing_media(void) {
     g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
     g_assert_cmpint(app_file_manager_select_path(&app, a_png), ==, ERROR_NONE);
 
+    // A failed scan must not hide the badge once access returns, even without refresh.
+    g_assert_cmpint(g_chmod(child_dir, 0000), ==, 0);
+    g_free(capture_render_output(render_file_manager_capture, &app));
+    g_assert_cmpint(g_chmod(child_dir, 0700), ==, 0);
     gchar *output = capture_render_output(render_file_manager_capture, &app);
 
     g_assert_nonnull(g_strstr_len(output, -1, "\033[33m[DIR]  child/"));
@@ -1369,7 +1381,7 @@ static void test_open_loaded_file_output(gconstpointer data) {
     g_media_stop_error = ERROR_NONE;
     AppMode before_close = app.mode;
     app_close_book(&app);
-    g_assert_cmpint(app.mode, ==, before_close);
+    g_assert_cmpint(app.mode, ==, before_close == APP_MODE_BOOK_PREVIEW ? APP_MODE_SINGLE : before_close);
     cleanup_file_manager_app(&app);
     g_list_free_full(app.image_files, g_free);
     g_free(app.current_directory);
@@ -1514,6 +1526,7 @@ int main(int argc, char **argv) {
     g_test_add_data_func("/app_file_manager/load_directory/empty", GINT_TO_POINTER(3), test_load_directory_atomic);
     g_test_add_data_func("/app_file_manager/entry/missing_directory_redraw", GINT_TO_POINTER(FALSE), test_enter_missing_directory_redraw);
     g_test_add_data_func("/app_file_manager/entry/missing_directory_redraw_failure", GINT_TO_POINTER(TRUE), test_enter_missing_directory_redraw);
+    g_test_add_func("/app_core/close_book/exits_reading", test_close_book_exits_reading);
     g_test_add_func("/app_core/open_book/failure_preserves_book", test_open_book_failure_preserves_book);
     g_test_add_func("/app_core/delete_current_image/preserves_replacement_file",
                     test_delete_confirmation_preserves_replacement_file);
