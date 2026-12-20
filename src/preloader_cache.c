@@ -362,10 +362,6 @@ void preloader_cache_add(ImagePreloader *preloader,
     if (!preload_signature_equal(&before, &signature)) return;
     g_mutex_lock(&preloader->mutex);
     /* Another render may have replaced this path while this writer waited. */
-    if (rendered->len >= preloader->max_cache_bytes) {
-        g_mutex_unlock(&preloader->mutex);
-        return;
-    }
     PreloadFileSignature locked_signature = preload_file_signature(filepath);
     if (!preload_signature_equal(&signature, &locked_signature)) {
         g_mutex_unlock(&preloader->mutex);
@@ -375,16 +371,23 @@ void preloader_cache_add(ImagePreloader *preloader,
     gint key_height = target_height;
     preloader_normalize_dims(preloader, &key_width, &key_height);
 
-    /* Keep other sizes for this version, but reclaim slots from older versions. */
+    /* An uncacheable replacement still invalidates the previous render at this size. */
+    gboolean oversized = rendered->len >= preloader->max_cache_bytes;
     for (GList *link = preloader->lru_queue->head; link;) {
         GList *next = link->next;
         PreloadCacheKey *key = link->data;
         if (g_strcmp0(key->filepath, filepath) == 0 &&
-            !preload_signature_equal(&key->signature, &signature)) {
+            (!preload_signature_equal(&key->signature, &signature) ||
+             (oversized && key->target_width == key_width && key->target_height == key_height))) {
             g_queue_delete_link(preloader->lru_queue, link);
             g_hash_table_remove(preloader->preload_cache, key);
         }
         link = next;
+    }
+
+    if (oversized) {
+        g_mutex_unlock(&preloader->mutex);
+        return;
     }
 
     // If already cached, replace content and move to front

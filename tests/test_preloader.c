@@ -515,7 +515,27 @@ static void test_cache_byte_budget(void) {
     preloader_destroy(p);
 }
 
+static void test_cache_oversized_replacement(void) {
+    ImagePreloader *p = preloader_create();
+    p->max_cache_bytes = 1024;
+    GString *text = g_string_new("small");
+    PreloadFileSignature sig = {0};
+    preloader_cache_add(p, "a", text, 1, 1, FALSE, 10, 5, sig);
+    preloader_cache_add(p, "a", text, 1, 1, FALSE, 20, 10, sig);
+    g_string_set_size(text, p->max_cache_bytes);
+    preloader_cache_add(p, "a", text, 1, 1, FALSE, 10, 5, sig);
+    g_assert_null(preloader_get_cached_image(p, "a", 10, 5));
+    g_assert_cmpuint(g_queue_get_length(p->lru_queue), ==, 1);
+    GString *cached = preloader_get_cached_image(p, "a", 20, 10);
+    g_assert_nonnull(cached);
+    g_assert_cmpstr(cached->str, ==, "small");
+    g_string_free(cached, TRUE);
+    g_string_free(text, TRUE);
+    preloader_destroy(p);
+}
+
 void register_preloader_tests(void) {
+    g_test_add_func("/preloader/cache/oversized_replacement", test_cache_oversized_replacement);
     g_test_add_func("/preloader/cache/byte_budget", test_cache_byte_budget);
     g_test_add_func("/preloader/has_pending_task/rejects_null_inputs",
                     test_preloader_has_pending_task_rejects_null_inputs);
