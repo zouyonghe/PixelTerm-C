@@ -33,6 +33,8 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 
 このインストーラは `macOS/Linux + amd64/arm64` を自動判定し、最新の GitHub Release バイナリを `/usr/local/bin/pixelterm` にインストールします。対象ディレクトリに書き込み権限がない場合だけ `sudo` を使います。
 
+**macOS:** インストーラが取得するのはバイナリのみです。実行には Chafa、GLib、GDK Pixbuf、FFmpeg などが必要で、電子書籍の閲覧には MuPDF も必要です。Apple Silicon 版は Homebrew（`/opt/homebrew`）を使用します。Intel 版は v1.8.16 以降は `/opt/local/lib`、v1.8.15 などの旧版は Homebrew（`/usr/local`）を使用します。ライブラリが一致しない場合はソースからビルドしてください。v1.8.17 の Intel バイナリでは電子書籍の閲覧機能が無効なため、この機能が必要な場合もソースからのビルドが必要です。
+
 `/usr/local/bin` 以外に入れたい場合は、インストール先ディレクトリを指定できます。
 
 ```bash

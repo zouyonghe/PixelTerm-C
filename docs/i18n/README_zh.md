@@ -33,6 +33,8 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 
 安装脚本会自动识别 `macOS/Linux + amd64/arm64`，拉取最新 GitHub Release，对应安装到 `/usr/local/bin/pixelterm`。只有在目标目录不可写时才会调用 `sudo`。
 
+**macOS：** 安装脚本只下载二进制文件。运行时需要 Chafa、GLib、GDK Pixbuf、FFmpeg 等库，阅读功能还需要 MuPDF。Apple Silicon 版使用 Homebrew（`/opt/homebrew`）。Intel 版从 v1.8.16 起使用 `/opt/local/lib`，v1.8.15 等早期版本使用 Homebrew（`/usr/local`）。如果本机库不匹配，请从源码构建。v1.8.17 的 Intel 预编译版未启用阅读功能，需要该功能时也请从源码构建。
+
 如果你不想安装到 `/usr/local/bin`，也可以改成自定义目录：
 
 ```bash
