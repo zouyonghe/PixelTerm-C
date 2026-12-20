@@ -6,6 +6,7 @@
 #include "video_player_decode_internal.h"
 #include "video_player_layout_internal.h"
 #include "video_player_playback_internal.h"
+#include "video_player_queue_internal.h"
 #include "video_player_seek_internal.h"
 #include "kitty_graphics.h"
 #include "terminal_output.h"
@@ -87,9 +88,6 @@ static int video_player_interrupt_callback(void *opaque) {
     return video_player_io_should_interrupt((VideoPlayer *)opaque) ? 1 : 0;
 }
 
-static gboolean video_player_should_reject_rendered_frame_locked(VideoPlayer *player,
-                                                                 VideoFrame *frame,
-                                                                 gboolean check_stale_pts);
 static gboolean video_player_has_renderer(VideoPlayer *player);
 static ErrorCode video_player_seek_to_ms(VideoPlayer *player, gint64 current_ms, gint64 target_ms);
 static gboolean video_player_has_tail_work_locked(VideoPlayer *player);
@@ -102,20 +100,6 @@ static void video_player_stop_worker_internal(VideoPlayer *player, gboolean clea
 static ErrorCode video_player_resume_playback_loop(VideoPlayer *player);
 static gboolean video_player_tick(gpointer user_data);
 static void video_player_start_worker(VideoPlayer *player);
-static void video_player_debug_log(VideoPlayer *player,
-                                   const gchar *event,
-                                   gint64 a,
-                                   gint64 b,
-                                   gint64 c,
-                                   gint64 d);
-static void video_player_debug_log_snapshot(VideoPlayer *player,
-                                            const gchar *event,
-                                            gint64 a,
-                                            gint64 b,
-                                            gint64 c,
-                                            gint64 d,
-                                            guint backlog);
-
 gint64 video_player_current_position_ms_for_test(VideoPlayer *player) {
     return video_player_current_position_ms(player);
 }
@@ -197,7 +181,7 @@ static gint64 video_player_tick_deadline_locked(VideoPlayer *player, const Video
 }
 
 /* queue_mutex held; producers only pull an existing deadline forward. */
-static void video_player_wake_tick_locked(VideoPlayer *player) {
+void video_player_wake_tick_locked(VideoPlayer *player) {
     g_mutex_lock(&player->state_mutex);
     GSource *source = video_player_tick_source_locked(player);
     if (source && player->is_playing && !player->eof_ended) {
@@ -259,28 +243,6 @@ G_GNUC_INTERNAL void video_player_start_worker_for_test(VideoPlayer *player) {
     video_player_start_worker(player);
 }
 
-void decoded_frame_destroy(DecodedFrame *frame) {
-    if (!frame) {
-        return;
-    }
-    g_free(frame->pixels);
-    g_free(frame);
-}
-
-void video_frame_destroy(VideoFrame *frame) {
-    if (!frame) {
-        return;
-    }
-    if (frame->rendered) {
-        g_string_free(frame->rendered, TRUE);
-    }
-    if (frame->kitty_shm_name) {
-        kitty_graphics_shm_unlink(frame->kitty_shm_name);
-        g_free(frame->kitty_shm_name);
-    }
-    g_free(frame);
-}
-
 static void video_frame_mark_kitty_shm_submitted(VideoFrame *frame) {
     if (frame && frame->kitty_shm_name) {
         /* Kitty t=s transfers hand unlink ownership to the terminal after the
@@ -289,33 +251,6 @@ static void video_frame_mark_kitty_shm_submitted(VideoFrame *frame) {
          * up in video_frame_destroy(). */
         g_clear_pointer(&frame->kitty_shm_name, g_free);
     }
-}
-
-void video_player_queue_clear(VideoPlayer *player) {
-    if (!player || !player->frame_queue) {
-        return;
-    }
-    g_mutex_lock(&player->queue_mutex);
-    while (!g_queue_is_empty(player->frame_queue)) {
-        VideoFrame *frame = (VideoFrame *)g_queue_pop_head(player->frame_queue);
-        video_frame_destroy(frame);
-    }
-    g_cond_broadcast(&player->frame_queue_has_space);
-    g_mutex_unlock(&player->queue_mutex);
-}
-
-void video_player_decode_queue_clear(VideoPlayer *player) {
-    if (!player || !player->decode_queue) {
-        return;
-    }
-    g_mutex_lock(&player->queue_mutex);
-    while (!g_queue_is_empty(player->decode_queue)) {
-        DecodedFrame *frame = (DecodedFrame *)g_queue_pop_head(player->decode_queue);
-        decoded_frame_destroy(frame);
-    }
-    g_cond_broadcast(&player->decode_queue_has_space);
-    g_cond_broadcast(&player->decode_queue_has_items);
-    g_mutex_unlock(&player->queue_mutex);
 }
 
 static void video_player_handle_terminal_eof(VideoPlayer *player) {
@@ -384,284 +319,6 @@ gboolean video_player_render_frame_for_test(VideoPlayer *player) {
 
 void video_player_render_work_finished_for_test(VideoPlayer *player) {
     video_player_render_work_finished(player);
-}
-
-static void video_player_queue_prune_locked(VideoPlayer *player) {
-    guint generation = video_player_generation_get(player);
-    gboolean removed = FALSE;
-    for (GList *link = player->frame_queue->head; link;) {
-        GList *next = link->next;
-        VideoFrame *frame = link->data;
-        if (frame->generation != generation) {
-            g_queue_delete_link(player->frame_queue, link);
-            video_frame_destroy(frame);
-            removed = TRUE;
-        }
-        link = next;
-    }
-    if (removed) g_cond_broadcast(&player->frame_queue_has_space);
-}
-
-static gboolean video_player_queue_admit_locked(VideoPlayer *player, VideoFrame *frame, gboolean check_stale_pts) {
-    gboolean logged_full = FALSE;
-    while (!g_atomic_int_get(&player->worker_stop) &&
-           player->max_queue_size > 0 &&
-           g_queue_get_length(player->frame_queue) >= (guint)player->max_queue_size) {
-        video_player_queue_prune_locked(player);
-        if (g_queue_get_length(player->frame_queue) < (guint)player->max_queue_size) break;
-        if (!logged_full) {
-            gint64 pts_ms = frame->pts_ms;
-            g_mutex_unlock(&player->queue_mutex);
-            video_player_debug_log(player, "worker-skip-full", pts_ms, 0, 0, 0);
-            g_mutex_lock(&player->queue_mutex);
-            logged_full = TRUE;
-            continue;
-        }
-        video_player_notify_queue_wait_hook(player, VIDEO_PLAYER_TEST_QUEUE_RENDER);
-        g_cond_wait(&player->frame_queue_has_space, &player->queue_mutex);
-    }
-    return !g_atomic_int_get(&player->worker_stop) &&
-           !video_player_should_reject_rendered_frame_locked(player, frame, check_stale_pts);
-}
-
-guint video_player_queue_length(VideoPlayer *player) {
-    if (!player || !player->frame_queue) return 0;
-    g_mutex_lock(&player->queue_mutex);
-    guint generation = video_player_generation_get(player);
-    guint length = 0;
-    for (GList *link = player->frame_queue->head; link; link = link->next) {
-        const VideoFrame *frame = link->data;
-        if (frame->generation == generation) length++;
-    }
-    g_mutex_unlock(&player->queue_mutex);
-    return length;
-}
-
-void video_player_queue_push(VideoPlayer *player, VideoFrame *frame) {
-    if (!player || !player->frame_queue || !frame) {
-        video_frame_destroy(frame);
-        return;
-    }
-    g_mutex_lock(&player->queue_mutex);
-    if (!video_player_queue_admit_locked(player, frame, FALSE)) {
-        g_mutex_unlock(&player->queue_mutex);
-        video_frame_destroy(frame);
-        return;
-    }
-
-    g_queue_push_tail(player->frame_queue, frame);
-    if (g_queue_peek_head(player->frame_queue) == frame) video_player_wake_tick_locked(player);
-    g_mutex_unlock(&player->queue_mutex);
-}
-
-static VideoFrame *video_player_queue_peek_current_locked(VideoPlayer *player) {
-    guint generation = video_player_generation_get(player);
-    gboolean removed = FALSE;
-    VideoFrame *head;
-    while ((head = g_queue_peek_head(player->frame_queue)) && head->generation != generation) {
-        video_frame_destroy(g_queue_pop_head(player->frame_queue));
-        removed = TRUE;
-    }
-    if (removed) g_cond_broadcast(&player->frame_queue_has_space);
-    return head;
-}
-
-gboolean video_player_queue_peek_pts_ms(VideoPlayer *player, gint64 *pts_ms) {
-    if (!player || !player->frame_queue || !pts_ms) return FALSE;
-    g_mutex_lock(&player->queue_mutex);
-    VideoFrame *head = video_player_queue_peek_current_locked(player);
-    if (head) *pts_ms = head->pts_ms;
-    gboolean found = head != NULL;
-    g_mutex_unlock(&player->queue_mutex);
-    return found;
-}
-
-RenderedFrame *video_player_queue_take_first(VideoPlayer *player) {
-    if (!player || !player->frame_queue) {
-        return NULL;
-    }
-    g_mutex_lock(&player->queue_mutex);
-    if (!video_player_queue_peek_current_locked(player)) {
-        g_mutex_unlock(&player->queue_mutex);
-        return NULL;
-    }
-    VideoFrame *frame = (VideoFrame *)g_queue_pop_head(player->frame_queue);
-    g_cond_broadcast(&player->frame_queue_has_space);
-    g_mutex_unlock(&player->queue_mutex);
-    return frame;
-}
-
-static gboolean video_player_should_reject_rendered_frame_locked(VideoPlayer *player,
-                                                                 VideoFrame *frame,
-                                                                 gboolean check_stale_pts) {
-    if (!player || !frame) {
-        return TRUE;
-    }
-
-    if (frame->generation != video_player_generation_get(player)) {
-        return TRUE;
-    }
-
-    if (!check_stale_pts) {
-        return FALSE;
-    }
-
-    gint64 last_presented_pts_ms = G_MININT64;
-    g_mutex_lock(&player->state_mutex);
-    last_presented_pts_ms = player->last_presented_pts_ms;
-    g_mutex_unlock(&player->state_mutex);
-    if (last_presented_pts_ms != G_MININT64 && frame->pts_ms <= last_presented_pts_ms) {
-        guint render_queue_len = g_queue_get_length(player->frame_queue);
-        guint decode_queue_len = player->decode_queue ? g_queue_get_length(player->decode_queue) : 0;
-        video_player_debug_log_snapshot(player,
-                                        "worker-drop-stale",
-                                        frame->pts_ms,
-                                        last_presented_pts_ms,
-                                        render_queue_len,
-                                        decode_queue_len,
-                                        render_queue_len);
-        return TRUE;
-    }
-
-    return FALSE;
-}
-
-void video_player_queue_insert_sorted(VideoPlayer *player, VideoFrame *frame) {
-    if (!player || !player->frame_queue || !frame) {
-        video_frame_destroy(frame);
-        return;
-    }
-
-    g_mutex_lock(&player->queue_mutex);
-    if (!video_player_queue_admit_locked(player, frame, TRUE)) {
-        g_mutex_unlock(&player->queue_mutex);
-        video_frame_destroy(frame);
-        return;
-    }
-
-    GList *insert_before = player->frame_queue->head;
-    while (insert_before) {
-        VideoFrame *existing = (VideoFrame *)insert_before->data;
-        if (existing && existing->pts_ms > frame->pts_ms) {
-            break;
-        }
-        insert_before = insert_before->next;
-    }
-    if (insert_before) {
-        g_queue_insert_before(player->frame_queue, insert_before, frame);
-    } else {
-        g_queue_push_tail(player->frame_queue, frame);
-    }
-    if (g_queue_peek_head(player->frame_queue) == frame) video_player_wake_tick_locked(player);
-    g_mutex_unlock(&player->queue_mutex);
-}
-
-static VideoFrame *video_player_queue_take_for_time(VideoPlayer *player,
-                                                    gint64 target_pts_ms,
-                                                    gint64 max_late_ms) {
-    if (!player || !player->frame_queue) {
-        return NULL;
-    }
-    g_mutex_lock(&player->queue_mutex);
-    if (max_late_ms < 0) {
-        max_late_ms = 0;
-    }
-    VideoFrame *fallback = NULL;
-    gboolean removed_frames = FALSE;
-    VideoFrame *peek;
-    while ((peek = video_player_queue_peek_current_locked(player))) {
-        if (peek->pts_ms > target_pts_ms) {
-            break;
-        }
-        if (video_player_frame_lateness_ms(target_pts_ms, peek->pts_ms) <= max_late_ms) {
-            VideoFrame *frame = (VideoFrame *)g_queue_pop_head(player->frame_queue);
-            if (fallback) {
-                video_frame_destroy(fallback);
-            }
-            g_cond_broadcast(&player->frame_queue_has_space);
-            g_mutex_unlock(&player->queue_mutex);
-            return frame;
-        }
-        VideoFrame *old = (VideoFrame *)g_queue_pop_head(player->frame_queue);
-        removed_frames = TRUE;
-        if (fallback) {
-            video_frame_destroy(fallback);
-        }
-        fallback = old;
-    }
-    if (removed_frames) {
-        g_cond_broadcast(&player->frame_queue_has_space);
-    }
-    g_mutex_unlock(&player->queue_mutex);
-    return fallback;
-}
-
-RenderedFrame *video_player_queue_take_for_playback(VideoPlayer *player,
-                                                    gint64 target_pts_ms,
-                                                    gint64 max_late_ms) {
-    return video_player_queue_take_for_time(player, target_pts_ms, max_late_ms);
-}
-
-void video_player_decode_queue_push(VideoPlayer *player, DecodedFrame *frame) {
-    if (!player || !player->decode_queue || !frame) {
-        decoded_frame_destroy(frame);
-        return;
-    }
-
-
-    g_mutex_lock(&player->queue_mutex);
-    while (!g_atomic_int_get(&player->worker_stop) &&
-           g_queue_get_length(player->decode_queue) >= 4) {
-        video_player_notify_queue_wait_hook(player, VIDEO_PLAYER_TEST_QUEUE_DECODE);
-        g_cond_wait(&player->decode_queue_has_space, &player->queue_mutex);
-    }
-    if (g_atomic_int_get(&player->worker_stop)) {
-        g_mutex_unlock(&player->queue_mutex);
-        decoded_frame_destroy(frame);
-        return;
-    }
-
-    g_queue_push_tail(player->decode_queue, frame);
-    g_cond_signal(&player->decode_queue_has_items);
-    g_mutex_unlock(&player->queue_mutex);
-}
-
-DecodedFrame *video_player_decode_queue_take(VideoPlayer *player) {
-    if (!player || !player->decode_queue) {
-        return NULL;
-    }
-
-    g_mutex_lock(&player->queue_mutex);
-    if (g_queue_is_empty(player->decode_queue)) {
-        g_mutex_unlock(&player->queue_mutex);
-        return NULL;
-    }
-    DecodedFrame *frame = (DecodedFrame *)g_queue_pop_head(player->decode_queue);
-    g_cond_broadcast(&player->decode_queue_has_space);
-    g_mutex_unlock(&player->queue_mutex);
-    return frame;
-}
-
-DecodedFrame *video_player_decode_queue_wait_and_take(VideoPlayer *player) {
-    if (!player || !player->decode_queue) {
-        return NULL;
-    }
-
-    g_mutex_lock(&player->queue_mutex);
-    while (!g_atomic_int_get(&player->worker_stop) &&
-           g_queue_is_empty(player->decode_queue)) {
-        g_cond_wait(&player->decode_queue_has_items, &player->queue_mutex);
-    }
-    if (g_atomic_int_get(&player->worker_stop)) {
-        g_mutex_unlock(&player->queue_mutex);
-        return NULL;
-    }
-
-    DecodedFrame *frame = (DecodedFrame *)g_queue_pop_head(player->decode_queue);
-    player->render_in_flight++;
-    g_cond_broadcast(&player->decode_queue_has_space);
-    g_mutex_unlock(&player->queue_mutex);
-    return frame;
 }
 
 static gboolean video_player_should_stop(VideoPlayer *player) {
@@ -1125,38 +782,6 @@ ErrorCode video_player_clear_render_area(VideoPlayer *player) {
 static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output_error);
 static gpointer video_player_worker_thread(gpointer user_data);
 static gpointer video_player_render_worker_thread(gpointer user_data);
-static void video_player_debug_log(VideoPlayer *player,
-                                   const gchar *event,
-                                   gint64 a,
-                                   gint64 b,
-                                   gint64 c,
-                                   gint64 d) {
-    if (!video_player_debug_should_write(event)) {
-        return;
-    }
-
-    guint backlog = video_player_queue_length(player);
-    gint frame_delay = video_player_get_frame_delay_ms(player);
-    gint slow_level = video_player_get_slow_level(player);
-    video_player_debug_write_log(event, a, b, c, d, backlog, frame_delay, slow_level);
-}
-
-static void video_player_debug_log_snapshot(VideoPlayer *player,
-                                            const gchar *event,
-                                            gint64 a,
-                                            gint64 b,
-                                            gint64 c,
-                                            gint64 d,
-                                            guint backlog) {
-    if (!player || !video_player_debug_should_write(event)) {
-        return;
-    }
-
-    gint frame_delay = video_player_get_frame_delay_ms(player);
-    gint slow_level = video_player_get_slow_level(player);
-    video_player_debug_write_log(event, a, b, c, d, backlog, frame_delay, slow_level);
-}
-
 /* ───── Renderer presence (core concern) ───── */
 
 static gboolean video_player_has_renderer(VideoPlayer *player) {

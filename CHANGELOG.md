@@ -1,5 +1,10 @@
 # Changelog
 
+- v1.8.17: Reduce repeated directory scans and keep the current view intact when navigation fails.
+    - **File manager**: Reuse subdirectory media summaries between redraws. Refresh the listing to pick up external changes.
+    - **Navigation**: Preserve selection and overlays when switching views fails, and avoid unnecessary image preloads when leaving the preview grid for the file manager.
+    - **Memory**: Limit cached rendered image buffers to 64 MiB and 50 entries. Larger images can still be displayed.
+
 - v1.8.16: Safer deletion, fresher image previews, and faster entry into large galleries.
     - **Deletion**: Press `r` to request deletion, `y` within five seconds to confirm, or `Esc` to cancel. PixelTerm checks the selected file's identity and reports deletion failures. Recovery messages replace Unicode bidirectional controls with visible placeholders.
     - **Rendering**: Refresh preloaded images when files change, recover from preload misses, and build large gallery preview lists in linear time.

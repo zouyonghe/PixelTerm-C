@@ -156,11 +156,9 @@ ErrorCode app_render_book_preview(PixelTermApp *app) {
 }
 
 ErrorCode app_enter_book_preview(PixelTermApp *app) {
-    if (g_input_dispatch_stub_state.enter_book_preview_result == ERROR_NONE) {
-        app_set_mode(app, APP_MODE_BOOK_PREVIEW);
-    }
     g_input_dispatch_stub_state.enter_book_preview_calls++;
-    return g_input_dispatch_stub_state.enter_book_preview_result;
+    ErrorCode result = g_input_dispatch_stub_state.enter_book_preview_result;
+    return result == ERROR_NONE ? app_transition_mode(app, APP_MODE_BOOK_PREVIEW) : result;
 }
 
 ErrorCode app_render_book_preview_selection_change(PixelTermApp *app, gint old_index) {
@@ -250,7 +248,6 @@ ErrorCode app_book_jump_clear_prompt(PixelTermApp *app) {
 void app_close_book(PixelTermApp *app) {
     app->book.doc = NULL;
     g_clear_pointer(&app->book.path, g_free);
-    app_set_mode(app, APP_MODE_SINGLE);
     g_input_dispatch_stub_state.close_book_calls++;
 }
 
@@ -268,7 +265,7 @@ ErrorCode app_open_book(PixelTermApp *app, const char *filepath) {
         app->book = (BookState){.doc = (BookDocument *)0x2, .path = g_strdup(filepath)};
         g_free(app->current_directory);
         app->current_directory = g_path_get_dirname(filepath);
-        app_set_mode(app, APP_MODE_SINGLE);
+        app->mode = APP_MODE_SINGLE;
     }
     return g_input_dispatch_stub_state.open_book_result;
 }
@@ -338,7 +335,7 @@ void app_file_manager_clear_listing(PixelTermApp *app) {
 
 ErrorCode app_exit_file_manager(PixelTermApp *app) {
     if (g_input_dispatch_stub_state.exit_file_manager_result == ERROR_NONE) {
-        app_set_mode(app, APP_MODE_SINGLE);
+        app->mode = APP_MODE_SINGLE;
     }
     g_input_dispatch_stub_state.exit_file_manager_calls++;
     return g_input_dispatch_stub_state.exit_file_manager_result;
@@ -384,6 +381,8 @@ ErrorCode app_load_directory(PixelTermApp *app, const char *directory) {
     (void)directory;
     g_input_dispatch_stub_state.load_directory_calls++;
     if (g_input_dispatch_stub_state.require_isolated_directory_load) {
+        g_assert_null(app->image_files);
+        g_assert_null(app->current_directory);
         g_assert_null(app->preloader);
         g_assert_false(app->preload_enabled);
     }
@@ -493,7 +492,7 @@ ErrorCode app_preview_change_zoom(PixelTermApp *app, gint delta) {
 ErrorCode app_exit_preview(PixelTermApp *app, gboolean open_selected) {
     g_assert_true(app_is_preview_mode(app));
     if (g_input_dispatch_stub_state.exit_preview_result == ERROR_NONE) {
-        app_set_mode(app, APP_MODE_SINGLE);
+        app->mode = APP_MODE_SINGLE;
     }
     g_input_dispatch_stub_state.exit_preview_calls++;
     g_input_dispatch_stub_state.last_exit_preview_open_selected = open_selected;
@@ -517,21 +516,19 @@ ErrorCode app_render_by_mode(PixelTermApp *app) {
 ErrorCode app_enter_file_manager(PixelTermApp *app) {
     g_input_dispatch_stub_state.enter_file_manager_calls++;
     g_input_dispatch_stub_state.last_enter_file_manager_index = app->current_index;
+    app->info_visible = FALSE;
+    app->help_visible = FALSE;
+    app->input.preview_click.pending = FALSE;
+    app->mode = APP_MODE_FILE_MANAGER;
     if (g_input_dispatch_stub_state.enter_file_manager_renders_before_error) {
-        app_set_mode(app, APP_MODE_FILE_MANAGER);
         ErrorCode rendered = app_render_file_manager(app);
         if (rendered != ERROR_NONE) return rendered;
-    }
-    if (g_input_dispatch_stub_state.enter_file_manager_result == ERROR_NONE) {
-        app_set_mode(app, APP_MODE_FILE_MANAGER);
     }
     return g_input_dispatch_stub_state.enter_file_manager_result;
 }
 
 ErrorCode app_enter_preview(PixelTermApp *app) {
-    if (g_input_dispatch_stub_state.enter_preview_result == ERROR_NONE) {
-        app_set_mode(app, APP_MODE_PREVIEW);
-    }
     g_input_dispatch_stub_state.enter_preview_calls++;
-    return g_input_dispatch_stub_state.enter_preview_result;
+    ErrorCode result = g_input_dispatch_stub_state.enter_preview_result;
+    return result == ERROR_NONE ? app_transition_mode(app, APP_MODE_PREVIEW) : result;
 }

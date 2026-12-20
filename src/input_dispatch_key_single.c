@@ -1,6 +1,7 @@
 #include "input_dispatch_key_modes_internal.h"
 
 #include "input_dispatch_media_internal.h"
+#include "app_mode_transaction_internal.h"
 #include "ui_render_utils.h"
 #include "app_preview_transaction_internal.h"
 #include "terminal_output.h"
@@ -332,11 +333,21 @@ void input_dispatch_handle_key_press_single(PixelTermApp *app,
                                            G_N_ELEMENTS(g_nav_keys_ud));
             break;
         }
-        case KEY_TAB:
+        case KEY_TAB: {
+            ReturnMode saved_return_mode = app->return_to_mode;
             app->return_to_mode = RETURN_MODE_SINGLE;
-            if (record_output_error(app, app_enter_file_manager(app)) == ERROR_NONE)
+            ErrorCode entered = record_output_error(app, app_try_enter_file_manager(app));
+            if (entered == ERROR_NONE) {
                 record_output_error(app, app_render_file_manager(app));
+            } else {
+                app->return_to_mode = saved_return_mode;
+                app->needs_redraw = TRUE;
+                app->needs_screen_clear = TRUE;
+                app->suppress_full_clear = FALSE;
+                if (entered != ERROR_OUTPUT_IO) record_output_error(app, app_refresh_display(app));
+            }
             break;
+        }
         case KEY_ENTER:
         case 13:
             record_output_error(app, app_enter_preview_and_render(app));

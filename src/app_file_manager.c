@@ -2,7 +2,7 @@
 #include "app_file_manager_internal.h"
 #include "app_book_transaction_internal.h"
 #include "media_utils.h"
-#include "preload_control.h"
+#include "app_media_transaction_internal.h"
 #include "terminal_output.h"
 #include "text_utils.h"
 
@@ -324,6 +324,7 @@ ErrorCode app_enter_file_manager(PixelTermApp *app) {
 
 void app_file_manager_clear_listing(PixelTermApp *app) {
     if (!app) return;
+    g_clear_pointer(&app->file_manager.directory_media_cache, g_hash_table_destroy);
     if (app->file_manager.entries) {
         g_list_free_full(app->file_manager.entries, (GDestroyNotify)g_free);
         app->file_manager.entries = NULL;
@@ -487,53 +488,52 @@ ErrorCode app_file_manager_right(PixelTermApp *app) {
 
 /* Retain media and navigation ownership through the first single-image render. */
 static ErrorCode app_file_manager_open_image(PixelTermApp *app, const char *path) {
-    PixelTermApp staged = *app;
-    staged.image_files = NULL;
-    staged.current_directory = NULL;
-    staged.preloader = NULL;
-    staged.preload_enabled = FALSE;
-    staged.async = (AsyncState){0};
-    ErrorCode error = app_load_single_file(&staged, path);
-    if (error != ERROR_NONE) return error;
-    /* Only the candidate's player is needed; retain stopped old decoders on failure.
-     * Timers and workers reference heap players, never this staged app value. */
-    staged.gif_player = NULL;
-    staged.video_player = NULL;
+    MediaTransaction old = app_begin_media_change(app);
+    gdouble zoom = app->image_zoom, x = app->image_pan_x, y = app->image_pan_y;
+    ErrorCode error = app_load_single_file(app, path);
+    if (error != ERROR_NONE) {
+        app_finish_media_change(app, old, error);
+        return error;
+    }
+    AsyncState previous_async = app->async;
+    GifPlayer *gif = app->gif_player;
+    VideoPlayer *video = app->video_player;
+    app->async = (AsyncState){0};
+    app->gif_player = NULL;
+    app->video_player = NULL;
     MediaKind kind = media_classify(path);
-    if (kind == MEDIA_KIND_ANIMATED_IMAGE && app->gif_player) {
-        staged.gif_player = gif_player_new(app->render_work_factor, app->force_text,
+    if (kind == MEDIA_KIND_ANIMATED_IMAGE && gif) {
+        app->gif_player = gif_player_new(app->render_work_factor, app->force_text,
             app->force_sixel, app->force_kitty, app->force_iterm2, app->text_symbol_mode, app->gamma);
-        if (!staged.gif_player) error = ERROR_MEMORY_ALLOC;
-        else gif_player_set_color_enhance(staged.gif_player, app->color_enhance);
-    } else if (kind == MEDIA_KIND_VIDEO && app->video_player) {
-        staged.video_player = video_player_new(app->render_work_factor, app->force_text,
+        if (!app->gif_player) error = ERROR_MEMORY_ALLOC;
+        else gif_player_set_color_enhance(app->gif_player, app->color_enhance);
+    } else if (kind == MEDIA_KIND_VIDEO && video) {
+        app->video_player = video_player_new(app->render_work_factor, app->force_text,
             app->force_sixel, app->force_kitty, app->force_iterm2, app->text_symbol_mode,
             app->gamma, app->kitty_transfer);
-        if (!staged.video_player) error = ERROR_MEMORY_ALLOC;
-        else video_player_set_color_enhance(staged.video_player, app->color_enhance);
+        if (!app->video_player) error = ERROR_MEMORY_ALLOC;
+        else video_player_set_color_enhance(app->video_player, app->color_enhance);
     }
-    if (error == ERROR_NONE) error = app_transition_mode(&staged, APP_MODE_SINGLE);
-    if (error == ERROR_NONE) error = app_render_current_image(&staged);
+    if (error == ERROR_NONE) error = app_transition_mode(app, APP_MODE_SINGLE);
+    if (error == ERROR_NONE) error = app_render_current_image(app);
     if (error != ERROR_NONE) {
-        gif_player_destroy(staged.gif_player);
-        video_player_destroy(staged.video_player);
-        g_list_free_full(staged.image_files, g_free);
-        g_free(staged.current_directory);
-        g_free(staged.async.image_path);
-    } else {
-        if (staged.gif_player) gif_player_destroy(app->gif_player);
-        else staged.gif_player = app->gif_player;
-        if (staged.video_player) video_player_destroy(app->video_player);
-        else staged.video_player = app->video_player;
-        g_list_free_full(app->image_files, g_free);
-        g_free(app->current_directory);
+        gif_player_destroy(app->gif_player);
+        video_player_destroy(app->video_player);
         g_free(app->async.image_path);
-        app_preloader_reset(app);
-        staged.preloader = app->preloader;
-        staged.preload_enabled = app->preload_enabled;
-        *app = staged;
-        if (app->preload_enabled) (void)app_preloader_enable(app, TRUE);
+        app->async = previous_async;
+        app->gif_player = gif;
+        app->video_player = video;
+        app->image_zoom = zoom;
+        app->image_pan_x = x;
+        app->image_pan_y = y;
+    } else {
+        if (app->gif_player) gif_player_destroy(gif);
+        else app->gif_player = gif;
+        if (app->video_player) video_player_destroy(video);
+        else app->video_player = video;
+        g_free(previous_async.image_path);
     }
+    app_finish_media_change(app, old, error);
     return error;
 }
 
@@ -606,16 +606,10 @@ ErrorCode app_file_manager_enter(PixelTermApp *app) {
             return ERROR_OUTPUT_IO;
         }
         /* Entries own selected_path until loading finishes and the list is released below. */
-        gboolean info_visible = app->info_visible;
-        gboolean help_visible = app->help_visible;
         app->needs_redraw = TRUE;
         error = is_book ? app_open_book_preview(app, selected_path)
                         : app_file_manager_open_image(app, selected_path);
         if (error != ERROR_NONE) {
-            /* Book cleanup or preview entry can change mode before failing. */
-            app_set_mode(app, APP_MODE_FILE_MANAGER);
-            app->info_visible = info_visible;
-            app->help_visible = help_visible;
             app->needs_redraw = TRUE;
             app->needs_screen_clear = TRUE;
             if (error != ERROR_OUTPUT_IO) {
@@ -701,15 +695,7 @@ ErrorCode app_file_manager_refresh(PixelTermApp *app) {
     g_free(previous_directory);
 
     // Clear existing entries only after the replacement directory is readable.
-    if (app->file_manager.entries) {
-        g_list_free_full(app->file_manager.entries, (GDestroyNotify)g_free);
-        app->file_manager.entries = NULL;
-    }
-    app->file_manager.entries_count = 0;
-    app_file_manager_invalidate_selection_cache(app);
-
-    // Persist canonical directory for consistent rendering/navigation
-    g_free(app->file_manager.directory);
+    app_file_manager_clear_listing(app);
     app->file_manager.directory = current_dir;
 
     // Collect all entries

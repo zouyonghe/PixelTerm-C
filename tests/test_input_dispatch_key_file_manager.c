@@ -149,6 +149,7 @@ static void test_tab_preserves_source_until_destination_entry(gconstpointer data
         PixelTermApp app = make_file_manager_app(path);
         app.current_directory = g_strdup("/original");
         app.info_visible = app.help_visible = TRUE;
+        app.input.file_manager_click.pending = TRUE;
         if (kind == 0) {
             app.book = (BookState){.doc = (BookDocument *)0x1,
                 .path = g_strdup("/original/old.pdf"), .toc = (BookToc *)0x1,
@@ -186,7 +187,10 @@ static void test_tab_preserves_source_until_destination_entry(gconstpointer data
         gboolean success = results[i] == ERROR_NONE;
         g_assert_cmpint(g_input_dispatch_stub_state.exit_file_manager_calls, ==, 0);
         g_assert_cmpint(g_input_dispatch_stub_state.clear_listing_calls, ==, success);
+        g_assert_cmpint(app.input.file_manager_click.pending, ==, !success);
         if (success) {
+            g_assert_false(app.info_visible);
+            g_assert_false(app.help_visible);
             g_assert_null(app.file_manager.entries);
             g_assert_null(app.file_manager.directory);
             g_assert_cmpint(app.file_manager.entries_count, ==, 0);

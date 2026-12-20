@@ -16,7 +16,7 @@ static void test_preview_click_clears_when_mode_changes_without_hooks(void) {
     app.input.preview_click.x = 12;
     app.input.preview_click.y = 7;
 
-    app_set_mode(&app, APP_MODE_SINGLE);
+    app.mode = APP_MODE_SINGLE;
     g_assert_true(app.input.preview_click.pending);
 
     input_dispatch_process_pending_clicks(&app);
@@ -35,10 +35,10 @@ static void test_preview_click_processes_new_pending_after_mode_round_trip(void)
     app.input.preview_click.x = 3;
     app.input.preview_click.y = 9;
 
-    app_set_mode(&app, APP_MODE_SINGLE);
+    app.mode = APP_MODE_SINGLE;
     input_dispatch_process_pending_clicks(&app);
 
-    app_set_mode(&app, APP_MODE_PREVIEW);
+    app.mode = APP_MODE_PREVIEW;
     app.input.preview_click.pending = TRUE;
     app.input.preview_click.pending_time = g_get_monotonic_time() - 500000;
     input_dispatch_process_pending_clicks(&app);

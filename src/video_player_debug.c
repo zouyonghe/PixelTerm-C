@@ -1,3 +1,5 @@
+#include "video_player_playback_internal.h"
+#include "video_player_queue_internal.h"
 #include "video_player_debug_internal.h"
 #include "process_env.h"
 
@@ -220,4 +222,36 @@ int video_player_seek_frame_with_test_hook(VideoPlayer *player, int64_t target_t
         return video_player_seek_hook(player->format_context, player->video_stream_index, target_ts, flags);
     }
     return av_seek_frame(player->format_context, player->video_stream_index, target_ts, flags);
+}
+
+void video_player_debug_log(VideoPlayer *player,
+                                   const gchar *event,
+                                   gint64 a,
+                                   gint64 b,
+                                   gint64 c,
+                                   gint64 d) {
+    if (!video_player_debug_should_write(event)) {
+        return;
+    }
+
+    guint backlog = video_player_queue_length(player);
+    gint frame_delay = video_player_get_frame_delay_ms(player);
+    gint slow_level = video_player_get_slow_level(player);
+    video_player_debug_write_log(event, a, b, c, d, backlog, frame_delay, slow_level);
+}
+
+void video_player_debug_log_snapshot(VideoPlayer *player,
+                                            const gchar *event,
+                                            gint64 a,
+                                            gint64 b,
+                                            gint64 c,
+                                            gint64 d,
+                                            guint backlog) {
+    if (!player || !video_player_debug_should_write(event)) {
+        return;
+    }
+
+    gint frame_delay = video_player_get_frame_delay_ms(player);
+    gint slow_level = video_player_get_slow_level(player);
+    video_player_debug_write_log(event, a, b, c, d, backlog, frame_delay, slow_level);
 }

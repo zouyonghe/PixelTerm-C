@@ -1,7 +1,7 @@
 #ifndef APP_BOOK_TRANSACTION_INTERNAL_H
 #define APP_BOOK_TRANSACTION_INTERNAL_H
 
-#include "app.h"
+#include "app_mode_transaction_internal.h"
 
 /* Keep the previous book alive until entry and the first render both succeed. */
 static inline ErrorCode app_open_book_preview(PixelTermApp *app, const char *path) {
@@ -10,9 +10,7 @@ static inline ErrorCode app_open_book_preview(PixelTermApp *app, const char *pat
     if (error != ERROR_NONE) return error;
     BookState previous = app->book;
     gchar *directory = app->current_directory;
-    AppMode mode = app->mode;
-    InputState input = app->input;
-    gboolean info_visible = app->info_visible, help_visible = app->help_visible;
+    ModeSnapshot mode = app_save_mode(app);
     /* Move staged ownership into app while entry checks the real application. */
     app->book = staged.book;
     app->current_directory = staged.current_directory;
@@ -25,10 +23,7 @@ static inline ErrorCode app_open_book_preview(PixelTermApp *app, const char *pat
         staged.current_directory = app->current_directory;
         app->book = previous;
         app->current_directory = directory;
-        app_set_mode(app, mode);
-        app->input = input;
-        app->info_visible = info_visible;
-        app->help_visible = help_visible;
+        app_restore_mode(app, mode);
     } else {
         staged.book = previous;
         staged.current_directory = directory;

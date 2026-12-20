@@ -24,7 +24,7 @@ The Python version of PixelTerm suffers from several performance bottlenecks:
 
 - `src/app_mode.c` provides `app_transition_mode(PixelTermApp*, AppMode)` as the unified mode switch entry.
 - Current guardrail stage uses a table-driven transition mask (currently all valid transitions allowed) and per-mode enter/exit hooks for side effects (transient input state cleanup and media stop when entering non-single modes).
-- `app_set_mode()` remains as a low-level compatibility API and should not be used for new code paths.
+- Failed book and media opens restore a `ModeSnapshot` (mode, input, overlays) without replaying hooks. Preview and book callers also restore it on file manager entry failure. Direct entry from single view can still show an empty directory on error.
 - Core app state/navigation APIs have been split into `src/app_core.c` (`app_load_*`, `app_*image` navigation, current-file accessors, book open/close, and delete flow).
 - File manager mode implementation has been split into:
   - `src/app_file_manager.c` for directory refresh/navigation and selection state logic.
@@ -56,6 +56,7 @@ The Python version of PixelTerm suffers from several performance bottlenecks:
   - `FileBrowser.current_index`
   This reduces repeated linear random-access calls in high-frequency render/input paths.
 - Video playback internals now use focused internal seams:
+  - `src/video_player_queue.c` owns decoded and rendered frame queues, capacity waits, generation checks and frame destruction. The player still schedules ticks, taking the state mutex while the queue mutex is held when advancing a deadline.
   - `include/video_player_clock_internal.h` / `src/video_player_clock.c` for current-position snapshots, fallback PTS tracking, and timing reset/paused-position restoration.
   - `include/video_player_seek_internal.h` / `src/video_player_seek.c` for calculating a seek target from a supplied position, seek-preview decode/render flow, and preview-related test hooks. The player coordinates the seek using one position snapshot for both the target and direction.
   - `include/video_player_debug_internal.h` / `src/video_player_debug.c` for debug-log filtering/output, stream lifecycle, queue-wait test hooks, and seek test hooks.
@@ -96,8 +97,10 @@ These seams are intentionally incremental: broader `PixelTermApp` state-structur
 ### Memory Management Strategy
 
 #### Cache Implementation
-- **LRU Cache**: Keep most recently used rendered images
-- **Memory Pressure**: Automatic cleanup when memory is low
+- **Directory summaries**: The file manager caches three presence flags per child directory: `has_images`, `has_media` (images or videos), and `has_books`. If opening a directory fails, the next render retries. A successful listing refresh clears cached flags; a failed refresh preserves them.
+- **Media changes**: File manager opens retain the old list, selection and preloader until the first render succeeds. Preview filtering removes invalid links only after entry succeeds.
+- **Cache ownership**: `src/preloader_cache.c` owns signatures, keys, rendered data and eviction. `src/preloader.c` owns the worker and task queue.
+- **Preload cache**: Retains up to 50 entries and 64 MiB of allocated render buffers in LRU order. This excludes metadata, temporary renders and caller copies.
 - **Thread Safety**: Mutex protection for shared cache
 
 

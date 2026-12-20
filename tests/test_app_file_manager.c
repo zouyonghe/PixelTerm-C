@@ -187,6 +187,13 @@ static BookState existing_book(void) {
         .jump_len = 2, .jump_buf = "12"};
 }
 
+static void test_close_book_exits_reading(void) {
+    PixelTermApp app = {.book = existing_book(), .mode = APP_MODE_BOOK};
+    app_close_book(&app);
+    g_assert_null(app.book.doc);
+    g_assert_cmpint(app.mode, ==, APP_MODE_SINGLE);
+}
+
 static void test_open_book_failure_preserves_book(void) {
     PixelTermApp app = {.book = existing_book(), .current_directory = g_strdup("/old"),
                         .mode = APP_MODE_BOOK_PREVIEW};
@@ -200,6 +207,7 @@ static void test_open_book_failure_preserves_book(void) {
     g_assert_cmpint(app.mode, ==, APP_MODE_BOOK_PREVIEW);
     g_assert_cmpint(g_book_close_calls, ==, 0);
     app_close_book(&app);
+    g_assert_cmpint(app.mode, ==, APP_MODE_SINGLE);
     g_free(app.current_directory);
 }
 
@@ -467,15 +475,7 @@ static void init_file_manager_app(PixelTermApp *app, const gchar *directory, gin
 }
 
 static void cleanup_file_manager_app(PixelTermApp *app) {
-    if (!app) {
-        return;
-    }
-
-    if (app->file_manager.entries) {
-        g_list_free_full(app->file_manager.entries, (GDestroyNotify)g_free);
-        app->file_manager.entries = NULL;
-    }
-    g_clear_pointer(&app->file_manager.directory, g_free);
+    app_file_manager_clear_listing(app);
 }
 
 static void clear_browser_test_files(gpointer data) {
@@ -888,6 +888,38 @@ static void test_render_selected_row_uses_full_width_highlight_with_size(void) {
     g_free(dir);
 }
 
+static void test_render_retries_unreadable_directory(void) {
+    gchar *dir = create_temp_dir();
+    gchar *child = create_dir_in_dir(dir, "child");
+    gchar *png = write_file_in_dir(child, "inside.png", k_png_data, sizeof(k_png_data));
+    gchar *selected = write_file_in_dir(dir, "a.png", k_png_data, sizeof(k_png_data));
+    PixelTermApp app = {0};
+    init_file_manager_app(&app, dir, 24);
+    app.term_width = 80;
+    g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
+    g_assert_cmpint(app_file_manager_select_path(&app, selected), ==, ERROR_NONE);
+    g_assert_cmpint(g_chmod(child, 0000), ==, 0);
+    GDir *readable = g_dir_open(child, 0, NULL);
+    if (readable) {
+        g_dir_close(readable);
+        g_assert_cmpint(g_chmod(child, 0700), ==, 0);
+        g_test_skip("Directory permissions do not prevent reads for this user");
+    } else {
+        gchar *output = capture_render_output(render_file_manager_capture, &app);
+        g_assert_cmpint(g_chmod(child, 0700), ==, 0);
+        g_assert_nonnull(strstr(output, "\033[34m[DIR]  child/"));
+        g_free(output);
+        output = capture_render_output(render_file_manager_capture, &app);
+        g_assert_nonnull(strstr(output, "\033[33m[DIR]  child/"));
+        g_free(output);
+    }
+    cleanup_file_manager_app(&app);
+    g_free(selected);
+    g_free(png);
+    g_free(child);
+    g_free(dir);
+}
+
 static void test_render_marks_directory_containing_media(void) {
     gchar *dir = create_temp_dir();
     gchar *child_dir = create_dir_in_dir(dir, "child");
@@ -905,6 +937,15 @@ static void test_render_marks_directory_containing_media(void) {
 
     g_assert_nonnull(g_strstr_len(output, -1, "\033[33m[DIR]  child/"));
 
+    g_free(output);
+    // Navigation uses the current listing; refresh observes filesystem changes.
+    g_assert_cmpint(g_remove(child_png), ==, 0);
+    output = capture_render_output(render_file_manager_capture, &app);
+    g_assert_nonnull(strstr(output, "\033[33m[DIR]  child/"));
+    g_free(output);
+    g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
+    output = capture_render_output(render_file_manager_capture, &app);
+    g_assert_null(strstr(output, "\033[33m[DIR]  child/"));
     g_free(output);
     cleanup_file_manager_app(&app);
     g_free(child_dir);
@@ -1366,7 +1407,9 @@ static void test_open_loaded_file_output(gconstpointer data) {
     g_book_entry_error = g_render_error = ERROR_NONE;
     g_browser_scan_error = ERROR_NONE;
     g_media_stop_error = ERROR_NONE;
+    AppMode before_close = app.mode;
     app_close_book(&app);
+    g_assert_cmpint(app.mode, ==, before_close == APP_MODE_BOOK_PREVIEW ? APP_MODE_SINGLE : before_close);
     cleanup_file_manager_app(&app);
     g_list_free_full(app.image_files, g_free);
     g_free(app.current_directory);
@@ -1511,6 +1554,7 @@ int main(int argc, char **argv) {
     g_test_add_data_func("/app_file_manager/load_directory/empty", GINT_TO_POINTER(3), test_load_directory_atomic);
     g_test_add_data_func("/app_file_manager/entry/missing_directory_redraw", GINT_TO_POINTER(FALSE), test_enter_missing_directory_redraw);
     g_test_add_data_func("/app_file_manager/entry/missing_directory_redraw_failure", GINT_TO_POINTER(TRUE), test_enter_missing_directory_redraw);
+    g_test_add_func("/app_core/close_book/exits_reading", test_close_book_exits_reading);
     g_test_add_func("/app_core/open_book/failure_preserves_book", test_open_book_failure_preserves_book);
     g_test_add_func("/app_core/delete_current_image/preserves_replacement_file",
                     test_delete_confirmation_preserves_replacement_file);
@@ -1570,6 +1614,8 @@ int main(int argc, char **argv) {
                     test_load_single_file_matches_full_canonical_path_before_basename);
     g_test_add_func("/app_file_manager/render/selected_row_uses_full_width_highlight_with_size",
                     test_render_selected_row_uses_full_width_highlight_with_size);
+    g_test_add_func("/app_file_manager/render/retries_unreadable_directory",
+                    test_render_retries_unreadable_directory);
     g_test_add_func("/app_file_manager/render/marks_directory_containing_media",
                     test_render_marks_directory_containing_media);
 

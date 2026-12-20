@@ -3,6 +3,12 @@
 
 #include "app_state.h"
 
+static inline void app_reset_image_view(PixelTermApp *app) {
+    app->image_zoom = 1.0;
+    app->image_pan_x = 0.0;
+    app->image_pan_y = 0.0;
+}
+
 PixelTermApp* app_create(void);
 void app_destroy(PixelTermApp *app);
 ErrorCode app_initialize(PixelTermApp *app, gboolean dither_enabled);

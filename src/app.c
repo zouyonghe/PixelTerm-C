@@ -214,11 +214,7 @@ void app_destroy(PixelTermApp *app) {
         g_ptr_array_unref(app->delete_recovery_paths);
     }
 
-    // Cleanup file manager entries
-    if (app->file_manager.entries) {
-        g_list_free_full(app->file_manager.entries, (GDestroyNotify)g_free);
-    }
-    g_free(app->file_manager.directory);
+    app_file_manager_clear_listing(app);
     g_free(app->async.image_path);
 
     // Cleanup error

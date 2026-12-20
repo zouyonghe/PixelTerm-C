@@ -492,7 +492,60 @@ static void test_preloader_has_pending_task_rejects_null_inputs(void) {
     preloader_destroy(preloader);
 }
 
+static void test_cache_byte_budget(void) {
+    ImagePreloader *p = preloader_create();
+    GString *text = g_string_new("small");
+    p->max_cache_bytes = 1024;
+    PreloadFileSignature sig = {0};
+    preloader_cache_add(p, "a", text, 1, 1, FALSE, 10, 5, sig);
+    preloader_cache_add(p, "b", text, 1, 1, FALSE, 10, 5, sig);
+    g_assert_cmpuint(g_hash_table_size(p->preload_cache), ==, 2);
+    g_string_set_size(text, 950);
+    memset(text->str, 'x', text->len);
+    preloader_cache_add(p, "a", text, 1, 1, FALSE, 10, 5, sig);
+    g_assert_null(preloader_get_cached_image(p, "b", 10, 5));
+    g_string_set_size(text, 2048);
+    preloader_cache_add(p, "large", text, 1, 1, FALSE, 10, 5, sig);
+    g_assert_null(preloader_get_cached_image(p, "large", 10, 5));
+    GString *cached = preloader_get_cached_image(p, "a", 10, 5);
+    g_assert_nonnull(cached);
+    g_assert_cmpuint(cached->len, ==, 950);
+    g_string_free(cached, TRUE);
+    g_string_free(text, TRUE);
+    preloader_destroy(p);
+}
+
+static void test_cache_oversized_replacement(gconstpointer data) {
+    ImagePreloader *p = preloader_create();
+    p->max_cache_bytes = GPOINTER_TO_UINT(data);
+    GString *text = g_string_new("small");
+    PreloadFileSignature sig = {0};
+    preloader_cache_add(p, "a", text, 1, 1, FALSE, 10, 5, sig);
+    preloader_cache_add(p, "a", text, 1, 1, FALSE, 20, 10, sig);
+    g_string_set_size(text, 750);
+    memset(text->str, 'x', text->len);
+    preloader_cache_add(p, "a", text, 1, 1, FALSE, 10, 5, sig);
+    g_assert_null(preloader_get_cached_image(p, "a", 10, 5));
+    g_assert_cmpuint(g_queue_get_length(p->lru_queue), ==, 1);
+    GString *cached = preloader_get_cached_image(p, "a", 20, 10);
+    g_assert_nonnull(cached);
+    g_assert_cmpstr(cached->str, ==, "small");
+    g_string_free(cached, TRUE);
+    /* The caller can reuse a large buffer for a small render. */
+    g_string_set_size(text, 5);
+    preloader_cache_add(p, "a", text, 1, 1, FALSE, 10, 5, sig);
+    cached = preloader_get_cached_image(p, "a", 10, 5);
+    g_assert_nonnull(cached);
+    g_assert_cmpstr(cached->str, ==, "xxxxx");
+    g_string_free(cached, TRUE);
+    g_string_free(text, TRUE);
+    preloader_destroy(p);
+}
+
 void register_preloader_tests(void) {
+    g_test_add_data_func("/preloader/cache/oversized_replacement", GUINT_TO_POINTER(750), test_cache_oversized_replacement);
+    g_test_add_data_func("/preloader/cache/oversized_allocation", GUINT_TO_POINTER(800), test_cache_oversized_replacement);
+    g_test_add_func("/preloader/cache/byte_budget", test_cache_byte_budget);
     g_test_add_func("/preloader/has_pending_task/rejects_null_inputs",
                     test_preloader_has_pending_task_rejects_null_inputs);
     g_test_add_func("/preloader/get_cached_image/caller_owned_copy",
