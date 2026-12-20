@@ -1,7 +1,7 @@
 #ifndef APP_MEDIA_TRANSACTION_INTERNAL_H
 #define APP_MEDIA_TRANSACTION_INTERNAL_H
 
-#include "app.h"
+#include "app_mode_transaction_internal.h"
 #include "preload_control.h"
 
 /* Retain the old navigation and its worker until the first render succeeds. */
@@ -11,9 +11,7 @@ typedef struct {
     gint count, index;
     PreviewState preview;
     ReturnMode return_mode;
-    AppMode mode;
-    InputState input;
-    gboolean info, help;
+    ModeSnapshot mode;
     ImagePreloader *preloader;
     gboolean enabled;
 } MediaTransaction;
@@ -21,8 +19,7 @@ typedef struct {
 static inline MediaTransaction app_begin_media_change(PixelTermApp *app) {
     MediaTransaction old = {
         app->image_files, app->current_directory, app->total_images, app->current_index,
-        app->preview, app->return_to_mode, app->mode, app->input, app->info_visible,
-        app->help_visible, app->preloader, app->preload_enabled
+        app->preview, app->return_to_mode, app_save_mode(app), app->preloader, app->preload_enabled
     };
     app->image_files = NULL;
     app->current_directory = NULL;
@@ -52,10 +49,7 @@ static inline void app_finish_media_change(PixelTermApp *app, MediaTransaction o
     app->current_index = old.index;
     app->preview = old.preview;
     app->return_to_mode = old.return_mode;
-    app_set_mode(app, old.mode);
-    app->input = old.input;
-    app->info_visible = old.info;
-    app->help_visible = old.help;
+    app_restore_mode(app, old.mode);
 }
 
 #endif

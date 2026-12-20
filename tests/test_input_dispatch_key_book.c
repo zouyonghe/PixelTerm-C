@@ -93,6 +93,8 @@ static void test_preview_to_file_manager_entry(gconstpointer data) {
     PixelTermApp app = {.mode = APP_MODE_PREVIEW, .return_to_mode = RETURN_MODE_PREVIEW_VIRTUAL};
     app.total_images = 8;
     app.image_zoom = 3.0;
+    app.info_visible = TRUE;
+    app.input.preview_click.pending = TRUE;
     app.current_index = 2;
     app.preview.selected = 4;
     app.file_manager.previous_selected_entry = 5;
@@ -105,6 +107,8 @@ static void test_preview_to_file_manager_entry(gconstpointer data) {
     g_assert_cmpint(app.mode, ==, result == ERROR_NONE ? APP_MODE_FILE_MANAGER : APP_MODE_PREVIEW);
     g_assert_cmpint(g_input_dispatch_stub_state.exit_preview_calls, ==, 0);
     g_assert_cmpfloat(app.image_zoom, ==, result == ERROR_NONE ? 1.0 : 3.0);
+    g_assert_cmpint(app.info_visible, ==, result != ERROR_NONE);
+    g_assert_cmpint(app.input.preview_click.pending, ==, result != ERROR_NONE);
     g_assert_cmpint(g_input_dispatch_stub_state.file_manager_render_calls, ==, result == ERROR_NONE);
     g_assert_cmpint(g_input_dispatch_stub_state.refresh_display_calls, ==, 0);
     g_assert_cmpint(app.return_to_mode, ==, result == ERROR_NONE ? RETURN_MODE_PREVIEW : RETURN_MODE_PREVIEW_VIRTUAL);

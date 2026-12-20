@@ -1,4 +1,5 @@
 #include "input_dispatch_key_modes_internal.h"
+#include "app_mode_transaction_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -434,9 +435,8 @@ void input_dispatch_handle_key_press_book(PixelTermApp *app,
             break;
         case KEY_TAB: {
             gchar *book_path = app->book.path ? g_strdup(app->book.path) : NULL;
-            ErrorCode entry = record_output_error(app, app_enter_file_manager(app));
+            ErrorCode entry = record_output_error(app, app_try_enter_file_manager(app));
             if (entry != ERROR_NONE) {
-                app_set_mode(app, APP_MODE_BOOK);
                 app->needs_redraw = TRUE;
                 if (entry != ERROR_OUTPUT_IO) {
                     app->suppress_full_clear = FALSE;

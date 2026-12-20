@@ -606,16 +606,10 @@ ErrorCode app_file_manager_enter(PixelTermApp *app) {
             return ERROR_OUTPUT_IO;
         }
         /* Entries own selected_path until loading finishes and the list is released below. */
-        gboolean info_visible = app->info_visible;
-        gboolean help_visible = app->help_visible;
         app->needs_redraw = TRUE;
         error = is_book ? app_open_book_preview(app, selected_path)
                         : app_file_manager_open_image(app, selected_path);
         if (error != ERROR_NONE) {
-            /* Book cleanup or preview entry can change mode before failing. */
-            app_set_mode(app, APP_MODE_FILE_MANAGER);
-            app->info_visible = info_visible;
-            app->help_visible = help_visible;
             app->needs_redraw = TRUE;
             app->needs_screen_clear = TRUE;
             if (error != ERROR_OUTPUT_IO) {

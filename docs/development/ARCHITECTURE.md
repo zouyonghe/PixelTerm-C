@@ -24,7 +24,7 @@ The Python version of PixelTerm suffers from several performance bottlenecks:
 
 - `src/app_mode.c` provides `app_transition_mode(PixelTermApp*, AppMode)` as the unified mode switch entry.
 - Current guardrail stage uses a table-driven transition mask (currently all valid transitions allowed) and per-mode enter/exit hooks for side effects (transient input state cleanup and media stop when entering non-single modes).
-- `app_set_mode()` remains as a low-level compatibility API and should not be used for new code paths.
+- Failed book and media opens restore a `ModeSnapshot` (mode, input, overlays) without replaying hooks. Preview and book callers also restore it on file manager entry failure. Direct entry from single view can still show an empty directory on error.
 - Core app state/navigation APIs have been split into `src/app_core.c` (`app_load_*`, `app_*image` navigation, current-file accessors, book open/close, and delete flow).
 - File manager mode implementation has been split into:
   - `src/app_file_manager.c` for directory refresh/navigation and selection state logic.

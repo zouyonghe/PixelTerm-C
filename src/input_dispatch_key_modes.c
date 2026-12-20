@@ -1,4 +1,5 @@
 #include "input_dispatch_key_modes_internal.h"
+#include "app_mode_transaction_internal.h"
 
 static ErrorCode record_output_error(PixelTermApp *app, ErrorCode result) {
     if (result == ERROR_OUTPUT_IO) app->last_error = result;
@@ -140,9 +141,8 @@ void input_dispatch_handle_key_press_preview(PixelTermApp *app,
                     app->current_index = app->preview.selected;
                 }
                 app->return_to_mode = RETURN_MODE_PREVIEW;
-                ErrorCode entered = record_output_error(app, app_enter_file_manager(app));
+                ErrorCode entered = record_output_error(app, app_try_enter_file_manager(app));
                 if (entered != ERROR_NONE) {
-                    app_set_mode(app, APP_MODE_PREVIEW);
                     app->current_index = saved_index;
                     app->return_to_mode = saved_return_mode;
                     app->needs_redraw = TRUE;

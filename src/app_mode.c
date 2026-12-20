@@ -152,10 +152,3 @@ ErrorCode app_transition_mode(PixelTermApp *app, AppMode mode) {
     app->mode = mode;
     return ERROR_NONE;
 }
-
-void app_set_mode(PixelTermApp *app, AppMode mode) {
-    if (!app || !app_mode_is_valid(mode)) {
-        return;
-    }
-    app->mode = mode;
-}
