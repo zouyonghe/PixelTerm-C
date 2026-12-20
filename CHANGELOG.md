@@ -1,7 +1,7 @@
 # Changelog
 
 - v1.8.17: Reduce repeated directory scans and keep the current view intact when navigation fails.
-    - **File manager**: Reuse subdirectory media counts between redraws. Refresh the listing to pick up external changes.
+    - **File manager**: Reuse subdirectory media summaries between redraws. Refresh the listing to pick up external changes.
     - **Navigation**: Preserve selection and overlays when switching views fails, and avoid unnecessary image preloads when leaving the preview grid for the file manager.
     - **Memory**: Limit cached rendered image buffers to 64 MiB and 50 entries. Larger images can still be displayed.
 
