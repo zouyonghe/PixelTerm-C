@@ -7,6 +7,7 @@ The repository root keeps only the core project documents. Everything else is gr
 ### English
 
 - [README.md](../README.md)
+- [Installation guide](guides/INSTALL.md)
 - [USAGE.md](guides/USAGE.md)
 - [CONTROLS.md](guides/CONTROLS.md)
 - [TROUBLESHOOTING.md](guides/TROUBLESHOOTING.md)
@@ -15,6 +16,7 @@ The repository root keeps only the core project documents. Everything else is gr
 ### 中文
 
 - [README_zh.md](i18n/README_zh.md)
+- [安装指南](guides/INSTALL_zh.md)
 - [USAGE_zh.md](guides/USAGE_zh.md)
 - [CONTROLS_zh.md](guides/CONTROLS_zh.md)
 - [TROUBLESHOOTING_zh.md](guides/TROUBLESHOOTING_zh.md)
@@ -23,6 +25,7 @@ The repository root keeps only the core project documents. Everything else is gr
 ### 日本語
 
 - [README_ja.md](i18n/README_ja.md)
+- [インストールガイド](guides/INSTALL_ja.md)
 - [USAGE_ja.md](guides/USAGE_ja.md)
 - [CONTROLS_ja.md](guides/CONTROLS_ja.md)
 - [TROUBLESHOOTING_ja.md](guides/TROUBLESHOOTING_ja.md)
