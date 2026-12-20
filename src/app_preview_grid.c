@@ -544,83 +544,63 @@ ErrorCode app_enter_preview(PixelTermApp *app) {
         return ERROR_INVALID_IMAGE;
     }
 
-    // Filter out invalid images before entering preview mode
-    GList *valid_images = NULL;
-    gint valid_count = 0;
-    gint new_current_index = app->current_index;
-    gint valid_current_index = -1;
-
-    GList *current = app->image_files;
-    gint original_index = 0;
-    while (current) {
-        const gchar *filepath = (const gchar*)current->data;
-        if (is_valid_media_file(filepath)) {
-            valid_images = g_list_prepend(valid_images, g_strdup(filepath));
-            if (original_index == app->current_index) {
-                valid_current_index = valid_count;
-            }
-            valid_count++;
+    GList *invalid = NULL;
+    gint valid_count = 0, selected = -1, index = 0;
+    for (GList *node = app->image_files; node; node = node->next, index++) {
+        if (!is_valid_media_file(node->data)) {
+            invalid = g_list_prepend(invalid, node);
+            continue;
         }
-        current = g_list_next(current);
-        original_index++;
+        if (index == app->current_index) selected = valid_count;
+        valid_count++;
     }
-
-    valid_images = g_list_reverse(valid_images);
-
-    // If we found valid images, replace the image list
-    if (valid_images && valid_count > 0) {
-        /* Stop before clearing; output failure intentionally leaves playback stopped.
-         * Commit the list only after output succeeds. */
-        ErrorCode prepared = app_prepare_mode_entry(app, TRUE);
-        if (prepared != ERROR_NONE) {
-            if (prepared == ERROR_OUTPUT_IO) {
-                app->needs_redraw = TRUE;
-                app->needs_screen_clear = TRUE;
-            }
-            g_list_free_full(valid_images, g_free);
-            return prepared;
-        }
-        if (!ui_clear_kitty_images(app)) {
-            app->needs_redraw = TRUE;
-            app->needs_screen_clear = TRUE;
-            g_list_free_full(valid_images, g_free);
-            return ERROR_OUTPUT_IO;
-        }
-        ui_clear_screen_for_refresh(app);
-        if (!terminal_output_flush()) {
-            app->needs_redraw = TRUE;
-            app->needs_screen_clear = TRUE;
-            g_list_free_full(valid_images, g_free);
-            return ERROR_OUTPUT_IO;
-        }
-        ErrorCode transitioned = app_transition_mode(app, APP_MODE_PREVIEW);
-        if (transitioned != ERROR_NONE) {
-            app->needs_redraw = TRUE;
-            app->needs_screen_clear = TRUE;
-            g_list_free_full(valid_images, g_free);
-            return transitioned;
-        }
-        // Free the old image list
-        if (app->image_files) {
-            g_list_free_full(app->image_files, (GDestroyNotify)g_free);
-            app->preview.selected_link = NULL;
-            app->preview.selected_link_index = -1;
-        }
-
-        app->image_files = valid_images;
-        app->total_images = valid_count;
-
-        // Update current index to the valid image that was selected
-        if (valid_current_index >= 0) {
-            app->current_index = valid_current_index;
-        } else if (app->current_index >= app->total_images) {
-            app->current_index = 0; // fallback to first image
-        }
-    } else {
-        // If no valid images remain, return an error
-        g_list_free_full(valid_images, (GDestroyNotify)g_free);
+    if (!valid_count) {
+        g_list_free(invalid);
         return ERROR_INVALID_IMAGE;
     }
+
+    /* Stop before clearing; output failure intentionally leaves playback stopped.
+     * Commit the list only after output succeeds. */
+    ErrorCode prepared = app_prepare_mode_entry(app, TRUE);
+    if (prepared != ERROR_NONE) {
+        if (prepared == ERROR_OUTPUT_IO) {
+            app->needs_redraw = TRUE;
+            app->needs_screen_clear = TRUE;
+        }
+        g_list_free(invalid);
+        return prepared;
+    }
+    if (!ui_clear_kitty_images(app)) {
+        app->needs_redraw = TRUE;
+        app->needs_screen_clear = TRUE;
+        g_list_free(invalid);
+        return ERROR_OUTPUT_IO;
+    }
+    ui_clear_screen_for_refresh(app);
+    if (!terminal_output_flush()) {
+        app->needs_redraw = TRUE;
+        app->needs_screen_clear = TRUE;
+        g_list_free(invalid);
+        return ERROR_OUTPUT_IO;
+    }
+    ErrorCode transitioned = app_transition_mode(app, APP_MODE_PREVIEW);
+    if (transitioned != ERROR_NONE) {
+        app->needs_redraw = TRUE;
+        app->needs_screen_clear = TRUE;
+        g_list_free(invalid);
+        return transitioned;
+    }
+    app->preview.selected_link = NULL;
+    app->preview.selected_link_index = -1;
+    for (GList *item = invalid; item; item = item->next) {
+        GList *node = item->data;
+        g_free(node->data);
+        app->image_files = g_list_delete_link(app->image_files, node);
+    }
+    g_list_free(invalid);
+    app->total_images = valid_count;
+    if (selected >= 0) app->current_index = selected;
+    else if (app->current_index >= valid_count) app->current_index = 0;
 
     app_preview_set_selected_index(app, app->current_index >= 0 ? app->current_index : 0);
 

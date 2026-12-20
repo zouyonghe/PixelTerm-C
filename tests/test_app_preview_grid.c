@@ -117,7 +117,9 @@ static void test_enter_preview_clears_kitty_before_screen(void) {
     app.mode = APP_MODE_SINGLE;
     app.force_kitty = TRUE;
     app.current_index = 1;
+    GList *original = app.image_files;
     gchar *output = capture_output(enter_preview_capture, &app);
+    g_assert_true(app.image_files == original);
     const char *delete_images = strstr(output, "\033_Ga=d,q=2\033\\");
     const char *clear_screen = strstr(output, "\033[2J");
     g_assert_nonnull(delete_images);

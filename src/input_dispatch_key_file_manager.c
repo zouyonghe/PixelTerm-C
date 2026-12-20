@@ -2,16 +2,11 @@
 
 #include "input_dispatch_media_internal.h"
 #include "app_book_transaction_internal.h"
-#include "preload_control.h"
+#include "app_media_transaction_internal.h"
 
 static ErrorCode record_output_error(PixelTermApp *app, ErrorCode result) {
     if (result == ERROR_OUTPUT_IO) app->last_error = result;
     return result;
-}
-
-static gpointer copy_media_path(gconstpointer path, gpointer user_data) {
-    (void)user_data;
-    return g_strdup(path);
 }
 
 static const KeyCode g_nav_keys_ud[] = {
@@ -168,18 +163,10 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
                 break;
             }
 
-            PixelTermApp staged = *app;
-            staged.image_files = g_list_copy_deep(app->image_files, copy_media_path, NULL);
-            staged.current_directory = g_strdup(app->current_directory);
-            staged.preview.selected_link = NULL;
-            staged.preview.selected_link_index = -1;
-            /* Directory loading destroys its preloader; keep live work until render commits. */
-            staged.preloader = NULL;
-            staged.preload_enabled = FALSE;
-            ErrorCode load_error = record_output_error(app, app_load_directory(&staged, app->file_manager.directory));
+            MediaTransaction old = app_begin_media_change(app);
+            ErrorCode load_error = record_output_error(app, app_load_directory(app, app->file_manager.directory));
             if (load_error != ERROR_NONE) {
-                g_list_free_full(staged.image_files, g_free);
-                g_free(staged.current_directory);
+                app_finish_media_change(app, old, load_error);
                 if (load_error != ERROR_OUTPUT_IO) record_output_error(app, app_render_file_manager(app));
                 break;
             }
@@ -188,10 +175,10 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
                                           g_file_test(selected_path, G_FILE_TEST_IS_REGULAR) &&
                                           is_valid_media_file(selected_path);
             if (selection_is_media) {
-                staged.return_to_mode = RETURN_MODE_PREVIEW;
+                app->return_to_mode = RETURN_MODE_PREVIEW;
                 gint selected_image_index = -1;
                 gint idx = 0;
-                for (GList *cur = staged.image_files; cur; cur = cur->next, idx++) {
+                for (GList *cur = app->image_files; cur; cur = cur->next, idx++) {
                     const gchar *image_path = (const gchar*)cur->data;
                     if (g_strcmp0(selected_path, image_path) == 0) {
                         selected_image_index = idx;
@@ -199,33 +186,25 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
                     }
                 }
                 if (selected_image_index >= 0) {
-                    staged.current_index = selected_image_index;
+                    app->current_index = selected_image_index;
                 }
             } else {
-                staged.return_to_mode = RETURN_MODE_PREVIEW_VIRTUAL;
-                staged.file_manager.previous_selected_entry = app->file_manager.selected_entry;
+                app->return_to_mode = RETURN_MODE_PREVIEW_VIRTUAL;
             }
-            ErrorCode entered = record_output_error(app, app_enter_preview(&staged));
+            ErrorCode entered = record_output_error(app, app_enter_preview(app));
             if (entered == ERROR_NONE) {
-                if (!selection_is_media) staged.preview.selected = 0;
-                entered = record_output_error(app, app_render_preview_grid(&staged));
+                if (!selection_is_media) app->preview.selected = 0;
+                entered = record_output_error(app, app_render_preview_grid(app));
             }
+            app_finish_media_change(app, old, entered);
             if (entered != ERROR_NONE) {
-                g_list_free_full(staged.image_files, g_free);
-                g_free(staged.current_directory);
                 app->needs_redraw = TRUE;
                 app->needs_screen_clear = TRUE;
                 if (entered != ERROR_OUTPUT_IO)
                     record_output_error(app, app_render_file_manager(app));
                 break;
             }
-            app_preloader_reset(app);
-            g_list_free_full(app->image_files, g_free);
-            g_free(app->current_directory);
-            staged.preloader = app->preloader;
-            staged.preload_enabled = app->preload_enabled;
-            *app = staged;
-            if (app->preload_enabled) (void)app_preloader_enable(app, TRUE);
+            if (!selection_is_media) app->file_manager.previous_selected_entry = app->file_manager.selected_entry;
             app_file_manager_clear_listing(app);
             break;
         }

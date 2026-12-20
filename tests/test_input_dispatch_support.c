@@ -383,6 +383,8 @@ ErrorCode app_load_directory(PixelTermApp *app, const char *directory) {
     (void)directory;
     g_input_dispatch_stub_state.load_directory_calls++;
     if (g_input_dispatch_stub_state.require_isolated_directory_load) {
+        g_assert_null(app->image_files);
+        g_assert_null(app->current_directory);
         g_assert_null(app->preloader);
         g_assert_false(app->preload_enabled);
     }
