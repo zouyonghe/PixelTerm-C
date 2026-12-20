@@ -1,183 +1,155 @@
+<div align="center">
+
 # PixelTerm-C
 
+**在终端里浏览图片、播放视频、阅读电子书。**
+
 ![Version](https://img.shields.io/badge/Version-v1.8.17-blue)
-![License](https://img.shields.io/badge/License-LGPL--3.0-orange)
+[![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
+[![许可证](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](../../LICENSE)
 
-*[English](../../README.md) | 中文 | [日本語](README_ja.md)*
+[English](../../README.md) · **简体中文** · [日本語](README_ja.md)
 
-PixelTerm-C 是一个在终端里浏览图片、视频和电子书的本地媒体工具。你既可以直接打开单个文件，也可以在目录里快速切换和预览内容，全程不用离开终端。
+[下载](https://github.com/zouyonghe/PixelTerm-C/releases/latest) · [安装指南](../guides/INSTALL_zh.md) · [操作指南](../guides/CONTROLS_zh.md) · [更新日志](../../CHANGELOG.md)
 
-## 为什么使用 PixelTerm-C
+</div>
 
-- 同一套流程里就能看图片、动图、视频和电子书。
-- 支持单图查看、网格预览、电子书阅读和文件管理。
-- 键盘和鼠标都能用，适合在终端里连续浏览、切换内容。
-- 预加载、抖动、伽马校正和终端相关配置都可以按需调整。
-- 提供 Linux 和 macOS 的预编译二进制，也可以自己从源码构建。
+![PixelTerm-C 在终端中显示以烟花为背景的人像照片](../../screenshots/2.png)
 
-## 截图
+## 主要功能
 
-下面是 PixelTerm-C 的实际界面：
-
-<img src="../../screenshots/2.png" alt="PixelTerm-C 截图">
-
-截图截自真实运行会话。
+- **浏览目录。** 用键盘或鼠标在文件管理器、缩略图网格和单图视图之间切换。
+- **查看细节。** 在静态图片上滚动鼠标滚轮缩放，双击切换到网格预览。
+- **播放与阅读。** 直接在终端中播放 GIF 动画、跳转视频进度或翻阅电子书。
+- **调整显示效果。** 为不同终端分别设置预加载、抖动、伽马和色彩增强。
 
 ## 安装
 
-macOS 和 Linux 推荐直接用一条命令安装：
+**macOS · Linux** &nbsp; `amd64` / `arm64`
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 ```
 
-安装脚本会自动识别 `macOS/Linux + amd64/arm64`，拉取最新 GitHub Release，对应安装到 `/usr/local/bin/pixelterm`。只有在目标目录不可写时才会调用 `sudo`。
+安装脚本会识别系统和架构，使用 `SHA256SUMS` 校验下载文件，并将最新版安装到 `/usr/local/bin/pixelterm`。
 
-**macOS：** 安装脚本只下载二进制文件。运行时需要 Chafa、GLib、GDK Pixbuf、FFmpeg 等库，阅读功能还需要 MuPDF。Apple Silicon 版使用 Homebrew（`/opt/homebrew`）。Intel 版从 v1.8.16 起使用 `/opt/local/lib`，v1.8.15 等早期版本使用 Homebrew（`/usr/local`）。如果本机库不匹配，请从源码构建。v1.8.17 的 Intel 预编译版未启用阅读功能，需要该功能时也请从源码构建。
+脚本只安装程序本身。请查看[运行库要求和平台说明](../guides/INSTALL_zh.md)。
 
-如果你不想安装到 `/usr/local/bin`，也可以改成自定义目录：
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"
-```
-
-如果需要可复现安装，可以固定 release tag：
+<details>
+<summary>Arch Linux · AUR</summary>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.7.26
-```
-
-如果你更偏向包管理器或手动安装，也可以继续用下面这些方式：
-
-```bash
-# Arch Linux (AUR)
 paru -S pixelterm-c
 # 或
 yay -S pixelterm-c
-
-# 校验文件只需下载一次，然后按下面的平台选择对应二进制
-wget https://github.com/zouyonghe/PixelTerm-C/releases/latest/download/SHA256SUMS
-
-# Linux amd64
-wget https://github.com/zouyonghe/PixelTerm-C/releases/latest/download/pixelterm-amd64-linux
-grep ' pixelterm-amd64-linux$' SHA256SUMS | sha256sum -c - && \
-  chmod +x pixelterm-amd64-linux && sudo mv pixelterm-amd64-linux /usr/local/bin/pixelterm
-
-# Linux arm64
-wget https://github.com/zouyonghe/PixelTerm-C/releases/latest/download/pixelterm-arm64-linux
-grep ' pixelterm-arm64-linux$' SHA256SUMS | sha256sum -c - && \
-  chmod +x pixelterm-arm64-linux && sudo mv pixelterm-arm64-linux /usr/local/bin/pixelterm
-
-# macOS amd64
-wget https://github.com/zouyonghe/PixelTerm-C/releases/latest/download/pixelterm-amd64-macos
-grep ' pixelterm-amd64-macos$' SHA256SUMS | shasum -a 256 -c - && \
-  chmod +x pixelterm-amd64-macos && sudo mv pixelterm-amd64-macos /usr/local/bin/pixelterm
-
-# macOS arm64 (Apple Silicon)
-wget https://github.com/zouyonghe/PixelTerm-C/releases/latest/download/pixelterm-arm64-macos
-grep ' pixelterm-arm64-macos$' SHA256SUMS | shasum -a 256 -c - && \
-  chmod +x pixelterm-arm64-macos && sudo mv pixelterm-arm64-macos /usr/local/bin/pixelterm
 ```
 
-如果 macOS 阻止运行已安装的二进制，可以先移除 quarantine 属性：
+</details>
+
+<details>
+<summary>安装到用户目录</summary>
 
 ```bash
-xattr -dr com.apple.quarantine /usr/local/bin/pixelterm
+mkdir -p "$HOME/.local/bin"
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"
 ```
+
+</details>
 
 ## 快速开始
 
 ```bash
-# 打开单张图片
-pixelterm /path/to/image.jpg
-
-# 播放视频（仅视频，无音频）
-pixelterm /path/to/video.mp4
-
-# 阅读电子书
-pixelterm /path/to/book.pdf
-
-# 浏览目录
-pixelterm /path/to/directory
-
-# 查看命令行帮助
+pixelterm .
+pixelterm photo.jpg
+pixelterm movie.mp4
+pixelterm book.pdf
 pixelterm --help
 ```
 
-更多命令示例和参数说明见 [USAGE_zh.md](../guides/USAGE_zh.md)。
+按 <kbd>?</kbd> 查看快捷键，按 <kbd>Esc</kbd> 退出，按 <kbd>Ctrl</kbd> + <kbd>C</kbd> 强制退出。
+
+路径以 `-` 开头时，在路径前加上 `--`： `pixelterm -- -photo.jpg`
 
 ## 格式与兼容性
 
-- 图片：JPG、PNG、GIF、BMP、WebP、TIFF 等常见格式。
-- 视频：MP4、MKV、AVI、MOV、WebM、MPEG/MPG、M4V（仅视频，无音频）。
-- 电子书：PDF、EPUB、CBZ；需在构建时启用 MuPDF 支持。
-- 程序会自动选择合适的输出方式，必要时也可以用 `--protocol` 手动指定。
-- 终端与协议说明见 [TERMINAL_PROTOCOL_SUPPORT_zh.md](../guides/TERMINAL_PROTOCOL_SUPPORT_zh.md)。
+| 媒体 | 常见格式 | 说明 |
+| --- | --- | --- |
+| 图片 | JPEG, PNG, GIF, BMP, WebP, TIFF | 支持 GIF 动画 |
+| 视频 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | 仅播放画面，无声音 |
+| 电子书 | PDF, EPUB, CBZ | 需在构建时启用 MuPDF |
+
+PixelTerm-C 会自动选择图形协议。如需使用文本渲染，可运行 `pixelterm --protocol text photo.jpg`。
 
 ## 配置
 
-PixelTerm-C 会读取 `$XDG_CONFIG_HOME/pixelterm/config.ini`；如果 `XDG_CONFIG_HOME` 未设置或为空，则回退到 `$HOME/.config/pixelterm/config.ini`。也可以通过 `--config` 指定其他配置文件。建议先从 [`config.example.ini`](../../config.example.ini) 开始：把通用设置放在 `[default]`，再按终端环境添加覆盖分组，匹配 `TERM_PROGRAM`、`LC_TERMINAL`、`TERMINAL_NAME` 或 `TERM`。命令行参数会在读取配置文件之后解析，因此显式传入的 CLI 参数会覆盖配置值。
-
-如果你在使用文本输出，还可以通过 `--text-symbols auto|half|quarter` 或 `text_symbols = auto|half|quarter` 保持终端安全默认符号集，或切换到更激进的 half-block / quarter-block 手动符号集。
-
-快速初始化：
+在仓库根目录执行以下命令，复制[配置示例](../../config.example.ini)，保留已有配置：
 
 ```bash
-mkdir -p ~/.config/pixelterm
-cp config.example.ini ~/.config/pixelterm/config.ini
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/pixelterm"
+mkdir -p "$config_dir"
+cp -n config.example.ini "$config_dir/config.ini"
 ```
 
-## 文档
-
-- [README.md](../README.md)
-- [USAGE_zh.md](../guides/USAGE_zh.md)
-- [CONTROLS_zh.md](../guides/CONTROLS_zh.md)
-- [TROUBLESHOOTING_zh.md](../guides/TROUBLESHOOTING_zh.md)
-- [CHANGELOG.md](../../CHANGELOG.md)
-- [TERMINAL_PROTOCOL_SUPPORT_zh.md](../guides/TERMINAL_PROTOCOL_SUPPORT_zh.md)
+用 `[default]` 设置通用选项，再按终端名称添加专属配置。可用 `--config` 指定其他文件，命令行选项优先。
 
 ## 源码构建
 
-先安装依赖：
+展开对应平台安装依赖。构建时检测到 MuPDF 会自动启用电子书支持。
+
+<details>
+<summary>Ubuntu / Debian</summary>
 
 ```bash
-# Ubuntu/Debian
 sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev pkg-config build-essential
 # 可选：电子书支持
 sudo apt-get install libmupdf-dev
+```
 
-# Arch Linux
+</details>
+
+<details>
+<summary>Arch Linux</summary>
+
+```bash
 sudo pacman -S chafa glib2 gdk-pixbuf2 ffmpeg pkgconf base-devel
 # 可选：电子书支持
 sudo pacman -S mupdf
+```
 
-# macOS (Homebrew)
+</details>
+
+<details>
+<summary>macOS · Homebrew</summary>
+
+```bash
 brew install chafa glib gdk-pixbuf ffmpeg pkg-config
 # 可选：电子书支持
 brew install mupdf
 ```
 
-然后执行构建：
+</details>
 
 ```bash
 git clone https://github.com/zouyonghe/PixelTerm-C.git
 cd PixelTerm-C
 make
-
-# 二进制输出
-bin/pixelterm
-
-# 可选：安装到系统路径
-sudo make install
-
-# 交叉编译到 aarch64
-make CC=aarch64-linux-gnu-gcc ARCH=aarch64
+./bin/pixelterm --help
 ```
 
-如果系统里装了 MuPDF，构建时会自动启用电子书支持。交叉编译仍属于实验性流程，需要宿主机提供对应架构的依赖库。
+运行 `make test` 验证构建。需要全局安装时，运行 `sudo make install`。
+
+## 文档
+
+| 指南 | 内容 |
+| --- | --- |
+| [安装指南](../guides/INSTALL_zh.md) | 运行库、指定版本和手动校验 |
+| [使用指南](../guides/USAGE_zh.md) | 命令行选项与示例 |
+| [操作指南](../guides/CONTROLS_zh.md) | 各模式下的键盘与鼠标操作 |
+| [终端支持](../guides/TERMINAL_PROTOCOL_SUPPORT_zh.md) | 图形协议与回退机制 |
+| [故障排查](../guides/TROUBLESHOOTING_zh.md) | 显示与播放问题 |
+
+[文档索引](../README.md) · [开发指南（英文）](../development/DEVELOPMENT.md)
 
 ## 许可证
 
-LGPL-3.0-or-later，详见 [`LICENSE`](../../LICENSE)。
-
-项目使用与 [Chafa](https://github.com/hpjansson/chafa) 相同的许可证体系（LGPLv3+）。
+[LGPL-3.0-or-later](../../LICENSE)

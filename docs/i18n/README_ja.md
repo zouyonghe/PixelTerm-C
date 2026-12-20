@@ -1,189 +1,155 @@
+<div align="center">
+
 # PixelTerm-C
 
+**ターミナルで画像を見て、動画を再生し、電子書籍を読む。**
+
 ![Version](https://img.shields.io/badge/Version-v1.8.17-blue)
-![License](https://img.shields.io/badge/License-LGPL--3.0-orange)
+[![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
+[![ライセンス](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](../../LICENSE)
 
-*[English](../../README.md) | [中文](README_zh.md) | 日本語*
+[English](../../README.md) · [简体中文](README_zh.md) · **日本語**
 
-PixelTerm-C は、画像・動画・電子書籍をターミナル内で閲覧するための C 製メディアブラウザです。
-単体のファイルを開くことも、ディレクトリ内を移動しながらプレビューすることもでき、作業をターミナル内で完結できます。
+[リリース](https://github.com/zouyonghe/PixelTerm-C/releases/latest) · [インストールガイド](../guides/INSTALL_ja.md) · [操作方法](../guides/CONTROLS_ja.md) · [変更履歴](../../CHANGELOG.md)
 
-## PixelTerm-C を使う理由
+</div>
 
-- 画像、アニメーション GIF、動画、PDF/EPUB/CBZ を 1 つのワークフローで扱えます。
-- 単体表示、グリッド表示、電子書籍ビューア、ファイルマネージャをキーボードでもマウスでも操作できます。
-- 描画方式、プリロード、ディザリング、ガンマ補正などを設定でき、端末ごとに調整できます。
-- 起動や切り替えが軽く、続けて見比べたい場面でも扱いやすくなっています。
+![PixelTerm-C のターミナル画面に表示された花火を背景にした人物写真](../../screenshots/2.png)
 
-## スクリーンショット
+## 主な機能
 
-PixelTerm-C の表示例です。
-
-<img src="../../screenshots/2.png" alt="PixelTerm-C Screenshot">
-
-実際の実行画面を使ったスクリーンショットです。
+- **フォルダの閲覧。** キーボードやマウスでファイルマネージャ、サムネイル一覧、画像の単独表示を切り替えられます。
+- **画像の拡大。** 静止画の上でホイールを回すと拡大・縮小でき、ダブルクリックで一覧に戻れます。
+- **動画と電子書籍。** ターミナルを開いたまま、GIF アニメーションの再生、動画のシーク、電子書籍のページ送りができます。
+- **表示の調整。** 端末ごとに先読み、ディザリング、ガンマ、色の強調を設定できます。
 
 ## インストール
 
-macOS と Linux では、まず 1 コマンドのインストーラを使えます。
+**macOS · Linux** &nbsp; `amd64` / `arm64`
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 ```
 
-このインストーラは `macOS/Linux + amd64/arm64` を自動判定し、最新の GitHub Release バイナリを `/usr/local/bin/pixelterm` にインストールします。対象ディレクトリに書き込み権限がない場合だけ `sudo` を使います。
+インストーラは環境を判別し、`SHA256SUMS` でダウンロードしたファイルを検証して、最新版を `/usr/local/bin/pixelterm` にインストールします。
 
-**macOS:** インストーラが取得するのはバイナリのみです。実行には Chafa、GLib、GDK Pixbuf、FFmpeg などが必要で、電子書籍の閲覧には MuPDF も必要です。Apple Silicon 版は Homebrew（`/opt/homebrew`）を使用します。Intel 版は v1.8.16 以降は `/opt/local/lib`、v1.8.15 などの旧版は Homebrew（`/usr/local`）を使用します。ライブラリが一致しない場合はソースからビルドしてください。v1.8.17 の Intel バイナリでは電子書籍の閲覧機能が無効なため、この機能が必要な場合もソースからのビルドが必要です。
+インストールされるのはバイナリのみです。[必要なライブラリと環境別の注意点](../guides/INSTALL_ja.md)を事前にご確認ください。
 
-`/usr/local/bin` 以外に入れたい場合は、インストール先ディレクトリを指定できます。
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"
-```
-
-再現性のあるインストールが必要な場合は、release tag を固定できます。
+<details>
+<summary>Arch Linux · AUR</summary>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.7.26
-```
-
-パッケージマネージャや手動インストールを使いたい場合は、以下の方法も利用できます。
-
-### パッケージマネージャ
-
-```bash
-# Arch Linux
 paru -S pixelterm-c
 # または
 yay -S pixelterm-c
 ```
 
-### リリースバイナリ
+</details>
+
+<details>
+<summary>ユーザー専用のディレクトリにインストール</summary>
 
 ```bash
-# チェックサムは一度だけダウンロードし、以下から対象バイナリを選びます
-wget https://github.com/zouyonghe/PixelTerm-C/releases/latest/download/SHA256SUMS
-
-# Linux AMD64
-wget https://github.com/zouyonghe/PixelTerm-C/releases/latest/download/pixelterm-amd64-linux
-grep ' pixelterm-amd64-linux$' SHA256SUMS | sha256sum -c - && \
-  chmod +x pixelterm-amd64-linux && sudo mv pixelterm-amd64-linux /usr/local/bin/pixelterm
-
-# Linux ARM64
-wget https://github.com/zouyonghe/PixelTerm-C/releases/latest/download/pixelterm-arm64-linux
-grep ' pixelterm-arm64-linux$' SHA256SUMS | sha256sum -c - && \
-  chmod +x pixelterm-arm64-linux && sudo mv pixelterm-arm64-linux /usr/local/bin/pixelterm
-
-# macOS AMD64
-wget https://github.com/zouyonghe/PixelTerm-C/releases/latest/download/pixelterm-amd64-macos
-grep ' pixelterm-amd64-macos$' SHA256SUMS | shasum -a 256 -c - && \
-  chmod +x pixelterm-amd64-macos && sudo mv pixelterm-amd64-macos /usr/local/bin/pixelterm
-
-# macOS ARM64 (Apple Silicon)
-wget https://github.com/zouyonghe/PixelTerm-C/releases/latest/download/pixelterm-arm64-macos
-grep ' pixelterm-arm64-macos$' SHA256SUMS | shasum -a 256 -c - && \
-  chmod +x pixelterm-arm64-macos && sudo mv pixelterm-arm64-macos /usr/local/bin/pixelterm
+mkdir -p "$HOME/.local/bin"
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"
 ```
 
-macOS でセキュリティ制限により起動できない場合は、必要に応じて次を実行してください。
-
-```bash
-xattr -dr com.apple.quarantine /usr/local/bin/pixelterm
-```
+</details>
 
 ## クイックスタート
 
 ```bash
-# 画像を開く
-pixelterm /path/to/image.jpg
-
-# 動画を再生する（音声なし）
-pixelterm /path/to/video.mp4
-
-# 電子書籍を読む（PDF/EPUB/CBZ）
-pixelterm /path/to/book.pdf
-
-# ディレクトリをブラウズする
-pixelterm /path/to/directory
-
-# CLI ヘルプを表示する
+pixelterm .
+pixelterm photo.jpg
+pixelterm movie.mp4
+pixelterm book.pdf
 pixelterm --help
 ```
 
-CLI オプションや追加の例は [USAGE_ja.md](../guides/USAGE_ja.md) を参照してください。
+<kbd>?</kbd> でショートカットを表示し、<kbd>Esc</kbd> で終了します。強制終了には <kbd>Ctrl</kbd> + <kbd>C</kbd> を使います。
 
-## フォーマットと互換性
+パスが `-` で始まる場合は、その前に `--` を挿入します。例： `pixelterm -- -photo.jpg`
 
-- 画像: JPG, PNG, GIF, BMP, WebP, TIFF など
-- 動画: MP4, MKV, AVI, MOV, WebM, MPEG/MPG, M4V（映像のみ）
-- 電子書籍: PDF, EPUB, CBZ（MuPDF 対応でビルドされた場合）
-- 出力プロトコルは通常 `auto` で自動判定され、必要に応じて `--protocol` で `text`、`sixel`、`kitty`、`iterm2` を指定できます。
+## 形式と互換性
 
-端末ごとの挙動やプロトコルについては [TERMINAL_PROTOCOL_SUPPORT_ja.md](../guides/TERMINAL_PROTOCOL_SUPPORT_ja.md) にまとめています。
+| 種類 | 主な形式 | 備考 |
+| --- | --- | --- |
+| 画像 | JPEG, PNG, GIF, BMP, WebP, TIFF | GIF アニメーションにも対応 |
+| 動画 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | 映像のみ、音声なし |
+| 電子書籍 | PDF, EPUB, CBZ | MuPDF 対応ビルドが必要 |
+
+描画プロトコルは自動で選択されます。テキスト表示を試すには `pixelterm --protocol text photo.jpg` を実行してください。
 
 ## 設定
 
-PixelTerm-C は `$XDG_CONFIG_HOME/pixelterm/config.ini` を読み込み、`XDG_CONFIG_HOME` が未設定または空の場合は `$HOME/.config/pixelterm/config.ini` にフォールバックします。`--config` を使うと別の設定ファイルも指定できます。まずは [`config.example.ini`](../../config.example.ini) をベースに、共通設定を `[default]` に置き、`TERM_PROGRAM`、`LC_TERMINAL`、`TERMINAL_NAME`、`TERM` に対応するセクションで端末ごとの上書きを設定してください。コマンドライン引数は設定ファイルの読み込み後に解釈されるため、明示的に指定した CLI オプションが設定値を上書きします。
-
-テキスト出力を使う場合は、`--text-symbols auto|half|quarter` または `text_symbols = auto|half|quarter` で、端末安全な既定の記号集合を維持するか、より強い half-block / quarter-block の手動記号集合へ切り替えられます。
+リポジトリのルートで[設定例](../../config.example.ini)をコピーします。既存の設定は上書きしません。
 
 ```bash
-mkdir -p ~/.config/pixelterm
-cp config.example.ini ~/.config/pixelterm/config.ini
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/pixelterm"
+mkdir -p "$config_dir"
+cp -n config.example.ini "$config_dir/config.ini"
 ```
 
-## ドキュメント
-
-- [README.md](../README.md)
-- [USAGE_ja.md](../guides/USAGE_ja.md)
-- [CONTROLS_ja.md](../guides/CONTROLS_ja.md)
-- [TROUBLESHOOTING_ja.md](../guides/TROUBLESHOOTING_ja.md)
-- [CHANGELOG.md](../../CHANGELOG.md)
-- [TERMINAL_PROTOCOL_SUPPORT_ja.md](../guides/TERMINAL_PROTOCOL_SUPPORT_ja.md)
+共通設定は `[default]` に、端末別の設定は端末名のセクションに記述します。別のファイルは `--config` で指定できます。コマンドラインの指定が優先されます。
 
 ## ソースからビルド
 
-### 依存関係
+お使いの環境に合わせて依存パッケージをインストールしてください。ビルド時に MuPDF が検出されると、電子書籍の閲覧機能が有効になります。
+
+<details>
+<summary>Ubuntu / Debian</summary>
 
 ```bash
-# Ubuntu/Debian
 sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev pkg-config build-essential
-# 電子書籍対応を有効にする場合
+# 電子書籍を読む場合
 sudo apt-get install libmupdf-dev
+```
 
-# Arch Linux
+</details>
+
+<details>
+<summary>Arch Linux</summary>
+
+```bash
 sudo pacman -S chafa glib2 gdk-pixbuf2 ffmpeg pkgconf base-devel
-# 電子書籍対応を有効にする場合
+# 電子書籍を読む場合
 sudo pacman -S mupdf
 ```
 
-macOS でソースからビルドする場合は、Homebrew で同等の依存関係を用意してください。
+</details>
+
+<details>
+<summary>macOS · Homebrew</summary>
 
 ```bash
 brew install chafa glib gdk-pixbuf ffmpeg pkg-config
-
-# 電子書籍対応を有効にする場合
+# 電子書籍を読む場合
 brew install mupdf
 ```
 
-### ビルド手順
+</details>
 
 ```bash
 git clone https://github.com/zouyonghe/PixelTerm-C.git
 cd PixelTerm-C
 make
-
-# 生成物: bin/pixelterm
-# システムへインストールする場合: sudo make install
-
-# aarch64 向けクロスコンパイル
-make CC=aarch64-linux-gnu-gcc ARCH=aarch64
+./bin/pixelterm --help
 ```
 
-MuPDF が見つからない環境では、電子書籍機能なしでビルドされます。クロスコンパイルは実験的な扱いで、対象アーキテクチャ向けの依存ライブラリが別途必要です。
+`make test` でビルドを検証できます。システム全体にインストールするには `sudo make install` を実行します。
+
+## ドキュメント
+
+| ガイド | 内容 |
+| --- | --- |
+| [インストール](../guides/INSTALL_ja.md) | 必要なライブラリ、バージョン指定、手動検証 |
+| [使い方](../guides/USAGE_ja.md) | コマンドラインオプションと使用例 |
+| [操作方法](../guides/CONTROLS_ja.md) | モード別のキーとマウス操作 |
+| [対応端末](../guides/TERMINAL_PROTOCOL_SUPPORT_ja.md) | 描画プロトコルとフォールバック |
+| [トラブルシューティング](../guides/TROUBLESHOOTING_ja.md) | 表示と再生の問題 |
+
+[ドキュメント一覧](../README.md) · [開発ガイド（英語）](../development/DEVELOPMENT.md)
 
 ## ライセンス
 
-LGPL-3.0 以降。詳細は [LICENSE](../../LICENSE) を参照してください。
-
-このプロジェクトは [Chafa](https://github.com/hpjansson/chafa) と同じ LGPLv3+ で配布されています。
+[LGPL-3.0-or-later](../../LICENSE)
