@@ -61,6 +61,7 @@ typedef struct {
     gchar *directory;
     GList *entries;
     gint entries_count;
+    GHashTable *directory_media_cache;  // Lazy summaries for this listing only
     gint selected_entry;
     GList *selected_link;
     gint selected_link_index;

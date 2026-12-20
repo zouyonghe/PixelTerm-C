@@ -467,15 +467,7 @@ static void init_file_manager_app(PixelTermApp *app, const gchar *directory, gin
 }
 
 static void cleanup_file_manager_app(PixelTermApp *app) {
-    if (!app) {
-        return;
-    }
-
-    if (app->file_manager.entries) {
-        g_list_free_full(app->file_manager.entries, (GDestroyNotify)g_free);
-        app->file_manager.entries = NULL;
-    }
-    g_clear_pointer(&app->file_manager.directory, g_free);
+    app_file_manager_clear_listing(app);
 }
 
 static void clear_browser_test_files(gpointer data) {
@@ -905,6 +897,15 @@ static void test_render_marks_directory_containing_media(void) {
 
     g_assert_nonnull(g_strstr_len(output, -1, "\033[33m[DIR]  child/"));
 
+    g_free(output);
+    // Navigation uses the current listing; refresh observes filesystem changes.
+    g_assert_cmpint(g_remove(child_png), ==, 0);
+    output = capture_render_output(render_file_manager_capture, &app);
+    g_assert_nonnull(strstr(output, "\033[33m[DIR]  child/"));
+    g_free(output);
+    g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
+    output = capture_render_output(render_file_manager_capture, &app);
+    g_assert_null(strstr(output, "\033[33m[DIR]  child/"));
     g_free(output);
     cleanup_file_manager_app(&app);
     g_free(child_dir);

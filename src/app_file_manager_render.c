@@ -425,7 +425,6 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
     }
 
     FileManagerViewport viewport = app_file_manager_compute_viewport(app);
-    GHashTable *directory_media_cache = NULL;
     app->file_manager.scroll_offset = viewport.start_row;
     gint total_entries = viewport.total_entries;
     gint start_row = viewport.start_row;
@@ -491,7 +490,7 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
         gboolean is_video = (!is_dir && is_video_file(entry));
         gboolean is_book = (!is_dir && is_book_file(entry));
         const DirectoryMediaSummary *dir_summary = is_dir
-            ? directory_media_summary_get(&directory_media_cache, entry)
+            ? directory_media_summary_get(&app->file_manager.directory_media_cache, entry)
             : NULL;
         gboolean is_dir_with_images = dir_summary ? dir_summary->has_images : FALSE;
         gboolean is_dir_with_media = dir_summary ? dir_summary->has_media : FALSE;
@@ -590,9 +589,6 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
     g_free(safe_current_dir);
     if (free_dir) {
         g_free((gchar*)current_dir);
-    }
-    if (directory_media_cache) {
-        g_hash_table_destroy(directory_media_cache);
     }
     return output_success ? ERROR_NONE : ERROR_OUTPUT_IO;
 }

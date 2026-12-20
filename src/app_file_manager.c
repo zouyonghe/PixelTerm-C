@@ -324,6 +324,7 @@ ErrorCode app_enter_file_manager(PixelTermApp *app) {
 
 void app_file_manager_clear_listing(PixelTermApp *app) {
     if (!app) return;
+    g_clear_pointer(&app->file_manager.directory_media_cache, g_hash_table_destroy);
     if (app->file_manager.entries) {
         g_list_free_full(app->file_manager.entries, (GDestroyNotify)g_free);
         app->file_manager.entries = NULL;
@@ -701,15 +702,7 @@ ErrorCode app_file_manager_refresh(PixelTermApp *app) {
     g_free(previous_directory);
 
     // Clear existing entries only after the replacement directory is readable.
-    if (app->file_manager.entries) {
-        g_list_free_full(app->file_manager.entries, (GDestroyNotify)g_free);
-        app->file_manager.entries = NULL;
-    }
-    app->file_manager.entries_count = 0;
-    app_file_manager_invalidate_selection_cache(app);
-
-    // Persist canonical directory for consistent rendering/navigation
-    g_free(app->file_manager.directory);
+    app_file_manager_clear_listing(app);
     app->file_manager.directory = current_dir;
 
     // Collect all entries
