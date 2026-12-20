@@ -35,6 +35,8 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 The installer auto-detects `macOS/Linux + amd64/arm64`, downloads the latest GitHub Release binary, and installs `pixelterm` to `/usr/local/bin/pixelterm`. It only uses `sudo` when that directory is not writable.
 The installer downloads `SHA256SUMS` from the release and verifies the binary before installing it. Use `--dry-run` to inspect the resolved asset and destination without changing your system.
 
+**Intel Macs:** The prebuilt macOS amd64 binary links to libraries in `/opt/local/lib`, including Chafa, GLib, GDK Pixbuf and FFmpeg. The installer does not install these libraries. If you use Homebrew, build from source using the instructions below.
+
 Need a custom install directory instead of `/usr/local/bin`?
 
 ```bash
