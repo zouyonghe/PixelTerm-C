@@ -10,64 +10,37 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static GList* app_get_current_image_link(const PixelTermApp *app) {
+const gchar *app_get_current_filepath(const PixelTermApp *app) {
     if (!app || !app->image_files || app->current_index < 0) {
         return NULL;
     }
-    if (app->total_images > 0 && app->current_index >= app->total_images) {
+    if ((guint)app->current_index >= app->image_files->len) {
         return NULL;
     }
 
-    GList *cursor = app->preview.selected_link;
-    gint idx = app->preview.selected_link_index;
-    if (!cursor || idx < 0) {
-        cursor = app->image_files;
-        idx = 0;
-    }
-
-    while (cursor && idx < app->current_index) {
-        cursor = cursor->next;
-        idx++;
-    }
-    while (cursor && idx > app->current_index) {
-        cursor = cursor->prev;
-        idx--;
-    }
-    if (cursor && idx == app->current_index) {
-        return cursor;
-    }
-
-    cursor = app->image_files;
-    idx = 0;
-    while (cursor && idx < app->current_index) {
-        cursor = cursor->next;
-        idx++;
-    }
-    return (cursor && idx == app->current_index) ? cursor : NULL;
+    return g_ptr_array_index(app->image_files, app->current_index);
 }
 
-static gint app_find_file_index(GList *files, const char *filepath) {
+static gint app_find_file_index(const GPtrArray *files, const char *filepath) {
     gchar *target_canonical = g_canonicalize_filename(filepath, NULL);
     gchar *target_basename = g_path_get_basename(filepath);
     gint found_index = -1;
-    gint idx = 0;
-    for (GList *cur = files; cur; cur = cur->next, idx++) {
-        gchar *current_canonical = g_canonicalize_filename(cur->data, NULL);
+    for (guint i = 0; files && i < files->len; i++) {
+        gchar *current_canonical = g_canonicalize_filename(g_ptr_array_index(files, i), NULL);
         gboolean match = g_strcmp0(current_canonical, target_canonical) == 0;
         g_free(current_canonical);
         if (match) {
-            found_index = idx;
+            found_index = i;
             break;
         }
     }
     if (found_index < 0) {
-        idx = 0;
-        for (GList *cur = files; cur; cur = cur->next, idx++) {
-            gchar *current_basename = g_path_get_basename(cur->data);
+        for (guint i = 0; files && i < files->len; i++) {
+            gchar *current_basename = g_path_get_basename(g_ptr_array_index(files, i));
             gboolean match = g_strcmp0(current_basename, target_basename) == 0;
             g_free(current_basename);
             if (match) {
-                found_index = idx;
+                found_index = i;
                 break;
             }
         }
@@ -75,11 +48,6 @@ static gint app_find_file_index(GList *files, const char *filepath) {
     g_free(target_canonical);
     g_free(target_basename);
     return found_index;
-}
-
-static gpointer app_copy_file_path(gconstpointer path, gpointer unused) {
-    (void)unused;
-    return g_strdup(path);
 }
 
 static ErrorCode app_load_directory_selected(PixelTermApp *app, const char *directory,
@@ -100,29 +68,30 @@ static ErrorCode app_load_directory_selected(PixelTermApp *app, const char *dire
         return error;
     }
 
-    GList *file_list_from_browser = browser_get_all_files(browser);
+    GPtrArray *file_list_from_browser = browser_get_all_files(browser);
     gint browser_total = browser_get_total_files(browser);
     gchar *normalized_dir = g_canonicalize_filename(directory, NULL);
-    GList *image_files = g_list_copy_deep(file_list_from_browser, app_copy_file_path, NULL);
+    GPtrArray *image_files = g_ptr_array_new_with_free_func(g_free);
+    for (guint index = 0; file_list_from_browser && index < file_list_from_browser->len; index++) {
+        g_ptr_array_add(image_files, g_strdup(g_ptr_array_index(file_list_from_browser, index)));
+    }
     browser_destroy(browser);
 
     gint selected_index = filepath ? app_find_file_index(image_files, filepath) : 0;
     if (selected_index < 0) {
-        g_list_free_full(image_files, g_free);
+        g_ptr_array_free(image_files, TRUE);
         g_free(normalized_dir);
         return ERROR_FILE_NOT_FOUND;
     }
 
     /* Commit only after scanning and copying succeed; directory may alias current_directory. */
     app_preloader_reset(app);
-    g_list_free_full(app->image_files, g_free);
+    g_clear_pointer(&app->image_files, g_ptr_array_unref);
     g_free(app->current_directory);
     app->current_directory = normalized_dir;
     app->image_files = image_files;
     app->total_images = browser_total;
     app->current_index = selected_index;
-    app->preview.selected_link = app->image_files;
-    app->preview.selected_link_index = app->image_files ? 0 : -1;
 
     // Note: We return ERROR_NONE even if no images are found
     // The caller should check app_has_images() to handle this case
@@ -421,8 +390,7 @@ ErrorCode app_delete_current_image(PixelTermApp *app, gint *out_errno) {
         return ERROR_INVALID_IMAGE;
     }
 
-    GList *current_link = app_get_current_image_link(app);
-    const gchar *filepath = current_link ? (const gchar*)current_link->data : NULL;
+    const gchar *filepath = app_get_current_filepath(app);
     if (!filepath) {
         return ERROR_FILE_NOT_FOUND;
     }
@@ -458,17 +426,14 @@ ErrorCode app_delete_current_image(PixelTermApp *app, gint *out_errno) {
     app->async.render_request = FALSE;
     app->async.render_force_sync = FALSE;
     // Remove from file list
-    if (current_link) {
+    if (filepath) {
         // Remove from preload cache
         if (app->preloader && app->preload_enabled) {
-            preloader_cache_remove(app->preloader, (const char*)current_link->data);
+            preloader_cache_remove(app->preloader, filepath);
         }
 
-        g_free(current_link->data);
-        app->image_files = g_list_delete_link(app->image_files, current_link);
+        g_ptr_array_remove_index(app->image_files, app->current_index);
         app->total_images--;
-        app->preview.selected_link = NULL;
-        app->preview.selected_link_index = -1;
 
         // Adjust index if necessary
         if (app->current_index >= app->total_images && app->current_index > 0) {
@@ -489,11 +454,6 @@ gint app_get_current_index(const PixelTermApp *app) {
 
 gint app_get_total_images(const PixelTermApp *app) {
     return app ? app->total_images : 0;
-}
-
-const gchar* app_get_current_filepath(const PixelTermApp *app) {
-    GList *current_link = app_get_current_image_link(app);
-    return current_link ? (const gchar*)current_link->data : NULL;
 }
 
 gboolean app_has_images(const PixelTermApp *app) {

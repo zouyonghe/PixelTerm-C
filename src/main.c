@@ -64,9 +64,17 @@ static ErrorCode finish_application(InputHandler *input_handler, ErrorCode prima
     return primary_error != ERROR_NONE ? primary_error : cleanup_error;
 }
 
-/* Navigation and validation failures are recoverable; only output failures stop input. */
+/* Navigation and validation failures are recoverable; fatal and output errors stop the loop. */
 static ErrorCode dispatch_failure(ErrorCode result) {
-    return result == ERROR_OUTPUT_IO ? result : ERROR_NONE;
+    switch (result) {
+    case ERROR_NONE:
+    case ERROR_FILE_NOT_FOUND:
+    case ERROR_INVALID_IMAGE:
+    case ERROR_INVALID_ARGS:
+        return ERROR_NONE;
+    default:
+        return result;
+    }
 }
 
 static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_enabled) {
