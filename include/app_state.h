@@ -3,6 +3,7 @@
 
 #include "common.h"
 #include "kitty_transfer.h"
+#include "render_profile.h"
 #include "preloader.h"
 #include "gif_player.h"
 #include "video_player.h"
@@ -39,17 +40,8 @@ typedef struct {
     gboolean dither_enabled;
     gboolean alt_screen_enabled;
     gboolean clear_workaround_enabled;
-    gint work_factor;
-    gdouble gamma;
-    gboolean gamma_set;
     AppProtocolMode protocol_mode;
-    gboolean force_text;
-    gboolean force_sixel;
-    gboolean force_kitty;
-    gboolean force_iterm2;
-    TextSymbolMode text_symbol_mode;
-    ColorEnhanceMode color_enhance;
-    KittyTransferMode kitty_transfer;
+    RenderProfile render_profile;
 } AppConfig;
 
 typedef struct {
@@ -144,16 +136,7 @@ typedef struct {
     gboolean preserve_media_pause_on_redraw;
     gboolean clear_workaround_enabled; // Enable double-clear workaround on full refresh
     gboolean preload_enabled;
-    gboolean dither_enabled;
-    gint render_work_factor;
-    gdouble gamma;
-    gboolean force_text;
-    gboolean force_sixel;
-    gboolean force_kitty;
-    gboolean force_iterm2;
-    TextSymbolMode text_symbol_mode;
-    ColorEnhanceMode color_enhance;
-    KittyTransferMode kitty_transfer;
+    RenderProfile render_profile;
     gboolean needs_redraw;
     AppMode mode;  // Current UI mode (single/preview/file manager/book)
     gboolean show_hidden_files;  // Toggle visibility of dotfiles in file manager

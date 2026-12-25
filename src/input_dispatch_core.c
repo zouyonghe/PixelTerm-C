@@ -218,12 +218,11 @@ static gboolean handle_key_press_common(PixelTermApp *app,
             if (!app_is_single_mode(app)) {
                 return FALSE;
             }
-            app->dither_enabled = !app->dither_enabled;
+            app->render_profile.dither_enabled = !app->render_profile.dither_enabled;
             if (app->preloader) {
                 preloader_stop(app->preloader);
                 preloader_cache_clear(app->preloader);
-                preloader_initialize(app->preloader, app->dither_enabled, app->render_work_factor,
-                                     app->force_text, app->force_sixel, app->force_kitty, app->force_iterm2, app->text_symbol_mode, app->gamma, app->color_enhance);
+                preloader_initialize(app->preloader, &app->render_profile);
                 preloader_start(app->preloader);
             }
             input_dispatch_record_output_error(app, app_render_by_mode(app));

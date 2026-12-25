@@ -3,6 +3,7 @@
 
 #include "common.h"
 #include "renderer.h"
+#include "render_profile.h"
 #include <gdk-pixbuf/gdk-pixbuf.h>
 
 // GIF animation player structure
@@ -79,8 +80,7 @@ typedef struct {
  * @return A pointer to the newly created `GifPlayer` instance on success,
  *         or NULL if memory allocation fails.
  */
-GifPlayer* gif_player_new(gint work_factor, gboolean force_text, gboolean force_sixel, gboolean force_kitty,
-                          gboolean force_iterm2, TextSymbolMode text_symbol_mode, gdouble gamma);
+GifPlayer* (gif_player_new)(const RenderProfile *profile);
 /**
  * @brief Destroys a `GifPlayer` instance and frees all associated resources.
  * 

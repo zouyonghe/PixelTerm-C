@@ -316,10 +316,10 @@ static void assert_app_cli_probe_resolves_to_kitty(const gchar *response,
     app_config_init(&config);
     app_config_resolve_protocol(&config);
 
-    g_assert_false(config.force_text);
-    g_assert_false(config.force_sixel);
-    g_assert_true(config.force_kitty);
-    g_assert_false(config.force_iterm2);
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_TEXT));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_SIXEL));
+    g_assert_true((config.render_profile.protocol == RENDER_PROTOCOL_KITTY));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_ITERM2));
     g_assert_cmpstr(probe_fixture.writes->str, ==, KITTY_PROBE_QUERY);
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
@@ -710,7 +710,7 @@ static void test_cli_text_symbols_argument_parses_supported_modes(AppCliFixture 
 
         g_assert_cmpint(parse_cli_args(argv, &path, &config), ==, ERROR_NONE);
         g_assert_null(path);
-        g_assert_cmpint(config.text_symbol_mode, ==, cases[i].expected_mode);
+        g_assert_cmpint(config.render_profile.text_symbol_mode, ==, cases[i].expected_mode);
         g_free(path);
     }
 }
@@ -814,17 +814,14 @@ static void test_cli_apply_runtime_copies_app_owned_config_fields(AppCliFixture 
 
     app_config_init(&config);
     config.preload_enabled = FALSE;
-    config.dither_enabled = TRUE;
+    config.render_profile.dither_enabled = TRUE;
     config.clear_workaround_enabled = TRUE;
-    config.work_factor = 4;
-    config.gamma = 1.75;
-    config.color_enhance = COLOR_ENHANCE_VIVID;
-    config.kitty_transfer = KITTY_TRANSFER_SHM;
-    config.force_text = TRUE;
-    config.force_sixel = FALSE;
-    config.force_kitty = TRUE;
-    config.force_iterm2 = FALSE;
-    config.text_symbol_mode = TEXT_SYMBOL_MODE_QUARTER;
+    config.render_profile.work_factor = 4;
+    config.render_profile.gamma = 1.75;
+    config.render_profile.color_enhance = COLOR_ENHANCE_VIVID;
+    config.render_profile.kitty_transfer = KITTY_TRANSFER_SHM;
+    config.render_profile.protocol = RENDER_PROTOCOL_KITTY;
+    config.render_profile.text_symbol_mode = TEXT_SYMBOL_MODE_QUARTER;
 
     app.running = TRUE;
     app.video_scale = 2.0;
@@ -832,17 +829,14 @@ static void test_cli_apply_runtime_copies_app_owned_config_fields(AppCliFixture 
     app_config_apply_runtime(&app, &config);
 
     g_assert_false(app.preload_enabled);
-    g_assert_true(app.dither_enabled);
+    g_assert_true(app.render_profile.dither_enabled);
     g_assert_true(app.clear_workaround_enabled);
-    g_assert_cmpint(app.render_work_factor, ==, 4);
-    g_assert_cmpfloat_with_epsilon(app.gamma, 1.75, 0.0001);
-    g_assert_cmpint(app.color_enhance, ==, COLOR_ENHANCE_VIVID);
-    g_assert_cmpint(app.kitty_transfer, ==, KITTY_TRANSFER_SHM);
-    g_assert_true(app.force_text);
-    g_assert_false(app.force_sixel);
-    g_assert_true(app.force_kitty);
-    g_assert_false(app.force_iterm2);
-    g_assert_cmpint(app.text_symbol_mode, ==, TEXT_SYMBOL_MODE_QUARTER);
+    g_assert_cmpint(app.render_profile.work_factor, ==, 4);
+    g_assert_cmpfloat_with_epsilon(app.render_profile.gamma, 1.75, 0.0001);
+    g_assert_cmpint(app.render_profile.color_enhance, ==, COLOR_ENHANCE_VIVID);
+    g_assert_cmpint(app.render_profile.kitty_transfer, ==, KITTY_TRANSFER_SHM);
+    g_assert_true((app.render_profile.protocol == RENDER_PROTOCOL_KITTY));
+    g_assert_cmpint(app.render_profile.text_symbol_mode, ==, TEXT_SYMBOL_MODE_QUARTER);
     g_assert_true(app.running);
     g_assert_cmpfloat_with_epsilon(app.video_scale, 2.0, 0.0001);
 }
@@ -885,13 +879,13 @@ static void test_cli_default_config_applies_terminal_specific_precedence(AppCliF
     g_assert_false(config.preload_enabled);
     g_assert_false(config.alt_screen_enabled);
     g_assert_true(config.clear_workaround_enabled);
-    g_assert_cmpint(config.work_factor, ==, 3);
+    g_assert_cmpint(config.render_profile.work_factor, ==, 3);
     g_assert_cmpint(config.protocol_mode, ==, APP_PROTOCOL_KITTY);
-    g_assert_cmpint(config.text_symbol_mode, ==, TEXT_SYMBOL_MODE_HALF);
-    g_assert_cmpint(config.kitty_transfer, ==, KITTY_TRANSFER_SHM);
-    g_assert_cmpint(config.color_enhance, ==, COLOR_ENHANCE_VIVID);
-    g_assert_true(config.gamma_set);
-    g_assert_cmpfloat_with_epsilon(config.gamma, 1.25, 0.0001);
+    g_assert_cmpint(config.render_profile.text_symbol_mode, ==, TEXT_SYMBOL_MODE_HALF);
+    g_assert_cmpint(config.render_profile.kitty_transfer, ==, KITTY_TRANSFER_SHM);
+    g_assert_cmpint(config.render_profile.color_enhance, ==, COLOR_ENHANCE_VIVID);
+    g_assert_true(config.render_profile.gamma_set);
+    g_assert_cmpfloat_with_epsilon(config.render_profile.gamma, 1.25, 0.0001);
     g_free(path);
     g_free(default_config_path);
 }
@@ -910,7 +904,7 @@ static void test_cli_config_abbreviation_matches_parser_and_skips_option_values(
 
     g_assert_cmpint(parse_cli_args(argv, &path, &config), ==, ERROR_NONE);
     g_assert_true(config.preload_enabled);
-    g_assert_cmpint(config.work_factor, ==, 3);
+    g_assert_cmpint(config.render_profile.work_factor, ==, 3);
     g_assert_null(path);
 
     gchar *stderr_output = NULL;
@@ -1117,13 +1111,13 @@ static void test_cli_default_config_respects_runtime_xdg_after_glib_cache_prime(
     g_assert_false(config.preload_enabled);
     g_assert_false(config.alt_screen_enabled);
     g_assert_true(config.clear_workaround_enabled);
-    g_assert_cmpint(config.work_factor, ==, 3);
+    g_assert_cmpint(config.render_profile.work_factor, ==, 3);
     g_assert_cmpint(config.protocol_mode, ==, APP_PROTOCOL_KITTY);
-    g_assert_cmpint(config.text_symbol_mode, ==, TEXT_SYMBOL_MODE_HALF);
-    g_assert_cmpint(config.kitty_transfer, ==, KITTY_TRANSFER_SHM);
-    g_assert_cmpint(config.color_enhance, ==, COLOR_ENHANCE_VIVID);
-    g_assert_true(config.gamma_set);
-    g_assert_cmpfloat_with_epsilon(config.gamma, 1.25, 0.0001);
+    g_assert_cmpint(config.render_profile.text_symbol_mode, ==, TEXT_SYMBOL_MODE_HALF);
+    g_assert_cmpint(config.render_profile.kitty_transfer, ==, KITTY_TRANSFER_SHM);
+    g_assert_cmpint(config.render_profile.color_enhance, ==, COLOR_ENHANCE_VIVID);
+    g_assert_true(config.render_profile.gamma_set);
+    g_assert_cmpfloat_with_epsilon(config.render_profile.gamma, 1.25, 0.0001);
 
     g_free(path);
     g_free(default_config_path);
@@ -1182,16 +1176,16 @@ static void test_cli_flags_override_loaded_config_values(AppCliFixture *fixture,
     g_assert_cmpint(parse_cli_args(argv, &path, &config), ==, ERROR_NONE);
     g_assert_cmpstr(path, ==, "sample.png");
     g_assert_true(config.preload_enabled);
-    g_assert_true(config.dither_enabled);
+    g_assert_true(config.render_profile.dither_enabled);
     g_assert_true(config.alt_screen_enabled);
     g_assert_true(config.clear_workaround_enabled);
-    g_assert_cmpint(config.work_factor, ==, 8);
+    g_assert_cmpint(config.render_profile.work_factor, ==, 8);
     g_assert_cmpint(config.protocol_mode, ==, APP_PROTOCOL_SIXEL);
-    g_assert_cmpint(config.text_symbol_mode, ==, TEXT_SYMBOL_MODE_QUARTER);
-    g_assert_cmpint(config.kitty_transfer, ==, KITTY_TRANSFER_SHM);
-    g_assert_cmpint(config.color_enhance, ==, COLOR_ENHANCE_VIVID);
-    g_assert_true(config.gamma_set);
-    g_assert_cmpfloat_with_epsilon(config.gamma, 2.5, 0.0001);
+    g_assert_cmpint(config.render_profile.text_symbol_mode, ==, TEXT_SYMBOL_MODE_QUARTER);
+    g_assert_cmpint(config.render_profile.kitty_transfer, ==, KITTY_TRANSFER_SHM);
+    g_assert_cmpint(config.render_profile.color_enhance, ==, COLOR_ENHANCE_VIVID);
+    g_assert_true(config.render_profile.gamma_set);
+    g_assert_cmpfloat_with_epsilon(config.render_profile.gamma, 2.5, 0.0001);
     g_free(path);
     g_free(config_path);
 }
@@ -1215,7 +1209,7 @@ static void test_cli_color_enhance_argument_parses_supported_modes(AppCliFixture
         char *argv[] = {"pixelterm", "--color-enhance", (char *)cases[i].value, "sample.png", NULL};
 
         g_assert_cmpint(parse_cli_args(argv, &path, &config), ==, ERROR_NONE);
-        g_assert_cmpint(config.color_enhance, ==, cases[i].expected_mode);
+        g_assert_cmpint(config.render_profile.color_enhance, ==, cases[i].expected_mode);
         g_assert_cmpstr(path, ==, "sample.png");
         g_free(path);
     }
@@ -1240,7 +1234,7 @@ static void test_cli_kitty_transfer_argument_parses_supported_modes(AppCliFixtur
         char *argv[] = {"pixelterm", "--kitty-transfer", (char *)cases[i].value, "sample.mp4", NULL};
 
         g_assert_cmpint(parse_cli_args(argv, &path, &config), ==, ERROR_NONE);
-        g_assert_cmpint(config.kitty_transfer, ==, cases[i].expected_mode);
+        g_assert_cmpint(config.render_profile.kitty_transfer, ==, cases[i].expected_mode);
         g_assert_cmpstr(path, ==, "sample.mp4");
         g_free(path);
     }
@@ -1390,9 +1384,9 @@ static void test_cli_protocol_resolution_auto_probe_avoids_raw_mode_transitions(
     app_config_init(&config);
     app_config_resolve_protocol(&config);
 
-    g_assert_true(config.force_sixel);
-    g_assert_false(config.force_iterm2);
-    g_assert_false(config.force_kitty);
+    g_assert_true((config.render_profile.protocol == RENDER_PROTOCOL_SIXEL));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_ITERM2));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_KITTY));
     g_assert_cmpstr(probe_fixture.writes->str, ==, "\033[c");
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
@@ -1437,10 +1431,10 @@ static void test_cli_protocol_resolution_auto_prefers_affirmative_signal_before_
     app_config_init(&config);
     app_config_resolve_protocol(&config);
 
-    g_assert_false(config.force_text);
-    g_assert_false(config.force_sixel);
-    g_assert_true(config.force_kitty);
-    g_assert_false(config.force_iterm2);
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_TEXT));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_SIXEL));
+    g_assert_true((config.render_profile.protocol == RENDER_PROTOCOL_KITTY));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_ITERM2));
     g_assert_cmpstr(probe_fixture.writes->str, ==, KITTY_PROBE_QUERY);
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
@@ -1503,10 +1497,10 @@ static void test_cli_protocol_resolution_auto_multi_protocol_hint_keeps_local_si
     app_config_init(&config);
     app_config_resolve_protocol(&config);
 
-    g_assert_false(config.force_text);
-    g_assert_true(config.force_sixel);
-    g_assert_false(config.force_kitty);
-    g_assert_false(config.force_iterm2);
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_TEXT));
+    g_assert_true((config.render_profile.protocol == RENDER_PROTOCOL_SIXEL));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_KITTY));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_ITERM2));
     g_assert_cmpstr(probe_fixture.writes->str, ==, "\033[c");
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
@@ -1548,10 +1542,10 @@ static void test_cli_protocol_resolution_auto_prefers_warp_hint_without_affirmat
     app_config_init(&config);
     app_config_resolve_protocol(&config);
 
-    g_assert_false(config.force_text);
-    g_assert_false(config.force_sixel);
-    g_assert_true(config.force_kitty);
-    g_assert_false(config.force_iterm2);
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_TEXT));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_SIXEL));
+    g_assert_true((config.render_profile.protocol == RENDER_PROTOCOL_KITTY));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_ITERM2));
     g_assert_cmpstr(probe_fixture.writes->str, ==, KITTY_PROBE_QUERY);
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
@@ -1592,10 +1586,10 @@ static void test_cli_protocol_resolution_auto_uses_text_when_probe_is_inconclusi
     app_config_init(&config);
     app_config_resolve_protocol(&config);
 
-    g_assert_true(config.force_text);
-    g_assert_false(config.force_sixel);
-    g_assert_false(config.force_kitty);
-    g_assert_false(config.force_iterm2);
+    g_assert_true((config.render_profile.protocol == RENDER_PROTOCOL_TEXT));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_SIXEL));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_KITTY));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_ITERM2));
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
 
@@ -1639,10 +1633,10 @@ static void test_cli_protocol_resolution_auto_direct_ssh_probes_without_hint(
     app_config_init(&config);
     app_config_resolve_protocol(&config);
 
-    g_assert_false(config.force_text);
-    g_assert_true(config.force_sixel);
-    g_assert_false(config.force_kitty);
-    g_assert_false(config.force_iterm2);
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_TEXT));
+    g_assert_true((config.render_profile.protocol == RENDER_PROTOCOL_SIXEL));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_KITTY));
+    g_assert_false((config.render_profile.protocol == RENDER_PROTOCOL_ITERM2));
     g_assert_cmpstr(probe_fixture.writes->str, ==, "\033[c");
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
@@ -1711,10 +1705,10 @@ static void test_cli_protocol_resolution_ssh(AppCliFixture *fixture G_GNUC_UNUSE
     config.protocol_mode = test->override;
     app_config_resolve_protocol(&config);
 
-    g_assert_cmpint(config.force_text, ==, test->expected == APP_PROTOCOL_TEXT);
-    g_assert_cmpint(config.force_sixel, ==, test->expected == APP_PROTOCOL_SIXEL);
-    g_assert_cmpint(config.force_iterm2, ==, test->expected == APP_PROTOCOL_ITERM2);
-    g_assert_cmpint(config.force_kitty, ==, test->expected == APP_PROTOCOL_KITTY);
+    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_TEXT), ==, test->expected == APP_PROTOCOL_TEXT);
+    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_SIXEL), ==, test->expected == APP_PROTOCOL_SIXEL);
+    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_ITERM2), ==, test->expected == APP_PROTOCOL_ITERM2);
+    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_KITTY), ==, test->expected == APP_PROTOCOL_KITTY);
     if (test->override != APP_PROTOCOL_AUTO) {
         g_assert_cmpuint(probe.writes->len, ==, 0);
     } else {
@@ -1768,10 +1762,10 @@ static void test_cli_protocol_probe_latency(AppCliFixture *fixture G_GNUC_UNUSED
     AppConfig config;
     app_config_init(&config);
     app_config_resolve_protocol(&config);
-    g_assert_cmpint(config.force_text, ==, test->expected == APP_PROTOCOL_TEXT);
-    g_assert_cmpint(config.force_sixel, ==, test->expected == APP_PROTOCOL_SIXEL);
-    g_assert_cmpint(config.force_iterm2, ==, test->expected == APP_PROTOCOL_ITERM2);
-    g_assert_cmpint(config.force_kitty, ==, test->expected == APP_PROTOCOL_KITTY);
+    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_TEXT), ==, test->expected == APP_PROTOCOL_TEXT);
+    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_SIXEL), ==, test->expected == APP_PROTOCOL_SIXEL);
+    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_ITERM2), ==, test->expected == APP_PROTOCOL_ITERM2);
+    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_KITTY), ==, test->expected == APP_PROTOCOL_KITTY);
     g_assert_cmpint(probe.now_us, <=, test->ssh_key ? 1500000 : 360000);
     g_string_free(probe.writes, TRUE);
 }

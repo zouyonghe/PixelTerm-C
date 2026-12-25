@@ -2,6 +2,7 @@
 #define RENDERER_H
 
 #include "common.h"
+#include "render_profile.h"
 
 // Renderer configuration
 typedef struct {
@@ -10,14 +11,7 @@ typedef struct {
     gboolean preserve_aspect_ratio;
     gboolean dither;
     ChafaColorSpace color_space;
-    gint work_factor;
-    gboolean force_text;
-    gboolean force_sixel;
-    gboolean force_kitty;
-    gboolean force_iterm2;
-    TextSymbolMode text_symbol_mode;
-    gdouble gamma;
-    ColorEnhanceMode color_enhance;
+    RenderProfile profile;
     
     // Advanced quality settings
     ChafaDitherMode dither_mode;
@@ -55,7 +49,7 @@ ImageRenderer* renderer_create(void);
 /**
  * @brief Destroys an `ImageRenderer` instance and frees all associated resources.
  * 
- * This includes unreferencing Chafa objects (canvas, config, term info) and
+ * This includes unreferencing Chafa objects and
  * clearing and destroying the internal cache.
  * 
  * @param renderer A pointer to the `ImageRenderer` instance to destroy.

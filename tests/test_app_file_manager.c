@@ -43,18 +43,13 @@ MediaKind media_classify(const char *path) {
            is_video_file(path) ? MEDIA_KIND_VIDEO : MEDIA_KIND_IMAGE;
 }
 
-GifPlayer *gif_player_new(gint work, gboolean text, gboolean sixel, gboolean kitty,
-                         gboolean iterm, TextSymbolMode symbols, gdouble gamma) {
-    (void)work; (void)text; (void)sixel; (void)kitty;
-    (void)iterm; (void)symbols; (void)gamma;
+GifPlayer *(gif_player_new)(const RenderProfile *profile) {
+    (void)profile;
     return g_new0(GifPlayer, 1);
 }
 
-VideoPlayer *video_player_new(gint work, gboolean text, gboolean sixel, gboolean kitty,
-                             gboolean iterm, TextSymbolMode symbols, gdouble gamma,
-                             KittyTransferMode transfer) {
-    (void)work; (void)text; (void)sixel; (void)kitty;
-    (void)iterm; (void)symbols; (void)gamma; (void)transfer;
+VideoPlayer *(video_player_new)(const RenderProfile *profile) {
+    (void)profile;
     return g_new0(VideoPlayer, 1);
 }
 
@@ -1457,7 +1452,9 @@ static void test_candidate_player_transaction(gconstpointer data) {
     gboolean video = scenario & 1, success = scenario & 2;
     gchar *dir = create_temp_dir();
     gchar *path = write_file_in_dir(dir, video ? "candidate.mp4" : "candidate.gif", k_png_data, sizeof(k_png_data));
-    PixelTermApp app = {.force_text = TRUE, .render_work_factor = 1, .gamma = 1.0};
+    PixelTermApp app = {.render_profile = {.protocol = RENDER_PROTOCOL_TEXT,
+                                           .work_factor = 1,
+                                           .gamma = 1.0}};
     init_file_manager_app(&app, dir, 24);
     app.file_manager.entries = g_list_append(NULL, g_strdup(path));
     app.file_manager.entries_count = 1;

@@ -192,7 +192,7 @@ static void test_ui_controls_report_failed_submission(gconstpointer data) {
     FILE *saved = stdout;
     fflush(saved);
     stdout = stream;
-    PixelTermApp app = {.force_kitty = TRUE};
+    PixelTermApp app = {.render_profile = {.protocol = RENDER_PROTOCOL_KITTY}};
     gboolean submitted = clear ? ui_clear_kitty_images(&app) : ui_begin_sync_update();
     if (submitted) fputs("UNSAFE", stdout);
     sink.fail = FALSE;

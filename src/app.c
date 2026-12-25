@@ -75,10 +75,12 @@ static void app_init_runtime_defaults(PixelTermApp *app) {
     app->running = TRUE;
     app->video_scale = 1.0;
     app->preload_enabled = TRUE;
-    app->render_work_factor = 9;
-    app->gamma = 1.0;
-    app->text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
-    app->kitty_transfer = KITTY_TRANSFER_AUTO;
+    app->render_profile.protocol = RENDER_PROTOCOL_AUTO;
+    app->render_profile.work_factor = 9;
+    app->render_profile.gamma = 1.0;
+    app->render_profile.text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
+    app->render_profile.color_enhance = COLOR_ENHANCE_OFF;
+    app->render_profile.kitty_transfer = KITTY_TRANSFER_AUTO;
     app->needs_redraw = TRUE;
     app->mode = APP_MODE_SINGLE;
     app->return_to_mode = RETURN_MODE_NONE;
@@ -210,29 +212,26 @@ ErrorCode app_initialize(PixelTermApp *app, gboolean dither_enabled) {
     if (!app) {
         return ERROR_MEMORY_ALLOC;
     }
-    app->dither_enabled = dither_enabled;
+    app->render_profile.dither_enabled = dither_enabled;
 
     // Get terminal dimensions
     get_terminal_size(&app->term_width, &app->term_height);
 
     // Initialize GIF player
-    app->gif_player = gif_player_new(app->render_work_factor, app->force_text, app->force_sixel,
-                                     app->force_kitty, app->force_iterm2, app->text_symbol_mode, app->gamma);
+    app->gif_player = gif_player_new(&app->render_profile);
     if (!app->gif_player) {
         return ERROR_MEMORY_ALLOC;
     }
 
     // Initialize video player
-    app->video_player = video_player_new(app->render_work_factor, app->force_text, app->force_sixel,
-                                          app->force_kitty, app->force_iterm2, app->text_symbol_mode, app->gamma,
-                                          app->kitty_transfer);
+    app->video_player = video_player_new(&app->render_profile);
     if (!app->video_player) {
         gif_player_destroy(app->gif_player);
         app->gif_player = NULL;
         return ERROR_MEMORY_ALLOC;
     }
-    gif_player_set_color_enhance(app->gif_player, app->color_enhance);
-    video_player_set_color_enhance(app->video_player, app->color_enhance);
+    gif_player_set_color_enhance(app->gif_player, app->render_profile.color_enhance);
+    video_player_set_color_enhance(app->video_player, app->render_profile.color_enhance);
 
     return ERROR_NONE;
 }

@@ -2,6 +2,7 @@
 #define PRELOADER_H
 
 #include "common.h"
+#include "render_profile.h"
 
 typedef struct {
     gboolean valid;
@@ -56,15 +57,7 @@ typedef struct {
     gint term_height;
     
     // Dithering setting
-    gboolean dither_enabled;
-    gint work_factor;
-    gboolean force_text;
-    gboolean force_sixel;
-    gboolean force_kitty;
-    gboolean force_iterm2;
-    TextSymbolMode text_symbol_mode;
-    gdouble gamma;
-    ColorEnhanceMode color_enhance;
+    RenderProfile profile;
 } ImagePreloader;
 
 // Preloader lifecycle functions
@@ -99,9 +92,7 @@ void preloader_destroy(ImagePreloader *preloader);
  *                       for preloaded images.
  * @return `ERROR_NONE` on success.
  */
-ErrorCode preloader_initialize(ImagePreloader *preloader, gboolean dither_enabled, gint work_factor,
-                               gboolean force_text, gboolean force_sixel, gboolean force_kitty, gboolean force_iterm2,
-                               TextSymbolMode text_symbol_mode, gdouble gamma, ColorEnhanceMode color_enhance);
+ErrorCode (preloader_initialize)(ImagePreloader *preloader, const RenderProfile *profile);
 /**
  * @brief Starts the preloader's worker thread.
  * 

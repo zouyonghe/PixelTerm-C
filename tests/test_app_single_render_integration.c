@@ -345,7 +345,7 @@ static void test_info_overlay_renders_even_when_ui_text_is_hidden(void) {
     app_single_render_reset_stubs();
     app.current_index = 2;
     app.info_visible = TRUE;
-    app.force_kitty = TRUE;
+    app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
 
     gchar *output = capture_render_output(render_current_image_capture, &app);
     g_assert_nonnull(g_strstr_len(output, -1, "File Info"));
@@ -364,7 +364,7 @@ static void test_info_overlay_forces_text_rendering_over_graphics_modes(void) {
     app_single_render_reset_stubs();
     app.current_index = 2;
     app.info_visible = TRUE;
-    app.force_kitty = TRUE;
+    app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
 
     g_assert_cmpint(app_render_current_image(&app), ==, ERROR_NONE);
     g_assert_true(g_app_single_render_stub_state.last_force_text);
@@ -385,7 +385,7 @@ static void test_help_overlay_forces_text_rendering_over_graphics_modes(void) {
     app_single_render_reset_stubs();
     app.current_index = 2;
     app.help_visible = TRUE;
-    app.force_kitty = TRUE;
+    app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
 
     g_assert_cmpint(app_render_current_image(&app), ==, ERROR_NONE);
     g_assert_true(g_app_single_render_stub_state.last_force_text);
@@ -426,7 +426,7 @@ static void test_help_overlay_clears_when_terminal_too_small_to_render(void) {
     app_single_render_reset_stubs();
     app.current_index = 2;
     app.help_visible = TRUE;
-    app.force_kitty = TRUE;
+    app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
     app.term_width = 20;
     app.term_height = 6;
 
@@ -594,7 +594,7 @@ static void test_info_overlay_bypasses_preloader_cache(void) {
     app_single_render_reset_stubs();
     app.current_index = 2;
     app.info_visible = TRUE;
-    app.force_kitty = TRUE;
+    app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
 
     g_assert_cmpint(app_render_current_image(&app), ==, ERROR_NONE);
     g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, 1);
@@ -653,7 +653,8 @@ static void test_still_output_failure(gconstpointer data) {
 }
 
 static void test_failed_help_clear_keeps_previous_state(void) {
-    PixelTermApp app = {.force_kitty = TRUE, .suppress_full_clear = TRUE};
+    PixelTermApp app = {.render_profile = {.protocol = RENDER_PROTOCOL_KITTY},
+                        .suppress_full_clear = TRUE};
     StillOutput sink = {.fail = TRUE, .bytes = g_string_new(NULL)};
     FILE *stream = test_output_stream(&sink, still_output_write);
     g_assert_nonnull(stream);
@@ -680,7 +681,7 @@ static void test_single_frame_retains_sync_end(gconstpointer data) {
     app_single_render_reset_stubs();
     g_assert_true(init_render_test_app(&app));
     app.current_index = 2;
-    app.force_kitty = clear_failure;
+        app.render_profile.protocol = clear_failure ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_AUTO;
     AppSingleRenderTestHooks hooks = k_app_single_render_test_hooks;
     hooks.ui_begin_sync_update = NULL;
     hooks.ui_end_sync_update = NULL;
@@ -738,7 +739,8 @@ static ssize_t help_redraw_output_write(void *data, const char *bytes, size_t le
 static void test_failed_help_redraw_restores_visibility(gconstpointer data) {
     gboolean was_visible = GPOINTER_TO_INT(data);
     PixelTermApp app = {.mode = APP_MODE_SINGLE, .help_visible = was_visible,
-                        .info_visible = TRUE, .force_kitty = TRUE,
+                        .info_visible = TRUE,
+                        .render_profile = {.protocol = RENDER_PROTOCOL_KITTY},
                         .suppress_full_clear = TRUE};
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.render_by_mode_payload = help_redraw_payload;
@@ -1241,10 +1243,10 @@ static ErrorCode test_renderer_initialize(ImageRenderer *renderer, const Rendere
     }
 
     renderer->config = *config;
-    g_app_single_render_stub_state.last_force_text = config->force_text;
-    g_app_single_render_stub_state.last_force_kitty = config->force_kitty;
-    g_app_single_render_stub_state.last_force_iterm2 = config->force_iterm2;
-    g_app_single_render_stub_state.last_force_sixel = config->force_sixel;
+    g_app_single_render_stub_state.last_force_text = (config->profile.protocol == RENDER_PROTOCOL_TEXT);
+    g_app_single_render_stub_state.last_force_kitty = (config->profile.protocol == RENDER_PROTOCOL_KITTY);
+    g_app_single_render_stub_state.last_force_iterm2 = (config->profile.protocol == RENDER_PROTOCOL_ITERM2);
+    g_app_single_render_stub_state.last_force_sixel = (config->profile.protocol == RENDER_PROTOCOL_SIXEL);
     return ERROR_NONE;
 }
 

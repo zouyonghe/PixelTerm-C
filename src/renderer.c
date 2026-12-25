@@ -70,7 +70,7 @@ static ChafaSymbolTags renderer_get_text_symbol_tags(const ImageRenderer *render
      * keeping everything else" controls. The explicit half/quarter modes are
      * therefore strong manual overrides over auto's terminal-safe selection.
      */
-    switch (renderer->config.text_symbol_mode) {
+    switch (renderer->config.profile.text_symbol_mode) {
         case TEXT_SYMBOL_MODE_HALF:
             return CHAFA_SYMBOL_TAG_SPACE |
                    CHAFA_SYMBOL_TAG_SOLID |
@@ -87,11 +87,18 @@ static ChafaSymbolTags renderer_get_text_symbol_tags(const ImageRenderer *render
     }
 }
 
+static RenderProtocol renderer_get_protocol(const ImageRenderer *renderer) {
+    if (!renderer) {
+        return RENDER_PROTOCOL_TEXT;
+    }
+    return renderer->config.profile.protocol;
+}
+
 static gboolean renderer_should_apply_gamma(const ImageRenderer *renderer) {
     if (!renderer) {
         return FALSE;
     }
-    if (renderer->config.gamma <= 0.0 || renderer->config.gamma == 1.0) {
+    if (renderer->config.profile.gamma <= 0.0 || renderer->config.profile.gamma == 1.0) {
         return FALSE;
     }
     return TRUE;
@@ -246,16 +253,15 @@ ImageRenderer* renderer_create(void) {
     renderer->config.preserve_aspect_ratio = TRUE;
     renderer->config.dither = FALSE;
     renderer->config.color_space = CHAFA_COLOR_SPACE_RGB;
-    renderer->config.force_text = FALSE;
-    renderer->config.force_sixel = FALSE;
-    renderer->config.force_kitty = FALSE;
-    renderer->config.force_iterm2 = FALSE;
-    renderer->config.text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
-    renderer->config.gamma = 1.0;
-    renderer->config.color_enhance = COLOR_ENHANCE_OFF;
+    renderer->config.profile.protocol = RENDER_PROTOCOL_AUTO;
+    renderer->config.profile.dither_enabled = FALSE;
+    renderer->config.profile.work_factor = 9;
+    renderer->config.profile.gamma = 1.0;
+    renderer->config.profile.text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
+    renderer->config.profile.color_enhance = COLOR_ENHANCE_OFF;
+    renderer->config.profile.kitty_transfer = KITTY_TRANSFER_AUTO;
 
     // Maximize quality settings
-    renderer->config.work_factor = 9; // High CPU usage for best character matching
     renderer->config.dither_mode = CHAFA_DITHER_MODE_NONE;
     renderer->config.color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE;
     renderer->config.optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES;
@@ -321,10 +327,12 @@ ErrorCode renderer_initialize(ImageRenderer *renderer, const RendererConfig *con
         return ERROR_CHAFA_INIT;
     }
 
-    gboolean force_text_mode = renderer->config.force_text;
-    gboolean force_kitty_mode = renderer->config.force_kitty && !force_text_mode;
-    gboolean force_iterm2_mode = renderer->config.force_iterm2 && !force_kitty_mode && !force_text_mode;
-    gboolean force_sixel_mode = renderer->config.force_sixel && !force_kitty_mode && !force_iterm2_mode && !force_text_mode;
+    RenderProtocol protocol = renderer_get_protocol(renderer);
+    renderer->config.profile.protocol = protocol;
+    gboolean force_text_mode = protocol == RENDER_PROTOCOL_TEXT;
+    gboolean force_kitty_mode = protocol == RENDER_PROTOCOL_KITTY;
+    gboolean force_iterm2_mode = protocol == RENDER_PROTOCOL_ITERM2;
+    gboolean force_sixel_mode = protocol == RENDER_PROTOCOL_SIXEL;
     if (force_sixel_mode || force_kitty_mode || force_iterm2_mode) {
         ChafaTermInfo *fallback = chafa_term_db_get_fallback_info(term_db);
         if (fallback) {
@@ -385,7 +393,7 @@ ErrorCode renderer_initialize(ImageRenderer *renderer, const RendererConfig *con
         chafa_canvas_config_set_dither_grain_size(canvas_config, 1, 1);
     }
     chafa_canvas_config_set_color_extractor(canvas_config, renderer->config.color_extractor);
-    gint work_factor = renderer->config.work_factor;
+    gint work_factor = renderer->config.profile.work_factor;
     if (work_factor < 1) {
         work_factor = 1;
     } else if (work_factor > 9) {
@@ -505,13 +513,13 @@ GString* renderer_render_image_data(ImageRenderer *renderer,
     guint8 *enhanced = NULL;
     if (renderer_should_apply_gamma(renderer)) {
         adjusted = renderer_apply_gamma_copy(pixel_data, width, height, rowstride, n_channels,
-                                             renderer->config.gamma);
+                                             renderer->config.profile.gamma);
         if (adjusted) {
             pixels_to_draw = adjusted;
         }
     }
     enhanced = renderer_apply_color_enhance_copy(pixels_to_draw, width, height, rowstride,
-                                                 n_channels, renderer->config.color_enhance);
+                                                 n_channels, renderer->config.profile.color_enhance);
     if (enhanced) {
         pixels_to_draw = enhanced;
     }
@@ -524,7 +532,6 @@ GString* renderer_render_image_data(ImageRenderer *renderer,
 
     // Generate output using detected terminal capabilities.
     GString *output = chafa_canvas_print(renderer->canvas, renderer->term_info);
-
     return output;
 }
 
@@ -675,10 +682,11 @@ ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
     renderer->term_info = term_info;
     gboolean invalidate_cache = FALSE;
 
-    gboolean force_text_mode = renderer->config.force_text;
-    gboolean force_kitty_mode = renderer->config.force_kitty && !force_text_mode;
-    gboolean force_iterm2_mode = renderer->config.force_iterm2 && !force_kitty_mode && !force_text_mode;
-    gboolean force_sixel_mode = renderer->config.force_sixel && !force_kitty_mode && !force_iterm2_mode && !force_text_mode;
+    RenderProtocol protocol = renderer_get_protocol(renderer);
+    gboolean force_text_mode = protocol == RENDER_PROTOCOL_TEXT;
+    gboolean force_kitty_mode = protocol == RENDER_PROTOCOL_KITTY && !force_text_mode;
+    gboolean force_iterm2_mode = protocol == RENDER_PROTOCOL_ITERM2 && !force_kitty_mode && !force_text_mode;
+    gboolean force_sixel_mode = protocol == RENDER_PROTOCOL_SIXEL && !force_kitty_mode && !force_iterm2_mode && !force_text_mode;
     if (force_sixel_mode || force_kitty_mode || force_iterm2_mode) {
         ChafaTermInfo *fallback = chafa_term_db_get_fallback_info(term_db);
         if (fallback) {
@@ -836,13 +844,14 @@ gboolean renderer_is_graphics_mode(const ImageRenderer *renderer) {
     if (!renderer) {
         return FALSE;
     }
-    if (renderer->config.force_text) {
+    if (renderer_get_protocol(renderer) == RENDER_PROTOCOL_TEXT) {
         return FALSE;
     }
     if (!renderer->canvas_config) {
-        return renderer->config.force_kitty ||
-               renderer->config.force_iterm2 ||
-               renderer->config.force_sixel;
+        RenderProtocol protocol = renderer_get_protocol(renderer);
+        return protocol == RENDER_PROTOCOL_KITTY ||
+               protocol == RENDER_PROTOCOL_ITERM2 ||
+               protocol == RENDER_PROTOCOL_SIXEL;
     }
 
     return chafa_canvas_config_get_pixel_mode(renderer->canvas_config) != CHAFA_PIXEL_MODE_SYMBOLS;

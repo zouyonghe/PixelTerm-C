@@ -4,6 +4,7 @@
 #include "common.h"
 #include "kitty_transfer.h"
 #include "renderer.h"
+#include "render_profile.h"
 
 struct AVCodecContext;
 struct AVFormatContext;
@@ -131,9 +132,7 @@ typedef struct {
  * video_player_destroy().
  * @note Create and control the player from its owning GLib main context.
  */
-VideoPlayer* video_player_new(gint work_factor, gboolean force_text, gboolean force_sixel, gboolean force_kitty,
-                              gboolean force_iterm2, TextSymbolMode text_symbol_mode, gdouble gamma,
-                              KittyTransferMode kitty_transfer);
+VideoPlayer* (video_player_new)(const RenderProfile *profile);
 
 /**
  * @brief Stops workers and releases all player resources.

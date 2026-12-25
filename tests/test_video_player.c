@@ -551,8 +551,8 @@ static void test_decode_queue_sixel_mode_waits_instead_of_replacing_oldest(void)
         return;
     }
 
-    player->renderer->config.force_text = FALSE;
-    player->renderer->config.force_sixel = TRUE;
+    player->renderer->config.profile.protocol = (FALSE) ? RENDER_PROTOCOL_TEXT : RENDER_PROTOCOL_AUTO;
+    player->renderer->config.profile.protocol = (TRUE) ? RENDER_PROTOCOL_SIXEL : RENDER_PROTOCOL_AUTO;
     init_test_sync_primitives();
 
     DecodedFrame *a = g_new0(DecodedFrame, 1);
@@ -2186,8 +2186,8 @@ static void test_update_queue_depth_uses_low_latency_queue_for_sixel_large_geome
         return;
     }
 
-    player->renderer->config.force_text = FALSE;
-    player->renderer->config.force_sixel = TRUE;
+    player->renderer->config.profile.protocol = (FALSE) ? RENDER_PROTOCOL_TEXT : RENDER_PROTOCOL_AUTO;
+    player->renderer->config.profile.protocol = (TRUE) ? RENDER_PROTOCOL_SIXEL : RENDER_PROTOCOL_AUTO;
     player->max_queue_size = 8;
     video_player_update_queue_depth(player, 69, 61);
     g_assert_cmpint(player->max_queue_size, ==, 4);
@@ -2891,7 +2891,7 @@ static void test_render_worker_config_uses_player_color_enhance_without_renderer
 
     RendererConfig config = video_player_render_worker_config_for_test(player);
 
-    g_assert_cmpint(config.color_enhance, ==, COLOR_ENHANCE_VIVID);
+    g_assert_cmpint(config.profile.color_enhance, ==, COLOR_ENHANCE_VIVID);
     video_player_destroy(player);
 }
 
@@ -2953,7 +2953,7 @@ static void test_public_state_setters_update_player_configuration(void) {
     g_mutex_lock(&player->render_mutex);
     g_assert_cmpint(player->color_enhance, ==, COLOR_ENHANCE_VIVID);
     if (player->renderer) {
-        g_assert_cmpint(player->renderer->config.color_enhance,
+        g_assert_cmpint(player->renderer->config.profile.color_enhance,
                         ==,
                         COLOR_ENHANCE_VIVID);
     }
@@ -2982,10 +2982,10 @@ static void assert_renderer_protocol(VideoPlayer *player,
                                      gboolean force_iterm2,
                                      gboolean force_kitty) {
     g_mutex_lock(&player->render_mutex);
-    g_assert_cmpint(player->renderer->config.force_text, ==, force_text);
-    g_assert_cmpint(player->renderer->config.force_sixel, ==, force_sixel);
-    g_assert_cmpint(player->renderer->config.force_iterm2, ==, force_iterm2);
-    g_assert_cmpint(player->renderer->config.force_kitty, ==, force_kitty);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_TEXT), ==, force_text);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_SIXEL), ==, force_sixel);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_ITERM2), ==, force_iterm2);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_KITTY), ==, force_kitty);
     g_mutex_unlock(&player->render_mutex);
 }
 
@@ -3178,16 +3178,16 @@ static void test_direct_kitty_preserves_fallback_boundaries(void) {
     g_assert_nonnull(renderer);
     renderer->config.max_width = 1;
     renderer->config.max_height = 1;
-    renderer->config.gamma = 2.0;
+    renderer->config.profile.gamma = 2.0;
     guint8 pixels[] = {30, 60, 90, 255};
     DecodedFrame decoded = {.pixels = pixels, .width = 1, .height = 1, .rowstride = 4};
     GString *command = video_player_render_direct_kitty_for_test(renderer, &decoded);
     g_assert_null(command);
-    renderer->config.gamma = 1.0;
-    renderer->config.color_enhance = COLOR_ENHANCE_VIVID;
+    renderer->config.profile.gamma = 1.0;
+    renderer->config.profile.color_enhance = COLOR_ENHANCE_VIVID;
     command = video_player_render_direct_kitty_for_test(renderer, &decoded);
     g_assert_null(command);
-    renderer->config.color_enhance = COLOR_ENHANCE_OFF;
+    renderer->config.profile.color_enhance = COLOR_ENHANCE_OFF;
     pixels[3] = 128;
     command = video_player_render_direct_kitty_for_test(renderer, &decoded);
     g_assert_null(command);
@@ -3706,7 +3706,7 @@ static void test_set_renderer_cleanup_failure_preserves_renderer(gconstpointer d
     ImageRenderer *replacement = mode & 1 ? renderer_create() : NULL;
     if (mode & 1) {
         g_assert_nonnull(replacement);
-        replacement->config.force_text = TRUE;
+        replacement->config.profile.protocol = (TRUE) ? RENDER_PROTOCOL_TEXT : RENDER_PROTOCOL_AUTO;
     }
     player->kitty_direct_image_id = 42;
     player->kitty_direct_image_present = TRUE;
@@ -3902,7 +3902,7 @@ static void test_direct_kitty_output_errors_and_detach(gconstpointer data) {
     if (mode == 3) {
         replacement = renderer_create();
         g_assert_nonnull(replacement);
-        replacement->config.force_text = TRUE;
+        replacement->config.profile.protocol = (TRUE) ? RENDER_PROTOCOL_TEXT : RENDER_PROTOCOL_AUTO;
         g_assert_cmpint(renderer_initialize(replacement, NULL), ==, ERROR_NONE);
     }
     ParkedWorkerCall worker;

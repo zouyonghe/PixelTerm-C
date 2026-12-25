@@ -196,7 +196,7 @@ void ui_clear_screen_for_refresh(const PixelTermApp *app) {
 }
 
 gboolean ui_clear_kitty_images(const PixelTermApp *app) {
-    if (!app || !app->force_kitty) {
+    if (!app || app->render_profile.protocol != RENDER_PROTOCOL_KITTY) {
         return TRUE;
     }
     // Delete all kitty image placements (quiet) so old images don't linger.

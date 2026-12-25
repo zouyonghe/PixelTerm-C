@@ -330,11 +330,11 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
     gchar *safe_group = sanitize_for_terminal(group);
 
     if (!app_config_read_boolean(key_file, group, "preload", path, &config->preload_enabled) ||
-        !app_config_read_boolean(key_file, group, "dither", path, &config->dither_enabled) ||
+        !app_config_read_boolean(key_file, group, "dither", path, &config->render_profile.dither_enabled) ||
         !app_config_read_boolean(key_file, group, "alt_screen", path, &config->alt_screen_enabled) ||
         !app_config_read_boolean(key_file, group, "clear_workaround", path,
                                  &config->clear_workaround_enabled) ||
-        !app_config_read_integer(key_file, group, "work_factor", path, 1, 9, &config->work_factor)) {
+        !app_config_read_integer(key_file, group, "work_factor", path, 1, 9, &config->render_profile.work_factor)) {
         g_free(safe_path);
         g_free(safe_group);
         return FALSE;
@@ -384,7 +384,7 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
             g_free(safe_group);
             return FALSE;
         }
-        config->text_symbol_mode = mode;
+        config->render_profile.text_symbol_mode = mode;
         g_free(value);
     }
 
@@ -408,7 +408,7 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
             g_free(safe_group);
             return FALSE;
         }
-        config->color_enhance = mode;
+        config->render_profile.color_enhance = mode;
         g_free(value);
     }
 
@@ -432,19 +432,19 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
             g_free(safe_group);
             return FALSE;
         }
-        config->kitty_transfer = mode;
+        config->render_profile.kitty_transfer = mode;
         g_free(value);
     }
 
     if (g_key_file_has_key(key_file, group, "gamma", NULL)) {
-        gdouble gamma = config->gamma;
+        gdouble gamma = config->render_profile.gamma;
         if (!app_config_read_double(key_file, group, "gamma", path, 0.0, 5.0, &gamma)) {
             g_free(safe_path);
             g_free(safe_group);
             return FALSE;
         }
-        config->gamma = gamma;
-        config->gamma_set = TRUE;
+        config->render_profile.gamma = gamma;
+        config->render_profile.gamma_set = TRUE;
     }
 
     g_free(safe_path);
@@ -753,10 +753,7 @@ static void app_config_apply_protocol_decision(AppConfig *config,
         return;
     }
 
-    config->force_text = protocol == TERMINAL_RESOLVED_PROTOCOL_TEXT;
-    config->force_sixel = protocol == TERMINAL_RESOLVED_PROTOCOL_SIXEL;
-    config->force_kitty = protocol == TERMINAL_RESOLVED_PROTOCOL_KITTY;
-    config->force_iterm2 = protocol == TERMINAL_RESOLVED_PROTOCOL_ITERM2;
+    config->render_profile.protocol = render_protocol_from_terminal(protocol);
 }
 
 void app_config_init(AppConfig *config) {
@@ -764,20 +761,20 @@ void app_config_init(AppConfig *config) {
         return;
     }
     config->preload_enabled = TRUE;
-    config->dither_enabled = FALSE;
     config->alt_screen_enabled = TRUE;
     config->clear_workaround_enabled = FALSE;
-    config->work_factor = 9;
-    config->gamma = 1.0;
-    config->gamma_set = FALSE;
+    config->render_profile.work_factor = 9;
+    config->render_profile.gamma = 1.0;
+    config->render_profile.gamma_set = FALSE;
     config->protocol_mode = APP_PROTOCOL_AUTO;
-    config->force_text = FALSE;
-    config->force_sixel = FALSE;
-    config->force_kitty = FALSE;
-    config->force_iterm2 = FALSE;
-    config->text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
-    config->color_enhance = COLOR_ENHANCE_OFF;
-    config->kitty_transfer = KITTY_TRANSFER_AUTO;
+    config->render_profile.protocol = RENDER_PROTOCOL_AUTO;
+    config->render_profile.dither_enabled = FALSE;
+    config->render_profile.work_factor = 9;
+    config->render_profile.gamma = 1.0;
+    config->render_profile.gamma_set = FALSE;
+    config->render_profile.text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
+    config->render_profile.color_enhance = COLOR_ENHANCE_OFF;
+    config->render_profile.kitty_transfer = KITTY_TRANSFER_AUTO;
 }
 
 ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *config) {
@@ -803,7 +800,7 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                 print_version();
                 return ERROR_VERSION_EXIT;
             case 'D': // -D option for dithering
-                config->dither_enabled = TRUE;
+                config->render_profile.dither_enabled = TRUE;
                 break;
             case 1000: { // --preload
                 gboolean value = TRUE;
@@ -818,7 +815,7 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                 break;
             }
             case 1001: // --dither
-                config->dither_enabled = TRUE;
+                config->render_profile.dither_enabled = TRUE;
                 break;
             case 1002: { // --alt-screen
                 gboolean value = FALSE;
@@ -849,7 +846,7 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                     fprintf(stderr, "Invalid --work-factor value: %ld (expected 1-9)\n", value);
                     return ERROR_INVALID_ARGS;
                 }
-                config->work_factor = (gint)value;
+                config->render_profile.work_factor = (gint)value;
                 break;
             }
             case 1005: { // --protocol
@@ -878,8 +875,8 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                     fprintf(stderr, "Invalid --gamma value: %.2f (expected >0 and <=5)\n", value);
                     return ERROR_INVALID_ARGS;
                 }
-                config->gamma = value;
-                config->gamma_set = TRUE;
+                config->render_profile.gamma = value;
+                config->render_profile.gamma_set = TRUE;
                 break;
             }
             case 1007: // --config
@@ -893,7 +890,7 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                     g_free(safe_value);
                     return ERROR_INVALID_ARGS;
                 }
-                config->text_symbol_mode = mode;
+                config->render_profile.text_symbol_mode = mode;
                 break;
             }
             case 1009: { // --color-enhance
@@ -905,7 +902,7 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                     g_free(safe_value);
                     return ERROR_INVALID_ARGS;
                 }
-                config->color_enhance = mode;
+                config->render_profile.color_enhance = mode;
                 break;
             }
             case 1010: { // --kitty-transfer
@@ -917,7 +914,7 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                     g_free(safe_value);
                     return ERROR_INVALID_ARGS;
                 }
-                config->kitty_transfer = mode;
+                config->render_profile.kitty_transfer = mode;
                 break;
             }
             case '?':

@@ -259,7 +259,7 @@ $(OBJDIR)/%.o: $(SRCDIR)/%.c $(BUILD_FLAGS_FILE) | $(OBJDIR)
 
 # Compile test sources
 $(OBJDIR)/test_%.o: tests/test_%.c $(BUILD_FLAGS_FILE) | $(OBJDIR)
-	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) $(INCLUDES) $(DEPFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -DPIXELTERM_TESTS $(INCLUDES) $(DEPFLAGS) -c $< -o $@
 
 # Build test executable
 $(TEST_TARGET): $(TEST_OBJECTS) $(TEST_LINK_OBJECTS) $(BUILD_FLAGS_FILE) | $(BINDIR)

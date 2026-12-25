@@ -268,7 +268,7 @@ static void test_kitty_player_uses_and_releases_terminal_reservation(gconstpoint
     g_assert_cmpuint(player->kitty_direct_image_id, ==, 0);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     if (GPOINTER_TO_INT(data)) {
-        player->renderer->config.force_kitty = FALSE;
+        player->renderer->config.profile.protocol = (FALSE) ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_AUTO;
         ChafaCanvasConfig *canvas_config = chafa_canvas_config_copy(player->renderer->canvas_config);
         chafa_canvas_config_set_pixel_mode(canvas_config, CHAFA_PIXEL_MODE_KITTY);
         renderer_set_canvas_config_for_test(player->renderer, canvas_config);

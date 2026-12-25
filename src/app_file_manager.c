@@ -503,16 +503,13 @@ static ErrorCode app_file_manager_open_image(PixelTermApp *app, const char *path
     app->video_player = NULL;
     MediaKind kind = media_classify(path);
     if (kind == MEDIA_KIND_ANIMATED_IMAGE && gif) {
-        app->gif_player = gif_player_new(app->render_work_factor, app->force_text,
-            app->force_sixel, app->force_kitty, app->force_iterm2, app->text_symbol_mode, app->gamma);
+        app->gif_player = gif_player_new(&app->render_profile);
         if (!app->gif_player) error = ERROR_MEMORY_ALLOC;
-        else gif_player_set_color_enhance(app->gif_player, app->color_enhance);
+        else gif_player_set_color_enhance(app->gif_player, app->render_profile.color_enhance);
     } else if (kind == MEDIA_KIND_VIDEO && video) {
-        app->video_player = video_player_new(app->render_work_factor, app->force_text,
-            app->force_sixel, app->force_kitty, app->force_iterm2, app->text_symbol_mode,
-            app->gamma, app->kitty_transfer);
+        app->video_player = video_player_new(&app->render_profile);
         if (!app->video_player) error = ERROR_MEMORY_ALLOC;
-        else video_player_set_color_enhance(app->video_player, app->color_enhance);
+        else video_player_set_color_enhance(app->video_player, app->render_profile.color_enhance);
     }
     if (error == ERROR_NONE) error = app_transition_mode(app, APP_MODE_SINGLE);
     if (error == ERROR_NONE) error = app_render_current_image(app);

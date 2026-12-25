@@ -909,7 +909,7 @@ static void test_gif_player_public_accessors(void) {
 
     g_assert_false(gif_player_is_loaded_file(player, "image.gif"));
     gif_player_set_color_enhance(player, COLOR_ENHANCE_VIVID);
-    g_assert_cmpint(player->renderer->config.color_enhance, ==, COLOR_ENHANCE_VIVID);
+    g_assert_cmpint(player->renderer->config.profile.color_enhance, ==, COLOR_ENHANCE_VIVID);
     player->filepath = g_strdup("image.gif");
     g_assert_true(gif_player_is_loaded_file(player, "image.gif"));
     g_assert_false(gif_player_is_loaded_file(player, "other.gif"));
@@ -1239,8 +1239,8 @@ static void test_real_gif_resume_software_clock(void) {
     player->kitty_animation_play_started_us = g_get_monotonic_time() - 130000;
     g_free(capture_output(pause_capture, player));
     g_free(capture_output(refresh_paused_capture, player));
-    player->renderer->config.force_kitty = FALSE;
-    player->renderer->config.force_text = TRUE;
+    player->renderer->config.profile.protocol = (FALSE) ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_AUTO;
+    player->renderer->config.profile.protocol = (TRUE) ? RENDER_PROTOCOL_TEXT : RENDER_PROTOCOL_AUTO;
     g_free(capture_output(play_capture, player));
     g_assert_cmpint(player->kitty_animation_play_started_us, >, 0);
     player->kitty_animation_play_started_us -= 200000;

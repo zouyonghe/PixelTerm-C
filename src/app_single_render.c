@@ -353,24 +353,12 @@ ErrorCode app_render_help_overlay(PixelTermApp *app) {
 }
 
 static void app_apply_info_overlay_render_mode(const PixelTermApp *app,
-                                               gboolean *force_text,
-                                               gboolean *force_sixel,
-                                               gboolean *force_kitty,
-                                               gboolean *force_iterm2) {
+                                               RenderProfile *profile) {
     if (!app || (!app->info_visible && !app->help_visible)) {
         return;
     }
-    if (force_text) {
-        *force_text = TRUE;
-    }
-    if (force_sixel) {
-        *force_sixel = FALSE;
-    }
-    if (force_kitty) {
-        *force_kitty = FALSE;
-    }
-    if (force_iterm2) {
-        *force_iterm2 = FALSE;
+    if (profile) {
+        profile->protocol = RENDER_PROTOCOL_TEXT;
     }
 }
 
@@ -777,25 +765,15 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
             .max_width = target_width,
             .max_height = target_height,
             .preserve_aspect_ratio = TRUE,
-            .dither = app->dither_enabled,
+            .dither = app->render_profile.dither_enabled,
             .color_space = CHAFA_COLOR_SPACE_RGB,
-            .work_factor = app->render_work_factor,
-            .force_text = app->force_text,
-            .force_sixel = app->force_sixel,
-            .force_kitty = app->force_kitty,
-            .force_iterm2 = app->force_iterm2,
-            .text_symbol_mode = app->text_symbol_mode,
-            .gamma = app->gamma,
-            .color_enhance = app->color_enhance,
-            .dither_mode = app->dither_enabled ? CHAFA_DITHER_MODE_ORDERED : CHAFA_DITHER_MODE_NONE,
+            .profile = app->render_profile,
+            .dither_mode = app->render_profile.dither_enabled ? CHAFA_DITHER_MODE_ORDERED : CHAFA_DITHER_MODE_NONE,
             .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
             .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
         };
         app_apply_info_overlay_render_mode(app,
-                                           &config.force_text,
-                                           &config.force_sixel,
-                                           &config.force_kitty,
-                                           &config.force_iterm2);
+                                           &config.profile);
 
         ErrorCode error = APP_SINGLE_RENDER_CALL(renderer_initialize,
                                                  renderer_initialize,
@@ -854,25 +832,15 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
                 .max_width = target_width,
                 .max_height = target_height, // Normal: use almost full height, Info: reserve space
                 .preserve_aspect_ratio = TRUE,
-                .dither = app->dither_enabled,
+                .dither = app->render_profile.dither_enabled,
                 .color_space = CHAFA_COLOR_SPACE_RGB,
-                .work_factor = app->render_work_factor,
-                .force_text = app->force_text,
-                .force_sixel = app->force_sixel,
-                .force_kitty = app->force_kitty,
-                .force_iterm2 = app->force_iterm2,
-                .text_symbol_mode = app->text_symbol_mode,
-                .gamma = app->gamma,
-                .color_enhance = app->color_enhance,
-                .dither_mode = app->dither_enabled ? CHAFA_DITHER_MODE_ORDERED : CHAFA_DITHER_MODE_NONE,
+                .profile = app->render_profile,
+                .dither_mode = app->render_profile.dither_enabled ? CHAFA_DITHER_MODE_ORDERED : CHAFA_DITHER_MODE_NONE,
                 .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
                 .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
             };
             app_apply_info_overlay_render_mode(app,
-                                               &config.force_text,
-                                               &config.force_sixel,
-                                               &config.force_kitty,
-                                               &config.force_iterm2);
+                                               &config.profile);
 
             ErrorCode error = APP_SINGLE_RENDER_CALL(renderer_initialize,
                                                      renderer_initialize,
