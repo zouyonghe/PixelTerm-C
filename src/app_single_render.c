@@ -1,18 +1,20 @@
-#include "app.h"
-#include "app_media_session.h"
-#include "renderer.h"
-#include "preloader.h"
-#include "media_utils.h"
-#include "text_utils.h"
-#include "preload_control.h"
-#include "grid_render.h"
-#include "pixbuf_utils.h"
-#include "app_single_render_internal.h"
-#include "app_single_render_test_internal.h"
-#include "ui_render_utils.h"
-#include "terminal_output.h"
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <math.h>
+
+#include "app.h"
+#include "app_media_session.h"
+#include "app_single_render_internal.h"
+#include "app_single_render_test_internal.h"
+#include "grid_render.h"
+#include "media_playback.h"
+#include "media_utils.h"
+#include "pixbuf_utils.h"
+#include "preload_control.h"
+#include "preloader.h"
+#include "renderer.h"
+#include "terminal_output.h"
+#include "text_utils.h"
+#include "ui_render_utils.h"
 
 static const AppSingleRenderTestHooks *app_single_render_test_hooks = NULL;
 enum { VIDEO_TIMELINE_ROWS = 2 };
@@ -621,9 +623,13 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
                 return overlay_error;
             }
         } else if (app->video_player) {
-            ErrorCode play_result = app->preserve_media_pause_on_redraw ?
-                APP_SINGLE_RENDER_CALL(video_player_refresh_paused_frame, video_player_refresh_paused_frame, app->video_player) :
-                APP_SINGLE_RENDER_CALL(video_player_play, video_player_play, app->video_player);
+            MediaPlayback playback = media_playback_for_video(app->video_player);
+            ErrorCode play_result =
+                app->preserve_media_pause_on_redraw
+                    ? APP_SINGLE_RENDER_CALL(video_player_refresh_paused_frame,
+                                             playback.vtable->refresh_paused_frame, playback.player)
+                    : APP_SINGLE_RENDER_CALL(video_player_play, playback.vtable->play,
+                                             playback.player);
             app->needs_redraw = play_result != ERROR_NONE;
             if (play_result != ERROR_NONE) {
                 APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
@@ -647,9 +653,12 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
     gint image_height = 0;
 
     if (gif_is_animated && app->gif_player && !overlay_visible) {
-        ErrorCode play_result = app->preserve_media_pause_on_redraw ?
-            APP_SINGLE_RENDER_CALL(gif_player_refresh_paused_frame, gif_player_refresh_paused_frame, app->gif_player) :
-            APP_SINGLE_RENDER_CALL(gif_player_play, gif_player_play, app->gif_player);
+        MediaPlayback playback = media_playback_for_gif(app->gif_player);
+        ErrorCode play_result =
+            app->preserve_media_pause_on_redraw
+                ? APP_SINGLE_RENDER_CALL(gif_player_refresh_paused_frame,
+                                         playback.vtable->refresh_paused_frame, playback.player)
+                : APP_SINGLE_RENDER_CALL(gif_player_play, playback.vtable->play, playback.player);
         if (play_result == ERROR_OUTPUT_IO) {
             APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
             return play_result;

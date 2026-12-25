@@ -1,5 +1,7 @@
 #include "app_media_session.h"
 
+#include "media_playback.h"
+
 static gboolean app_media_kind_is_valid(MediaKind active_kind) {
     return active_kind >= MEDIA_KIND_UNKNOWN && active_kind < MEDIA_KIND_COUNT;
 }
@@ -21,11 +23,13 @@ ErrorCode app_media_stop_inactive_players(PixelTermApp *app, MediaKind active_ki
     }
 
     ErrorCode result = ERROR_NONE;
-    if (app->gif_player && !keep_gif) {
-        result = gif_player_stop(app->gif_player);
+    MediaPlayback gif = media_playback_for_gif(app->gif_player);
+    MediaPlayback video = media_playback_for_video(app->video_player);
+    if (gif.player && !keep_gif) {
+        result = gif.vtable->stop(gif.player);
     }
-    if (app->video_player && !keep_video) {
-        ErrorCode stopped = video_player_stop(app->video_player);
+    if (video.player && !keep_video) {
+        ErrorCode stopped = video.vtable->stop(video.player);
         if (result == ERROR_NONE) result = stopped;
     }
     return result;

@@ -10,6 +10,7 @@
 #include "gif_player.h"
 #include "gif_player_test_internal.h"
 #include "kitty_graphics.h"
+#include "media_playback.h"
 #include "process_env.h"
 #include "render_profile_fixture.h"
 #include "renderer_test_internal.h"
@@ -1620,6 +1621,9 @@ static void test_seek_relative_after_eof_stops_parked_workers_before_preview(voi
     g_assert_true(video_player_finalize_pending_eof_for_test(player));
     g_assert_true(player->eof_ended);
 
+    MediaPlayback playback = media_playback_for_video(player);
+    g_assert_true(playback.vtable->has_ended(player));
+    g_assert_true(playback.vtable->can_seek(player));
     player->worker_thread = start_parked_worker_for_test("parked-decode-seek-test", &decode_call, player);
     player->render_workers[0] = start_parked_worker_for_test("parked-render-a-seek-test", &render_a_call, player);
     player->render_workers[1] = start_parked_worker_for_test("parked-render-b-seek-test", &render_b_call, player);
@@ -1633,7 +1637,8 @@ static void test_seek_relative_after_eof_stops_parked_workers_before_preview(voi
     seek_preview_hook_frame_pts_offset_ms = 0;
     video_player_set_seek_preview_hook_for_test(test_seek_preview_hook);
 
-    g_assert_cmpint(video_player_seek_relative_ms(player, 1000), ==, ERROR_NONE);
+    g_assert_cmpint(playback.vtable->seek(playback.player, 1000), ==, ERROR_NONE);
+    g_assert_false(playback.vtable->has_ended(player));
     g_assert_cmpint(seek_preview_hook_call_count, ==, 1);
     g_assert_cmpint(seek_preview_hook_target_ms, ==, 5000);
     g_assert_cmpint(seek_preview_hook_return_count, ==, 1);

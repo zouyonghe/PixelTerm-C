@@ -4,6 +4,7 @@
 #include "app_media_session.h"
 #include "app_render.h"
 #include "app_runtime.h"
+#include "media_playback.h"
 #include "render_profile_fixture.h"
 #include "terminal_output.h"
 #include "test_output_stream.h"
@@ -307,6 +308,26 @@ static void test_static_image_stops_all_players(void) {
     destroy_test_players(&app);
 }
 
+static void test_media_playback_capabilities(void) {
+    PixelTermApp app = {0};
+    if (!init_test_players(&app)) {
+        g_test_skip("media players unavailable");
+        return;
+    }
+    MediaPlayback gif = media_playback_for_gif(app.gif_player);
+    MediaPlayback video = media_playback_for_video(app.video_player);
+    g_assert_false(gif.vtable->can_seek(gif.player));
+    g_assert_false(video.vtable->can_seek(video.player));
+    g_assert_false(gif.vtable->has_ended(gif.player));
+    g_assert_false(video.vtable->has_ended(video.player));
+    g_assert_cmpint(gif.vtable->seek(gif.player, 1000), ==, ERROR_INVALID_ARGS);
+    g_assert_cmpint(gif.vtable->cycle_protocol(gif.player, NULL), ==, ERROR_INVALID_ARGS);
+    gboolean redraw = FALSE;
+    g_assert_cmpint(video.vtable->cycle_protocol(video.player, &redraw), ==, ERROR_NONE);
+    g_assert_true(redraw);
+    destroy_test_players(&app);
+}
+
 void register_app_media_session_tests(void) {
     g_test_add_data_func("/app_media_session/output/video_stop_aborts_render", NULL, test_failed_stop_is_reported_before_render);
     g_test_add_data_func("/app_media_session/output/gif_stop_aborts_render", GINT_TO_POINTER(1), test_failed_stop_is_reported_before_render);
@@ -332,4 +353,5 @@ void register_app_media_session_tests(void) {
                     test_video_keeps_video_and_stops_gif);
     g_test_add_func("/app_media_session/static_image/stops_all_players",
                     test_static_image_stops_all_players);
+    g_test_add_func("/app_media_session/playback/capabilities", test_media_playback_capabilities);
 }

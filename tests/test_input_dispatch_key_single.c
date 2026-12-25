@@ -5,6 +5,7 @@
 
 #include "input_dispatch_key_modes_internal.h"
 #include "input_dispatch_test_support.h"
+#include "media_playback.h"
 #include "render_profile_fixture.h"
 #include "terminal_output.h"
 #include "test_output_stream.h"
@@ -18,7 +19,7 @@ static ErrorCode resume_result;
 static gboolean protocol_order_spy_enabled;
 static ErrorCode protocol_stop_result;
 static gint protocol_stop_calls, protocol_clear_calls;
-static ErrorCode protocol_stop_spy(VideoPlayer *player) {
+static ErrorCode protocol_stop_spy(void *player) {
     if (!protocol_order_spy_enabled) return video_player_stop(player);
     protocol_stop_calls++;
     if (protocol_stop_result != ERROR_NONE) return protocol_stop_result;
@@ -30,10 +31,19 @@ static gboolean protocol_clear_spy(const PixelTermApp *app) {
     g_assert_false(video_player_is_playing(app->video_player));
     return FALSE;
 }
-static ErrorCode resume_spy(VideoPlayer *player) {
+static ErrorCode resume_spy(void *player) {
     resume_calls++;
     return resume_result != ERROR_NONE ? resume_result : video_player_play(player);
 }
+static MediaPlayback playback_spy(VideoPlayer *player) {
+    static MediaPlaybackVTable ops;
+    MediaPlayback playback = media_playback_for_video(player);
+    ops = *playback.vtable;
+    ops.stop = protocol_stop_spy;
+    ops.play = resume_spy;
+    return (MediaPlayback){player, &ops};
+}
+
 static ErrorCode scale_render_spy(PixelTermApp *app) {
     (void)app;
     scale_render_calls++;
@@ -43,8 +53,7 @@ static ErrorCode scale_render_spy(PixelTermApp *app) {
 /* Compile the dispatch boundary with an entry spy: a failed output flush can
  * otherwise hide an accidental call before renderer hooks are reached. */
 #define app_render_current_image scale_render_spy
-#define video_player_play resume_spy
-#define video_player_stop protocol_stop_spy
+#define media_playback_for_video playback_spy
 #define ui_clear_kitty_images protocol_clear_spy
 #define input_dispatch_handle_key_press_single spy_handle_key_press_single
 #define input_dispatch_key_modes_toggle_video_playback spy_toggle_video_playback
@@ -54,8 +63,7 @@ static ErrorCode scale_render_spy(PixelTermApp *app) {
 #define input_dispatch_scroll_video_seek spy_scroll_video_seek
 #include "../src/input_dispatch_key_single.c"
 #undef app_render_current_image
-#undef video_player_play
-#undef video_player_stop
+#undef media_playback_for_video
 #undef ui_clear_kitty_images
 #undef input_dispatch_handle_key_press_single
 #undef input_dispatch_key_modes_toggle_video_playback

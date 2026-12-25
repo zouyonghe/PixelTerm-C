@@ -1,17 +1,17 @@
-#include "input_dispatch_key_modes_internal.h"
-#include "input_dispatch_helpers.h"
-
-#include "input_dispatch_media_internal.h"
 #include "app_mode_transaction_internal.h"
-#include "ui_render_utils.h"
 #include "app_preview_transaction_internal.h"
+#include "input_dispatch_helpers.h"
+#include "input_dispatch_key_modes_internal.h"
+#include "input_dispatch_media_internal.h"
+#include "media_playback.h"
 #include "terminal_output.h"
+#include "ui_render_utils.h"
 
 static const gint64 k_protocol_toggle_debounce_us = 150000;
 static gint64 g_last_protocol_toggle_us = 0;
 static const gdouble k_video_scale_step = 0.1;
 static const gint64 k_video_seek_step_ms = 5000;
-static InputDispatchVideoSeekFunc g_video_seek_func = video_player_seek_relative_ms;
+static InputDispatchVideoSeekFunc g_video_seek_func;
 static void handle_single_media_navigation(PixelTermApp *app,
                                            InputHandler *input_handler,
                                            ErrorCode (*navigate)(PixelTermApp *app),
@@ -65,7 +65,7 @@ static void drain_queued_video_seek_repeats(PixelTermApp *app,
 }
 
 void input_dispatch_key_single_set_video_seek_for_test(InputDispatchVideoSeekFunc func) {
-    g_video_seek_func = func ? func : video_player_seek_relative_ms;
+    g_video_seek_func = func;
 }
 
 gint64 input_dispatch_key_single_get_video_seek_step_ms_for_test(void) {
@@ -79,10 +79,11 @@ void input_dispatch_key_modes_toggle_video_playback(PixelTermApp *app) {
     if (!input_dispatch_current_is_video(app)) {
         return;
     }
-    if (video_player_is_playing(app->video_player)) {
-        video_player_pause(app->video_player);
-    } else if (video_player_has_video(app->video_player)) {
-        input_dispatch_record_output_error(app, video_player_play(app->video_player));
+    MediaPlayback playback = media_playback_for_video(app->video_player);
+    if (playback.vtable->is_playing(playback.player)) {
+        playback.vtable->pause(playback.player);
+    } else if (playback.vtable->has_media(playback.player)) {
+        input_dispatch_record_output_error(app, playback.vtable->play(playback.player));
     }
 }
 
@@ -140,14 +141,16 @@ static void handle_video_scale_change(PixelTermApp *app, gdouble delta) {
     if (next_scale == app->video_scale) {
         return;
     }
-    gboolean was_playing = app->video_player && video_player_is_playing(app->video_player);
-    if (app->video_player) {
-        if (input_dispatch_record_output_error(app, video_player_stop(app->video_player)) != ERROR_NONE) return;
+    MediaPlayback video = media_playback_for_video(app->video_player);
+    gboolean was_playing = video.player && video.vtable->is_playing(video.player);
+    if (video.player) {
+        if (input_dispatch_record_output_error(app, video.vtable->stop(video.player)) != ERROR_NONE)
+            return;
     }
     app->video_scale = next_scale;
     if (input_dispatch_record_output_error(app, app_render_current_image(app)) != ERROR_NONE) return;
     if (was_playing && app->video_player) {
-        input_dispatch_record_output_error(app, video_player_play(app->video_player));
+        input_dispatch_record_output_error(app, video.vtable->play(app->video_player));
     }
 }
 
@@ -156,11 +159,12 @@ static void handle_video_protocol_toggle(PixelTermApp *app) {
         return;
     }
 
-    gboolean was_playing = video_player_is_playing(app->video_player);
     VideoPlayer *player = app->video_player;
+    MediaPlayback playback = media_playback_for_video(player);
+    gboolean was_playing = playback.vtable->is_playing(player);
     gboolean redraw = video_player_protocol_cycle_needs_redraw(player);
     if (was_playing) {
-        if (input_dispatch_record_output_error(app, video_player_stop(app->video_player)) != ERROR_NONE) {
+        if (input_dispatch_record_output_error(app, playback.vtable->stop(player)) != ERROR_NONE) {
             return;
         }
     }
@@ -171,28 +175,27 @@ static void handle_video_protocol_toggle(PixelTermApp *app) {
     }
     if ((was_playing || redraw) &&
         input_dispatch_record_output_error(app, video_player_clear_render_area(player)) != ERROR_NONE) return;
-    if (input_dispatch_record_output_error(app, video_player_cycle_protocol_checked(player, &redraw)) != ERROR_NONE)
+    if (input_dispatch_record_output_error(
+            app, playback.vtable->cycle_protocol(playback.player, &redraw)) != ERROR_NONE)
         return;
 
     if (was_playing) {
-        input_dispatch_record_output_error(app, video_player_play(app->video_player));
+        input_dispatch_record_output_error(app, playback.vtable->play(player));
     } else if (redraw) {
-        input_dispatch_record_output_error(app, video_player_refresh_paused_frame(player));
+        input_dispatch_record_output_error(app, playback.vtable->refresh_paused_frame(player));
     }
-}
-
-static gboolean can_handle_video_seek(const PixelTermApp *app) {
-    return app && input_dispatch_current_is_video(app) && app->video_player &&
-           video_player_has_video(app->video_player);
 }
 
 static gboolean handle_video_seek(PixelTermApp *app, gint64 delta_ms, ErrorCode *result) {
-    if (!can_handle_video_seek(app)) {
+    if (!app || !input_dispatch_current_is_video(app) || !app->video_player) {
         return FALSE;
     }
-    if (!g_video_seek_func) return FALSE;
-
-    *result = input_dispatch_record_output_error(app, g_video_seek_func(app->video_player, delta_ms));
+    MediaPlayback playback = media_playback_for_video(app->video_player);
+    if (!playback.vtable->can_seek(playback.player))
+        return FALSE;
+    *result = input_dispatch_record_output_error(
+        app, g_video_seek_func ? g_video_seek_func(app->video_player, delta_ms)
+                               : playback.vtable->seek(playback.player, delta_ms));
     if (*result == ERROR_NONE) {
         app->video_progress_dirty = TRUE;
     }
