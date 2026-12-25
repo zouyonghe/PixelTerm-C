@@ -119,8 +119,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: amd64
-            runs-on: macos-15-intel
           - arch: arm64
             runs-on: macos-15 # Standard arm64 runner; hosted pool capacity can still cause queues.
     steps:
@@ -137,26 +135,18 @@ jobs:
         set -euo pipefail
         bash scripts/validate_release_version.sh "${RELEASE_VERSION}"
         mkdir -p release-${{ matrix.arch }}
-        
-        if [ '${{ matrix.arch }}' = amd64 ]; then
-          export PATH="/opt/local/bin:${PATH}"
-          export PKG_CONFIG_PATH=/opt/local/lib/pkgconfig:/opt/local/share/pkgconfig
-          bash scripts/install_macos_intel_deps.sh
-          # MacPorts installs MuPDF outside the Makefile's Homebrew fallback paths.
-          export MUPDF_PREFIX=/opt/local
-        else
-          for dep in pkgconf glib gdk-pixbuf chafa ffmpeg mupdf; do
-            if ! brew list --formula --versions "${dep}" >/dev/null 2>&1; then
-              brew install "${dep}"
-            fi
-          done
-          export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/share/pkgconfig"
-        fi
+
+        for dep in pkgconf glib gdk-pixbuf chafa ffmpeg mupdf; do
+          if ! brew list --formula --versions "${dep}" >/dev/null 2>&1; then
+            brew install "${dep}"
+          fi
+        done
+        export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/share/pkgconfig"
 
         # Build PixelTerm-C
         make clean
         make VERSION="${RELEASE_VERSION}"
-        # Both macOS packages must include book support.
+        # The macOS package must include book support.
         otool -L bin/pixelterm | grep -F 'libmupdf'
         make VERSION="${RELEASE_VERSION}" EXTRA_CFLAGS=-Werror test
         if command -v strip >/dev/null; then
@@ -341,8 +331,6 @@ jobs:
           pixelterm-amd64-linux
           pixelterm-arm64-linux.tar.gz
           pixelterm-arm64-linux
-          pixelterm-amd64-macos.tar.gz
-          pixelterm-amd64-macos
           pixelterm-arm64-macos.tar.gz
           pixelterm-arm64-macos
 

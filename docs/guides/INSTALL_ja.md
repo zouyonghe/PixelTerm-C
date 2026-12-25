@@ -11,19 +11,20 @@
 | 環境 | ビルド環境 | 確認事項 |
 | --- | --- | --- |
 | macOS · Apple Silicon | Homebrew | ライブラリの場所： `/opt/homebrew` |
-| macOS · Intel | MacPorts | ライブラリの場所： `/opt/local/lib` |
+| macOS · Intel | ソースビルドのみ | v1.9.0 以降、ビルド済みバイナリの配布を終了 |
 | Linux · amd64 | Arch Linux | 他のディストリビューションではライブラリのバージョンを確認してください。 |
 | Linux · arm64 | Arch Linux ARM | v1.9.0 は MuPDF 非対応です。動画は再生できます。 |
 
-### Intel Mac と Homebrew
+### Intel Mac について
 
-Intel 向けのビルド環境で、Homebrew が Python 3.15 のリンクを作成する際に既存の Python と競合したため、配布用のビルドを MacPorts に切り替えました。Chafa はソースからビルドし、`/opt/local` にインストールします。配布バイナリは `/usr/local` にある Homebrew のライブラリを参照しません。必要な依存関係を用意できる場合は、Homebrew でのローカルビルドも試せます。
+**v1.9.0** 以降、Intel（`amd64`）macOS 向けのビルド済みバイナリは CI で配布していません。Homebrew が Intel macOS を Tier 3 に移行して主要依存パッケージの bottle 提供を終了し、MacPorts の Intel 向けビルド済みアーカイブもポート更新に遅れやすいためです。Intel Mac では必要なライブラリを用意したうえでソースからビルドしてください。
+
+過去のビルド済みリリース：
 
 - **v1.8.15** · Intel 版は `/usr/local` の Homebrew ライブラリを使います。
-- **v1.8.16 / v1.8.17** · Intel 版は `/opt/local/lib` を使います。最初に公開された v1.8.17 の Intel 版には閲覧機能が含まれず、MuPDF を追加するだけでは有効になりません。PDF、EPUB、CBZ を読むには MuPDF を用意してソースからビルドしてください。
-- **v1.9.0+** · Intel 版は `/opt/local/lib` を使い、MuPDF による電子書籍閲覧に対応しています。
+- **v1.8.16 / v1.8.17** · Intel 版は `/opt/local/lib` の MacPorts ライブラリを使います。最初に公開された v1.8.17 の Intel 版には閲覧機能が含まれず、MuPDF を追加するだけでは有効になりません。PDF、EPUB、CBZ を読むには MuPDF を用意してソースからビルドしてください。
 
-[Homebrew のサポート区分](https://docs.brew.sh/Support-Tiers) · [ビルドログ](https://github.com/zouyonghe/PixelTerm-C/actions/runs/50630702888)
+[Homebrew のサポート区分](https://docs.brew.sh/Support-Tiers)
 
 ## スクリプトでインストール
 
@@ -52,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 
 | | amd64 | arm64 |
 | --- | --- | --- |
-| macOS | `pixelterm-amd64-macos` | `pixelterm-arm64-macos` |
+| macOS | —（ソースからビルド） | `pixelterm-arm64-macos` |
 | Linux | `pixelterm-amd64-linux` | `pixelterm-arm64-linux` |
 
 ```bash

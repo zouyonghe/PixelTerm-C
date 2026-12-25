@@ -127,8 +127,23 @@ class InstallScriptCLITest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, msg=result.stderr)
         self.assertEqual(result.stdout.strip(), "pixelterm-arm64-linux")
 
-    def test_selects_macos_amd64_release_asset(self) -> None:
+    def test_rejects_macos_amd64_for_latest_release(self) -> None:
         result = run_script(
+            "--print-asset-name",
+            env={
+                "PIXELTERM_INSTALL_UNAME_S": "Darwin",
+                "PIXELTERM_INSTALL_UNAME_M": "x86_64",
+            },
+        )
+
+        self.assertEqual(result.returncode, 1, msg=result.stdout)
+        self.assertIn("Intel macOS (amd64)", result.stderr)
+        self.assertIn("build from source", result.stderr)
+
+    def test_selects_macos_amd64_release_asset_for_pinned_legacy_version(self) -> None:
+        result = run_script(
+            "--version",
+            "v1.8.15",
             "--print-asset-name",
             env={
                 "PIXELTERM_INSTALL_UNAME_S": "Darwin",

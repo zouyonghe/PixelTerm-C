@@ -11,19 +11,20 @@
 | 平台 | 发布包构建环境 | 注意事项 |
 | --- | --- | --- |
 | macOS · Apple Silicon | Homebrew | 库路径为 `/opt/homebrew` |
-| macOS · Intel | MacPorts | 库路径为 `/opt/local/lib` |
+| macOS · Intel | 仅支持源码构建 | 自 v1.9.0 起不再提供预编译二进制 |
 | Linux · amd64 | Arch Linux | 其他发行版请核对库版本。 |
 | Linux · arm64 | Arch Linux ARM | v1.9.0 预编译版未启用 MuPDF，仍支持视频播放。 |
 
-### Intel Mac 与 Homebrew
+### Intel Mac 说明
 
-Intel 构建机上，Homebrew 安装 Python 3.15 时与预装的 Python 发生链接冲突，因此发布流程改用 MacPorts，并将 Chafa 从源码编译安装到 `/opt/local`。Homebrew 在 `/usr/local` 下安装的库无法直接满足预编译程序的路径要求。如果依赖仍可用，可以尝试用 Homebrew 在本机编译。
+自 **v1.9.0** 起，PixelTerm-C 不再通过 CI 发布 Intel（`amd64`）macOS 预编译二进制。Homebrew 已将 Intel macOS 降级为 Tier 3 且不再为核心依赖提供预编译 bottle，MacPorts 的 Intel 预编译归档也经常滞后于端口更新。Intel Mac 用户请在本地准备好依赖后从源码构建。
+
+历史预编译版本说明：
 
 - **v1.8.15** · Intel 版使用 `/usr/local` 下的 Homebrew 库。
-- **v1.8.16 / v1.8.17** · 已发布的 Intel 版使用 `/opt/local/lib`。v1.8.17 最初发布的 Intel 版未编入阅读功能，单独安装 MuPDF 无法启用。要阅读 PDF、EPUB 或 CBZ，请安装 MuPDF 并从源码构建。
-- **v1.9.0+** · 已发布的 Intel 版使用 `/opt/local/lib`，并包含 MuPDF 电子书阅读支持。
+- **v1.8.16 / v1.8.17** · 已发布的 Intel 版使用 `/opt/local/lib` 下的 MacPorts 库。v1.8.17 最初发布的 Intel 版未编入阅读功能，单独安装 MuPDF 无法启用。要阅读 PDF、EPUB 或 CBZ，请安装 MuPDF 并从源码构建。
 
-[Homebrew 支持政策](https://docs.brew.sh/Support-Tiers) · [构建日志](https://github.com/zouyonghe/PixelTerm-C/actions/runs/50630702888)
+[Homebrew 支持政策](https://docs.brew.sh/Support-Tiers)
 
 ## 使用脚本安装
 
@@ -52,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 
 | | amd64 | arm64 |
 | --- | --- | --- |
-| macOS | `pixelterm-amd64-macos` | `pixelterm-arm64-macos` |
+| macOS | —（请从源码构建） | `pixelterm-arm64-macos` |
 | Linux | `pixelterm-amd64-linux` | `pixelterm-arm64-linux` |
 
 ```bash

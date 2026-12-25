@@ -111,6 +111,12 @@ release_asset_name() {
   os_name="$(detect_os_name)"
   arch_name="$(detect_arch_name)"
 
+  if [ "${os_name}" = "macos" ] && [ "${arch_name}" = "amd64" ]; then
+    if [ -z "${RELEASE_VERSION}" ] || [ "${RELEASE_VERSION}" = "latest" ]; then
+      die "Prebuilt Intel macOS (amd64) binaries are no longer published starting with v1.9.0; build from source or pass --version <older-tag> (for example --version v1.8.15)"
+    fi
+  fi
+
   printf 'pixelterm-%s-%s\n' "${arch_name}" "${os_name}"
 }
 

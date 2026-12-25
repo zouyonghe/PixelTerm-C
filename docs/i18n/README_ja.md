@@ -25,7 +25,7 @@
 
 ## インストール
 
-**macOS · Linux** &nbsp; `amd64` / `arm64`
+**macOS** `arm64` · **Linux** `amd64` / `arm64`
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
