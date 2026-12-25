@@ -316,4 +316,10 @@ ErrorCode video_player_get_dimensions(const gchar *filepath, gint *width, gint *
 ErrorCode video_player_get_first_frame(const gchar *filepath, guint8 **pixels, gint *width,
                                        gint *height, gint *rowstride);
 
+/* Fit the first RGBA frame within positive pixel bounds without upscaling.
+ * A nonpositive bound requests the original size. Free pixels with av_free(). */
+ErrorCode video_player_get_first_frame_at_scale(const gchar *filepath, gint max_width,
+                                                gint max_height, guint8 **pixels, gint *width,
+                                                gint *height, gint *rowstride);
+
 #endif  // VIDEO_PLAYER_H

@@ -41,7 +41,8 @@ struct SwsContext *video_player_create_sws_context(const AVCodecContext *codec_c
         return NULL;
     }
 
-    if (!video_player_dimensions_within_limits(width, height)) {
+    if (!video_player_dimensions_within_limits(codec_context->width, codec_context->height) ||
+        !video_player_dimensions_within_limits(width, height)) {
         return NULL;
     }
 
@@ -73,9 +74,9 @@ struct SwsContext *video_player_create_sws_context(const AVCodecContext *codec_c
         return NULL;
     }
 
-    struct SwsContext *sws_context = sws_getContext(width, height, src_pix_fmt,
-                                                     width, height, AV_PIX_FMT_RGBA,
-                                                     SWS_BILINEAR, NULL, NULL, NULL);
+    struct SwsContext *sws_context =
+        sws_getContext(codec_context->width, codec_context->height, src_pix_fmt, width, height,
+                       AV_PIX_FMT_RGBA, SWS_BILINEAR, NULL, NULL, NULL);
     if (!sws_context) {
         return NULL;
     }

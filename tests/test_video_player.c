@@ -3066,6 +3066,9 @@ static void test_create_sws_context_rejects_invalid_dimensions(void) {
     AVCodecContext codec_context = {0};
     codec_context.pix_fmt = AV_PIX_FMT_YUV420P;
 
+    g_assert_null(video_player_create_sws_context(&codec_context, 10, 10));
+    codec_context.width = 16;
+    codec_context.height = 16;
     g_assert_null(video_player_create_sws_context(&codec_context, 0, 10));
     g_assert_null(video_player_create_sws_context(&codec_context, 10, 0));
     g_assert_null(video_player_create_sws_context(&codec_context, -1, 10));
@@ -3073,7 +3076,7 @@ static void test_create_sws_context_rejects_invalid_dimensions(void) {
 }
 
 static void test_create_sws_context_rejects_invalid_pixel_formats(void) {
-    AVCodecContext codec_context = {0};
+    AVCodecContext codec_context = {.width = 16, .height = 16};
     const enum AVPixelFormat formats[] = {
         AV_PIX_FMT_NONE,
         (enum AVPixelFormat)-2,
@@ -3088,7 +3091,7 @@ static void test_create_sws_context_rejects_invalid_pixel_formats(void) {
 }
 
 static void test_create_sws_context_accepts_supported_pixel_formats(void) {
-    AVCodecContext codec_context = {0};
+    AVCodecContext codec_context = {.width = 16, .height = 16};
     const enum AVPixelFormat formats[] = {
         AV_PIX_FMT_YUV420P,
         AV_PIX_FMT_RGBA,
@@ -4271,7 +4274,45 @@ static void test_refresh_paused_frame_submits_without_playing(void) {
     renderer_destroy(expected_renderer);
 }
 
+static void test_first_frame_bounds(void) {
+    /* A dark top half and bright bottom half distinguish scaling from cropping. */
+    const gchar header[] = "YUV4MPEG2 W16 H8 F25:1 Ip A1:1 C420jpeg\nFRAME\n";
+    gchar video[sizeof(header) - 1 + 16 * 8 * 3 / 2];
+    memcpy(video, header, sizeof(header) - 1);
+    gchar *y = video + sizeof(header) - 1;
+    memset(y, 16, 64);
+    memset(y + 64, 235, 64);
+    memset(y + 128, 128, 64);
+    gchar *path = NULL;
+    gint fd = g_file_open_tmp("pixelterm-first-XXXXXX.y4m", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_test_queue_destroy(remove_path, path);
+    g_assert_true(g_file_set_contents(path, video, sizeof(video), NULL));
+    guint8 *pixels = NULL;
+    gint w, h, stride;
+    g_assert_cmpint(video_player_get_first_frame(path, &pixels, &w, &h, &stride), ==, ERROR_NONE);
+    av_free(pixels);
+    g_assert_cmpint(w, ==, 16);
+    g_assert_cmpint(h, ==, 8);
+    const gint bounds[][4] = {{8, 8, 8, 4}, {16, 3, 6, 3}, {32, 16, 16, 8}, {0, 3, 16, 8}};
+    for (guint i = 0; i < G_N_ELEMENTS(bounds); i++) {
+        gint tw, th;
+        g_assert_cmpint(video_player_get_first_frame_at_scale(path, bounds[i][0], bounds[i][1],
+                                                              &pixels, &tw, &th, &stride),
+                        ==, ERROR_NONE);
+        g_assert_cmpint(tw, ==, bounds[i][2]);
+        g_assert_cmpint(th, ==, bounds[i][3]);
+        g_assert_cmpint(stride, >=, tw * 4);
+        g_assert_cmpuint(pixels[0], <, 64);
+        g_assert_cmpuint(pixels[(th - 1) * stride], >, 192);
+        g_assert_cmpuint(pixels[(th - 1) * stride + tw * 4 - 1], ==, 255);
+        av_free(pixels);
+    }
+}
+
 void register_video_player_tests(void) {
+    g_test_add_func("/video_player/first_frame/bounds", test_first_frame_bounds);
     g_test_add_data_func("/video_player/idle_worker/detach", GINT_TO_POINTER(FALSE),
                          test_idle_worker_wakes_for_control);
     g_test_add_data_func("/video_player/idle_worker/eof_seek", GINT_TO_POINTER(TRUE),
