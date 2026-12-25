@@ -165,8 +165,7 @@ Public API declarations are now split by module:
 The codebase is now split into mode-focused modules and routed input handlers, while keeping `app_*` APIs stable.
 For a structured refactor plan with safe, incremental steps, see:
 
-- `docs/project/REFACTORING_PLAN.md`
-- `docs/project/archive/refactor-plan.md` (archived execution-focused companion plan)
+- `docs/development/REFACTORING.md`
 
 The current pass intentionally limits itself to maintainability seams around existing behavior; broader `PixelTermApp` state-bucket redesign and terminal protocol/probe redesign remain later work.
 

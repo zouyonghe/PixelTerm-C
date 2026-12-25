@@ -19,7 +19,7 @@
 ## Features
 
 - **Browse folders.** Switch between the file manager, thumbnail grid and single-image view with the keyboard or mouse.
-- **Inspect images.** Scroll over a still image to zoom, or double-click to return to the grid.
+- **Inspect images.** Scroll over a still image to zoom, middle-click to reset, or double-click to return to the grid.
 - **Play and read.** Play animated GIFs, seek through a video or turn pages in a book without leaving the terminal.
 - **Tune rendering.** Set preloading, dithering, gamma and color enhancement per terminal.
 
