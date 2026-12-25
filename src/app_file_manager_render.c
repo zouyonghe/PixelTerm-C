@@ -423,9 +423,7 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
     gint total_entries = viewport.total_entries;
     gint start_row = viewport.start_row;
     gint end_row = viewport.end_row;
-    gint rows_to_render = viewport.rows_to_render;
     gint top_padding = viewport.top_padding;
-    gint bottom_padding = viewport.bottom_padding;
 
     // Render list within fixed rows [5 .. term_height-4] to keep symmetry and avoid scrolling
     const gint list_top_row = 5;

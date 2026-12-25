@@ -190,7 +190,6 @@ static void test_classify_relative_non_media_file_is_rejected(void) {
     gchar *original_dir = g_get_current_dir();
     gchar *temp_dir = make_temp_dir();
     gchar *nested_dir = g_build_filename(temp_dir, "nested", NULL);
-    gchar *expected_dir = NULL;
     gchar *current_dir = NULL;
     gchar *text_path = NULL;
 
