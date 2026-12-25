@@ -148,6 +148,9 @@ typedef struct {
     gint image_view_height;      // Single image render height in cells
     gint image_viewport_px_w;    // Single image viewport width in pixels
     gint image_viewport_px_h;    // Single image viewport height in pixels
+    GdkPixbuf *image_source_cache;
+    gchar *image_source_cache_path;
+    PreloadFileSignature image_source_cache_signature;
 
     // Terminal info
     gint term_width;

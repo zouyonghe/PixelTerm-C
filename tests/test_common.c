@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <string.h>
+#include <sys/ioctl.h>
 
 #include "common.h"
 #include "media_utils.h"
@@ -203,6 +204,57 @@ static void test_is_valid_video_file_by_content(void) {
     g_assert_false(is_valid_video_file(invalid_path));
 }
 
+static void test_media_header_fallback(void) {
+    static const guint8 png[] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+    static const guint8 mp4[] = {0, 0, 0, 0, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'};
+    g_assert_true(is_valid_media_file(write_temp_file("", png, sizeof(png))));
+    g_assert_true(is_valid_media_file(write_temp_file("", mp4, sizeof(mp4))));
+    g_assert_false(is_valid_media_file(write_temp_file(".dat", png, sizeof(png))));
+    g_assert_true(is_valid_media_file(write_temp_file(".dat", mp4, sizeof(mp4))));
+    g_assert_false(is_valid_media_file(write_temp_file(".png", mp4, sizeof(mp4))));
+    g_assert_true(is_valid_media_file(write_temp_file(".mp4", png, sizeof(png))));
+    g_assert_false(is_valid_media_file(write_temp_file(".mp4", NULL, 0)));
+}
+
+static void test_terminal_pixel_cache(void) {
+    if (!g_test_subprocess()) {
+        g_test_trap_subprocess(NULL, 5 * G_USEC_PER_SEC, 0);
+        g_test_trap_assert_passed();
+        return;
+    }
+
+    int master = posix_openpt(O_RDWR | O_NOCTTY);
+    g_assert_cmpint(master, >=, 0);
+    g_assert_cmpint(grantpt(master), ==, 0);
+    g_assert_cmpint(unlockpt(master), ==, 0);
+    int slave = open(ptsname(master), O_RDWR | O_NOCTTY);
+    g_assert_cmpint(slave, >=, 0);
+    g_assert_cmpint(dup2(slave, STDOUT_FILENO), ==, STDOUT_FILENO);
+    struct winsize ws = {.ws_col = 80, .ws_row = 24, .ws_xpixel = 640, .ws_ypixel = 384};
+    g_assert_cmpint(ioctl(slave, TIOCSWINSZ, &ws), ==, 0);
+    gint w, h;
+    get_terminal_cell_geometry(&w, &h);
+    g_assert_cmpint(w, ==, 8);
+    g_assert_cmpint(h, ==, 16);
+
+    ws.ws_xpixel = 960;
+    g_assert_cmpint(ioctl(slave, TIOCSWINSZ, &ws), ==, 0);
+    get_terminal_cell_geometry(&w, &h);
+    g_assert_cmpint(w, ==, 8);
+    g_usleep(150 * 1000);
+    get_terminal_cell_geometry(&w, &h);
+    g_assert_cmpint(w, ==, 12);
+
+    ws.ws_col = 96;
+    g_assert_cmpint(ioctl(slave, TIOCSWINSZ, &ws), ==, 0);
+    get_terminal_size(&w, &h);
+    g_assert_cmpint(w, ==, 96);
+    get_terminal_cell_geometry(&w, &h);
+    g_assert_cmpint(w, ==, 10);
+    close(slave);
+    close(master);
+}
+
 static gchar *collision_candidate;
 static gboolean collision_seen;
 
@@ -376,6 +428,8 @@ int main(int argc, char **argv) {
     g_test_add_func("/common/is_video_file_and_media_file", test_is_video_file_and_media_file);
     g_test_add_func("/common/is_book_file_and_valid", test_is_book_file_and_valid);
     g_test_add_func("/common/is_valid_video_file_by_content", test_is_valid_video_file_by_content);
+    g_test_add_func("/common/media_header_fallback", test_media_header_fallback);
+    g_test_add_func("/common/terminal_pixel_cache", test_terminal_pixel_cache);
     g_test_add_func("/common/is_animated_image_candidate", test_is_animated_image_candidate);
     g_test_add_func("/common/temp_fixtures_are_unique", test_temp_fixtures_do_not_replace_each_other);
     g_test_add_func("/common/media_classify", test_media_classify_handles_content_and_extensions);

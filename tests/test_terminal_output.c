@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <fcntl.h>
 #include <glib.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -407,7 +408,38 @@ static void test_unsent_gif_delete_outlives_player(void) {
     g_string_free(sink.bytes, TRUE);
 }
 
+static guint session_flag_reads;
+static int count_session_flags(int fd, int op, int flags) {
+    if (op == F_GETFL) session_flag_reads++;
+    return fcntl(fd, op, flags);
+}
+
+static void test_session_frame_uses_one_flag_scope(void) {
+    FILE *saved = stdout, *capture = tmpfile();
+    g_assert_nonnull(capture);
+    stdout = capture;
+    int fd = fileno(capture);
+    g_assert_true(terminal_output_begin_session());
+    fputs("prefix", stdout);
+    g_assert_true(terminal_output_flush());
+    int flags = fcntl(fd, F_GETFL);
+    g_assert_cmpint(flags & O_NONBLOCK, ==, 0);
+    char frame[65537] = {0};
+    session_flag_reads = 0;
+    terminal_output_set_fcntl_for_test(count_session_flags);
+    gboolean success = terminal_output_write(frame, sizeof(frame));
+    terminal_output_set_fcntl_for_test(NULL);
+    g_assert_cmpint(fcntl(fd, F_GETFL), ==, flags);
+    g_assert_true(terminal_output_end_session());
+    stdout = saved;
+    g_assert_true(success);
+    g_assert_cmpint(ftell(capture), ==, 6 + sizeof(frame));
+    fclose(capture);
+    g_assert_cmpuint(session_flag_reads, ==, 1);
+}
+
 void register_terminal_output_tests(void) {
+    g_test_add_func("/terminal_output/session/frame_flags", test_session_frame_uses_one_flag_scope);
     g_test_add_func("/terminal_output/sink/memory", test_sink_memory);
     g_test_add_func("/terminal_output/sink/short_writes", test_sink_short_writes);
     g_test_add_func("/terminal_output/sink/frame_and_payload_bytes", test_frame_and_payload_bytes);

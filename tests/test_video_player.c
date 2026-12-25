@@ -1883,6 +1883,8 @@ static void test_decode_worker_conversion_gating(gconstpointer data) {
         player->last_present_us = g_get_monotonic_time() - 10 * G_TIME_SPAN_SECOND;
     }
     player->rewind_needs_resync = mode == 3;
+    /* Queued conversions must not stage through the paused-seek buffer. */
+    memset(player->rgba_buffer, 0x5a, player->rgba_buffer_size);
     video_player_start_decode_worker_for_test(player);
 
     gboolean pending = FALSE;
@@ -1891,6 +1893,7 @@ static void test_decode_worker_conversion_gating(gconstpointer data) {
     do {
         DecodedFrame *decoded_frame = video_player_decode_queue_take(player);
         if (decoded_frame) {
+            g_assert_true(decoded_frame->known_opaque);
             assert_converted_fixture_pixels(decoded_frame);
             output_frames++;
         }
@@ -1904,11 +1907,13 @@ static void test_decode_worker_conversion_gating(gconstpointer data) {
     } while (!pending && g_get_monotonic_time() < deadline);
     DecodedFrame *tail;
     while ((tail = video_player_decode_queue_take(player))) {
+        g_assert_true(tail->known_opaque);
         assert_converted_fixture_pixels(tail);
         output_frames++;
         decoded_frame_destroy(tail);
     }
     video_player_stop(player);
+    g_assert_cmpuint(player->rgba_buffer[0], ==, 0x5a);
     video_player_destroy(player);
     video_player_debug_reset_for_test();
     pixelterm_env_unset_for_test("PIXELTERM_DEBUG_VIDEO");
@@ -1919,6 +1924,7 @@ static void test_decode_worker_conversion_gating(gconstpointer data) {
     g_test_message("decode trace:\n%s", log);
     guint decoded = count_debug_event(log, "worker-decode-time");
     guint converted = count_debug_event(log, "worker-convert-time");
+    g_assert_cmpuint(count_debug_event(log, "worker-copy-time"), ==, 0);
     guint dropped = count_debug_event(log, "worker-drop-late");
     g_free(log);
     g_assert_true(pending);
@@ -3395,6 +3401,44 @@ static void test_failed_frame_retains_clear_bounds(gconstpointer data) {
     g_string_free(output.output, TRUE);
 }
 
+static void test_centered_text_diff_and_restoration(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_DIRECT);
+    g_assert_nonnull(player);
+    g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
+    video_player_set_render_area(player, 15, 12, 4, 2, 15, 2);
+    DeleteOutput output = {.output = g_string_new(NULL), .attempts = 1};
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
+    const gchar *frames[] = {"alpha\nbeta\nignored", "alpha\nbet", "alpha\nbet", "solo"};
+    for (guint i = 0; i < G_N_ELEMENTS(frames); i++) {
+        g_string_truncate(output.output, 0);
+        VideoFrame *frame = make_test_frame_with_generation(0, player->playback_generation);
+        g_string_assign(frame->rendered, frames[i]);
+        frame->rendered_height = i == 3 ? 1 : 2;
+        if (i == 2) frame->rendered_width = 7;
+        video_player_queue_push(player, frame);
+        g_assert_true(video_player_render_frame_for_test(player));
+        g_assert_true(terminal_output_flush());
+        if (i == 0) {
+            g_assert_null(strstr(output.output->str, "ignored"));
+            g_assert_null(video_player_dup_cached_line_at_row(player, 6));
+        } else if (i == 1) {
+            g_assert_null(strstr(output.output->str, "alpha"));
+            g_assert_nonnull(strstr(output.output->str, "\033[5;6H\033[2Kbet"));
+            gchar *line = video_player_dup_cached_line_at_row(player, 5);
+            g_assert_cmpstr(line, ==, "     bet");
+            g_free(line);
+        } else if (i == 2) {
+            g_assert_nonnull(strstr(output.output->str, "\033[4;5H\033[2Kalpha"));
+        } else {
+            g_assert_nonnull(strstr(output.output->str, "\033[4;6H\033[2Ksolo"));
+            g_assert_null(video_player_dup_cached_line_at_row(player, 4));
+        }
+    }
+    terminal_output_set_sink(NULL);
+    video_player_destroy(player);
+    g_string_free(output.output, TRUE);
+}
+
 static void test_layout_replacement_clears_old_coverage(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_DIRECT);
@@ -4196,6 +4240,7 @@ void register_video_player_tests(void) {
     g_test_add_data_func("/video_player/load/cleanup_failure_preserves_media", NULL, test_cleanup_failure_aborts_media_change);
     g_test_add_data_func("/video_player/public_api/protocol_cycle_cleanup_failure", GINT_TO_POINTER(1), test_cleanup_failure_aborts_media_change);
     g_test_add_func("/video_player/public_api/protocol_cycle_resume_failure", test_checked_protocol_cycle_reports_resume_failure);
+    g_test_add_func("/video_player/output/centered_text_diff_and_restoration", test_centered_text_diff_and_restoration);
     g_test_add_func("/video_player/direct_kitty/deferred_cleanup_retry_deadline", test_deferred_cleanup_retry_deadline);
     g_test_add_func("/video_player/output/background_frame_waits_for_restore_deadline",
                     test_background_frame_waits_for_restore_deadline);

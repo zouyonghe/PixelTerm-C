@@ -492,8 +492,7 @@ gpointer preloader_worker_thread(gpointer data) {
                 gint rendered_width, rendered_height;
                 renderer_get_rendered_dimensions(renderer, &rendered_width, &rendered_height);
 
-                // Add to cache with dimensions (makes its own copy)
-                preloader_cache_add(preloader,
+                preloader_cache_take(preloader,
                                     task->filepath,
                                     rendered,
                                     rendered_width,
@@ -501,8 +500,9 @@ gpointer preloader_worker_thread(gpointer data) {
                                     renderer_is_graphics_mode(renderer),
                                     task_width,
                                     task_height, before);
+            } else if (rendered) {
+                g_string_free(rendered, TRUE);
             }
-            if (rendered) g_string_free(rendered, TRUE);
 
             g_mutex_lock(&preloader->mutex);
             preloader->active_task = NULL;

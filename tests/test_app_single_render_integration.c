@@ -8,6 +8,7 @@
 
 #include "../src/app_single_render_internal.h"
 #include "app.h"
+#include "pixbuf_utils.h"
 #include "app_single_render_test_internal.h"
 #include "input_dispatch_test_support.h"
 #include "render_profile_fixture.h"
@@ -1065,7 +1066,44 @@ static void test_video_scale_and_timeline_transition(void) {
     destroy_render_test_app(&app);
 }
 
+static void test_zoom_source_refresh_and_viewport(void) {
+    PixelTermApp app = {0};
+    gchar *path = NULL;
+    gint fd = g_file_open_tmp("pixelterm-zoom-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    GdkPixbuf *src = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 7, 5);
+    for (int i = 0; i < 7 * 5 * 4; i++) gdk_pixbuf_get_pixels(src)[i] = (i * 23) % 256;
+    g_assert_true(gdk_pixbuf_save(src, path, "png", NULL, NULL));
+    GdkPixbuf *first = g_object_ref(app_get_zoom_source(&app, path));
+    g_assert_true(first == app_get_zoom_source(&app, path));
+
+    // The suite stubs stream decoding with a 1x1 pixel; scale the real patterned fixture.
+    GdkPixbuf *full = gdk_pixbuf_scale_simple(src, 19, 13, GDK_INTERP_BILINEAR);
+    GdkPixbuf *view = pixbuf_utils_scale_view(src, 19, 13, 11, 7, 8, 6);
+    g_assert_nonnull(view);
+    for (int row = 0; row < 6; row++) {
+        g_assert_cmpmem(gdk_pixbuf_get_pixels(view) + row * gdk_pixbuf_get_rowstride(view), 8 * 4,
+                        gdk_pixbuf_get_pixels(full) + (row + 7) * gdk_pixbuf_get_rowstride(full) + 11 * 4, 8 * 4);
+    }
+    g_object_unref(view);
+    g_object_unref(full);
+    gdk_pixbuf_fill(src, 0xff1122ff);
+    g_assert_true(gdk_pixbuf_save(src, path, "png", NULL, NULL));
+    GdkPixbuf *changed = app_get_zoom_source(&app, path);
+    g_assert_nonnull(changed);
+    g_assert_true(first != changed);
+    g_assert_true(changed == app_get_zoom_source(&app, path));
+    app_reset_image_view(&app);
+    g_assert_null(app.image_source_cache);
+    g_object_unref(first);
+    g_object_unref(src);
+    g_remove(path);
+    g_free(path);
+}
+
 void register_app_single_render_integration_tests(void) {
+    g_test_add_func("/single/zoom_source_refresh_and_viewport", test_zoom_source_refresh_and_viewport);
     g_test_add_func("/app_single_render/video/scale_and_timeline_transition", test_video_scale_and_timeline_transition);
     g_test_add_data_func("/app_single_render/resize/playing_video", GINT_TO_POINTER(0), test_resize_resumes_playing_media);
     g_test_add_data_func("/app_single_render/resize/playing_gif", GINT_TO_POINTER(1), test_resize_resumes_playing_media);

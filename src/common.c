@@ -50,20 +50,18 @@ static guint16 read_le16(const unsigned char *buf) {
     return (guint16)((guint16)buf[0] | ((guint16)buf[1] << 8));
 }
 
-static ImageMagicType get_image_magic_type(const char *filepath) {
-    if (!filepath) {
-        return IMAGE_MAGIC_UNKNOWN;
-    }
+enum { MEDIA_HEADER_SIZE = 16 };
 
+static size_t read_media_header(const char *filepath, unsigned char header[MEDIA_HEADER_SIZE]) {
+    if (!filepath) return 0;
     FILE *file = fopen(filepath, "rb");
-    if (!file) {
-        return IMAGE_MAGIC_UNKNOWN;
-    }
-
-    unsigned char header[16];
-    size_t bytes_read = fread(header, 1, sizeof(header), file);
+    if (!file) return 0;
+    size_t bytes_read = fread(header, 1, MEDIA_HEADER_SIZE, file);
     fclose(file);
+    return bytes_read;
+}
 
+static ImageMagicType image_magic_from_header(const unsigned char *header, size_t bytes_read) {
     if (bytes_read < 4) {
         return IMAGE_MAGIC_UNKNOWN;
     }
@@ -111,6 +109,12 @@ static ImageMagicType get_image_magic_type(const char *filepath) {
     }
 
     return IMAGE_MAGIC_UNKNOWN;
+}
+
+static ImageMagicType get_image_magic_type(const char *filepath) {
+    unsigned char header[MEDIA_HEADER_SIZE];
+    size_t bytes_read = read_media_header(filepath, header);
+    return image_magic_from_header(header, bytes_read);
 }
 
 static gboolean png_has_animation(const char *filepath) {
@@ -372,21 +376,7 @@ gboolean is_book_file(const char *filename) {
     return FALSE;
 }
 
-// Check if a file is a video by reading its magic numbers
-static gboolean is_video_by_content(const char *filepath) {
-    if (!filepath) {
-        return FALSE;
-    }
-
-    FILE *file = fopen(filepath, "rb");
-    if (!file) {
-        return FALSE;
-    }
-
-    unsigned char header[16];
-    size_t bytes_read = fread(header, 1, sizeof(header), file);
-    fclose(file);
-
+static gboolean has_video_header(const unsigned char *header, size_t bytes_read) {
     if (bytes_read < 12) {
         return FALSE;
     }
@@ -410,40 +400,33 @@ static gboolean is_video_by_content(const char *filepath) {
     return FALSE;
 }
 
-// Check if a file is a valid video file (checks size, extension)
-gboolean is_valid_video_file(const char *filepath) {
-    if (!filepath) {
-        return FALSE;
-    }
-
+static gboolean is_nonempty_regular_file(const char *filepath) {
     struct stat st;
-    if (stat(filepath, &st) != 0) {
-        return FALSE;
-    }
-
-    if (st.st_size == 0) {
-        return FALSE;
-    }
-
-    if (is_video_file(filepath)) {
-        return TRUE;
-    }
-
-    return is_video_by_content(filepath);
+    return filepath && stat(filepath, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0;
 }
 
-// Check if a file is a valid image or video file
-// NOTE: images still use content checks for robustness.
+gboolean is_valid_video_file(const char *filepath) {
+    if (!is_nonempty_regular_file(filepath)) return FALSE;
+    if (is_video_file(filepath)) return TRUE;
+
+    unsigned char header[MEDIA_HEADER_SIZE];
+    size_t bytes_read = read_media_header(filepath, header);
+    return has_video_header(header, bytes_read);
+}
+
 gboolean is_valid_media_file(const char *filepath) {
-    if (!filepath) {
-        return FALSE;
-    }
+    if (!is_nonempty_regular_file(filepath)) return FALSE;
+    if (is_video_file(filepath)) return TRUE;
 
-    if (is_image_file(filepath)) {
-        return is_valid_image_file(filepath);
+    unsigned char header[MEDIA_HEADER_SIZE];
+    size_t bytes_read = read_media_header(filepath, header);
+    // Only extensionless paths may match either signature. Unknown suffixes allow video only.
+    if (!get_file_extension(filepath)) {
+        return image_magic_from_header(header, bytes_read) != IMAGE_MAGIC_UNKNOWN ||
+               has_video_header(header, bytes_read);
     }
-
-    return is_valid_video_file(filepath);
+    return is_image_file(filepath) ? image_magic_from_header(header, bytes_read) != IMAGE_MAGIC_UNKNOWN
+                                   : has_video_header(header, bytes_read);
 }
 
 gboolean is_valid_book_file(const char *filepath) {
@@ -470,29 +453,8 @@ gboolean is_image_by_content(const char *filepath) {
 
 // Check if a file is a valid image file (checks size, content, format)
 gboolean is_valid_image_file(const char *filepath) {
-    if (!filepath) {
-        return FALSE;
-    }
-
-    // Check if file exists and get size
-    struct stat st;
-    if (stat(filepath, &st) != 0) {
-        return FALSE;
-    }
-
-    // Check if file size is 0 (invalid file)
-    if (st.st_size == 0) {
-        return FALSE;
-    }
-
-    // Check if it's an image file by extension or content
-    if (!is_image_file(filepath)) {
-        return FALSE;
-    }
-
-    // For non-zero files, we'll be more lenient and only check the file header
-    // to avoid rejecting valid images that might have issues with gdk-pixbuf
-    return is_image_by_content(filepath);
+    return is_nonempty_regular_file(filepath) &&
+           (!get_file_extension(filepath) || is_image_file(filepath)) && is_image_by_content(filepath);
 }
 
 // Get file extension
@@ -572,88 +534,83 @@ void cleanup_gstring(GString **str) {
 }
 
 // Terminal utilities
+static GMutex winsize_mutex;
+static struct winsize cached_winsize;
+static gint64 winsize_expires;
+enum { WINSIZE_TTL_US = 100 * 1000 };
+
 void get_terminal_size(gint *width, gint *height) {
     if (!width || !height) {
         return;
     }
 
-    struct winsize ws;
+    // Resize checks stay live and publish the same snapshot to pixel consumers.
+    struct winsize ws = {0};
+    g_mutex_lock(&winsize_mutex);
     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0) {
-        *width = ws.ws_col > 0 ? ws.ws_col : 80;
-        *height = ws.ws_row > 0 ? ws.ws_row : 24;
-    } else {
-        *width = 80;
-        *height = 24;
+        cached_winsize = ws;
+        winsize_expires = g_get_monotonic_time() + WINSIZE_TTL_US;
     }
+    g_mutex_unlock(&winsize_mutex);
+    *width = ws.ws_col > 0 ? ws.ws_col : 80;
+    *height = ws.ws_row > 0 ? ws.ws_row : 24;
 }
 
-// Enhanced terminal size detection including pixel dimensions
-void get_terminal_size_pixels(gint *width, gint *height, gint *pixel_width, gint *pixel_height) {
-    if (!width || !height) {
-        return;
-    }
-
-    // Start with safe defaults
-    *width = 80;
-    *height = 24;
-    if (pixel_width) *pixel_width = -1;
-    if (pixel_height) *pixel_height = -1;
-
-    // Upper bounds to filter out clearly bogus ioctl responses
-    const gint pixel_extent_max = 8192 * 3;
-
-    struct winsize ws;
-    gboolean have_winsz = FALSE;
-
+static struct winsize query_winsize(void) {
+    struct winsize ws = {0};
     // Try stdout, then stderr, then stdin — mirrors chafa's order
     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0
         || ioctl(STDERR_FILENO, TIOCGWINSZ, &ws) == 0
         || ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) == 0) {
-        have_winsz = TRUE;
+        return ws;
     }
 
     // Fall back to the controlling TTY if all of the above failed (e.g. in pipes)
-    if (!have_winsz) {
-        const char *term_path = ctermid(NULL);
-        if (term_path) {
-            int fd = open(term_path, O_RDONLY);
-            if (fd >= 0) {
-                if (ioctl(fd, TIOCGWINSZ, &ws) == 0) {
-                    have_winsz = TRUE;
-                }
-                close(fd);
-            }
+    char term_path[L_ctermid];
+    if (ctermid(term_path)) {
+        int fd = open(term_path, O_RDONLY);
+        if (fd >= 0) {
+            int result = ioctl(fd, TIOCGWINSZ, &ws);
+            close(fd);
+            if (result == 0) return ws;
         }
     }
-
-    if (have_winsz) {
-        if (ws.ws_col > 0) *width = ws.ws_col;
-        if (ws.ws_row > 0) *height = ws.ws_row;
-
-        if (pixel_width && pixel_height) {
-            gint xpx = ws.ws_xpixel;
-            gint ypx = ws.ws_ypixel;
-
-            // Sanity-check pixel values just like chafa does
-            if (xpx > pixel_extent_max || ypx > pixel_extent_max
-                || xpx <= 0 || ypx <= 0) {
-                xpx = -1;
-                ypx = -1;
-            }
-
-            *pixel_width = xpx;
-            *pixel_height = ypx;
-        }
-    }
+    return (struct winsize){0};
 }
 
-// Derive terminal cell geometry; falls back to 10x20 when pixel metrics are unavailable
-void get_terminal_cell_geometry(gint *cell_width, gint *cell_height) {
+void get_terminal_size_pixels(gint *width, gint *height, gint *pixel_width, gint *pixel_height) {
+    if (!width || !height) return;
+
+    g_mutex_lock(&winsize_mutex);
+    gint64 now = g_get_monotonic_time();
+    if (now >= winsize_expires) {
+        cached_winsize = query_winsize();
+        winsize_expires = now + WINSIZE_TTL_US;
+    }
+    struct winsize ws = cached_winsize;
+    g_mutex_unlock(&winsize_mutex);
+
+    *width = ws.ws_col > 0 ? ws.ws_col : 80;
+    *height = ws.ws_row > 0 ? ws.ws_row : 24;
+    const gint pixel_extent_max = 8192 * 3;
+    gboolean valid = pixel_width && pixel_height &&
+                     ws.ws_xpixel > 0 && ws.ws_xpixel <= pixel_extent_max &&
+                     ws.ws_ypixel > 0 && ws.ws_ypixel <= pixel_extent_max;
+    if (pixel_width) *pixel_width = valid ? ws.ws_xpixel : -1;
+    if (pixel_height) *pixel_height = valid ? ws.ws_ypixel : -1;
+}
+
+// Derive terminal cell geometry and aspect ratio from one terminal-size query.
+void get_terminal_cell_metrics(gint *cell_width, gint *cell_height, gdouble *aspect_ratio) {
     if (cell_width) *cell_width = 10;
     if (cell_height) *cell_height = 20;
 
     gint width = 0, height = 0, pixel_width = -1, pixel_height = -1;
     const gint cell_extent_px_max = 8192;
+    const gchar *konsole_ver = pixelterm_getenv("KONSOLE_VERSION");
+    const gboolean is_konsole = (konsole_ver && *konsole_ver);
+    const gdouble fallback = is_konsole ? 0.55 : 0.5;
+    if (aspect_ratio) *aspect_ratio = fallback;
 
     get_terminal_size_pixels(&width, &height, &pixel_width, &pixel_height);
 
@@ -665,42 +622,28 @@ void get_terminal_cell_geometry(gint *cell_width, gint *cell_height) {
             if (cell_width) *cell_width = cw;
             if (cell_height) *cell_height = ch;
         }
+        if (aspect_ratio) {
+            gdouble cell_w = (gdouble)pixel_width / width;
+            gdouble cell_h = (gdouble)pixel_height / height;
+            if (cell_w > 0.0 && cell_h > 0.0 && cell_w < 64.0 && cell_h < 64.0) {
+                gdouble ratio = cell_w / cell_h;
+                if (ratio > 0.25 && ratio < 4.0) {
+                    *aspect_ratio = is_konsole && ratio < 0.6 ? fallback : ratio;
+                }
+            }
+        }
     }
+}
+
+void get_terminal_cell_geometry(gint *cell_width, gint *cell_height) {
+    get_terminal_cell_metrics(cell_width, cell_height, NULL);
 }
 
 // Calculate terminal cell aspect ratio from pixel dimensions
 gdouble get_terminal_cell_aspect_ratio(void) {
-    gint width, height, pixel_width, pixel_height;
-    const gchar *konsole_ver = pixelterm_getenv("KONSOLE_VERSION");
-    const gboolean is_konsole = (konsole_ver && *konsole_ver);
-    const gdouble fallback = is_konsole ? 0.55 : 0.5; // Konsole tends to need a slightly wider glyph
-
-    get_terminal_size_pixels(&width, &height, &pixel_width, &pixel_height);
-    
-    // If pixel dimensions are available and look sane, calculate aspect ratio
-    if (pixel_width > 0 && pixel_height > 0 && width > 0 && height > 0) {
-        gdouble pixel_width_per_cell = (gdouble)pixel_width / width;
-        gdouble pixel_height_per_cell = (gdouble)pixel_height / height;
-
-        // Guard against bogus terminal reports (e.g., zero or extreme values)
-        if (pixel_width_per_cell > 0.0 && pixel_height_per_cell > 0.0 &&
-            pixel_width_per_cell < 64.0 && pixel_height_per_cell < 64.0) {
-            gdouble ratio = pixel_width_per_cell / pixel_height_per_cell;
-
-            // Only accept reasonable ratios; otherwise fall back
-            if (ratio > 0.25 && ratio < 4.0) {
-                // Konsole sometimes reports a noticeably narrow ratio; gently widen it
-                if (is_konsole && ratio < 0.6) {
-                    return fallback;
-                }
-                return ratio;
-            }
-        }
-    }
-    
-    // Fallback to default aspect ratio
-    // Most terminals have character cells that are taller than they are wide
-    return fallback;
+    gdouble aspect_ratio;
+    get_terminal_cell_metrics(NULL, NULL, &aspect_ratio);
+    return aspect_ratio;
 }
 
 // Error handling utilities

@@ -1,6 +1,7 @@
 #include <fcntl.h>
 #include <glib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include "input.h"
@@ -434,6 +435,41 @@ static void test_kitty_graphics_direct_rgb_command_roundtrips_chunks(gconstpoint
     g_free(pixels);
 }
 
+static void test_kitty_animation_direct_padded_chunks(void) {
+    /* Two exact chunks, then both possible Base64 tails with split rows. */
+    const gint sizes[][2] = {{256, 6}, {257, 5}, {257, 7}};
+    for (gsize i = 0; i < G_N_ELEMENTS(sizes); i++) {
+        gint width = sizes[i][0], height = sizes[i][1];
+        gint row_bytes = width * 4, stride = row_bytes + 3;
+        guint8 *pixels = g_malloc((gsize)stride * height - 3);
+        guint8 *packed = g_malloc((gsize)row_bytes * height);
+        for (gint j = 0; j < row_bytes * height; j++) packed[j] = (guint8)(j * 31);
+        for (gint y = 0; y < height; y++) {
+            memcpy(pixels + y * stride, packed + y * row_bytes, row_bytes);
+        }
+
+        KittyGraphicsFrame *frame = kitty_graphics_animation_new_direct_rgba(
+            pixels, width, height, stride, 1, 2, 42, 80);
+        g_assert_nonnull(frame);
+        gchar *encoded = g_base64_encode(packed, (gsize)row_bytes * height);
+        GString *expected = g_string_new(NULL);
+        g_string_append_printf(expected, "\033_Ga=f,f=32,s=%d,v=%d,i=42,z=80,X=1,m=1,q=2;",
+                               width, height);
+        gsize len = strlen(encoded);
+        for (gsize offset = 0; offset < len; offset += 4096) {
+            if (offset) g_string_append(expected, len - offset > 4096 ? "\033_Ga=f,m=1;" : "\033_Ga=f,m=0;");
+            g_string_append_len(expected, encoded + offset, MIN(len - offset, 4096));
+            g_string_append(expected, "\033\\");
+        }
+        g_assert_cmpmem(frame->command->str, frame->command->len, expected->str, expected->len);
+        g_string_free(expected, TRUE);
+        g_free(encoded);
+        kitty_graphics_frame_free(frame);
+        g_free(pixels);
+        g_free(packed);
+    }
+}
+
 static void test_kitty_graphics_direct_rgb_rejects_oversized_layout(void) {
     guint8 pixel[3] = {1, 2, 3};
     g_assert_null(kitty_graphics_frame_new_direct_rgb(pixel, 100000, 100000,
@@ -575,6 +611,44 @@ static void test_kitty_graphics_animation_shm_frames(void) {
 #endif
 }
 
+static void test_kitty_graphics_scaled_shm_pixels(void) {
+#ifdef __ANDROID__
+    g_test_skip("POSIX shared memory unavailable on Android");
+#else
+    gint w, h;
+    get_terminal_cell_geometry(&w, &h);
+    if (w > 256 || h > 256) {
+        g_test_skip("Unusually large terminal cell");
+        return;
+    }
+    gint width = w * 2 + 3, height = h * 2 + 5, stride = width * 4 + 1;
+    gsize size = (gsize)w * h * 4;
+    guint8 *storage = g_malloc((gsize)stride * height + 1);
+    guint8 *pixels = storage + 1;
+    for (gint j = 0; j < stride * height - 1; j++) pixels[j] = (guint8)(j * 17);
+    KittyGraphicsFrame *frame = kitty_graphics_frame_new_shm_rgba(pixels, width, height, stride, 1, 1);
+    if (!frame) {
+        g_free(storage);
+        g_test_skip("native Kitty SHM unavailable");
+        return;
+    }
+    int fd = shm_open(frame->shm_name, O_RDONLY, 0);
+    g_assert_cmpint(fd, >=, 0);
+    guint8 *mapped = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+    close(fd);
+    kitty_graphics_frame_free(frame);
+    g_assert_true(mapped != MAP_FAILED);
+    for (gint y = 0; y < h; y++) {
+        const guint8 *row = pixels + (y * height / h) * stride;
+        for (gint x = 0; x < w; x++) {
+            g_assert_cmpmem(mapped + (y * w + x) * 4, 4, row + (x * width / w) * 4, 4);
+        }
+    }
+    munmap(mapped, size);
+    g_free(storage);
+#endif
+}
+
 static void test_kitty_graphics_shm_auto_enabled_rejects_remote_context(void) {
     pixelterm_env_unset_for_test("PIXELTERM_KITTY_SHM");
     pixelterm_env_set_for_test("SSH_CONNECTION", "host 1 host 2");
@@ -635,6 +709,8 @@ static void test_kitty_graphics_frame_rejects_large_payload(void) {
 }
 
 void register_kitty_graphics_tests(void) {
+    g_test_add_func("/kitty_graphics/animation/direct_padded_chunks", test_kitty_animation_direct_padded_chunks);
+    g_test_add_func("/kitty_graphics/frame/scaled_shm_pixels", test_kitty_graphics_scaled_shm_pixels);
     g_test_add_func("/kitty_graphics/animation/direct_padding_and_validation", test_kitty_animation_direct_padding_and_validation);
     g_test_add_func("/kitty_graphics/allocation/terminal_ids_and_keys", test_kitty_allocates_terminal_ids_and_preserves_keys);
     g_test_add_func("/kitty_graphics/allocation/bad_replies", test_kitty_allocation_rejects_bad_replies);
