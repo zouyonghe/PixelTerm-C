@@ -3,6 +3,7 @@
 
 #include "preloader_cache_internal.h"
 #include "renderer.h"
+#include "video_player.h"
 
 static void preloader_notify(ImagePreloader *preloader) {
     g_mutex_lock(&preloader->mutex);
@@ -230,7 +231,9 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
         return ERROR_MEMORY_ALLOC;
     }
 
-    if (!is_image_file(filepath)) {
+    gboolean is_video = !is_image_file(filepath);
+    if (is_video && (priority != PRELOAD_VISIBLE_PRIORITY ||
+                     (!is_video_file(filepath) && !is_valid_video_file(filepath)))) {
         return ERROR_NONE;
     }
 
@@ -290,6 +293,7 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
 
     task->filepath = g_strdup(filepath);
     task->priority = priority;
+    task->is_video = is_video;
     task->timestamp = g_get_real_time();
     task->target_width = task_width;
     task->target_height = task_height;
@@ -481,18 +485,25 @@ gpointer preloader_worker_thread(gpointer data) {
     while (TRUE) {
         g_mutex_lock(&preloader->mutex);
 
-        // Wait when paused/disabled or when there is no work; wake on resume/enable/stop
+        GList *ready = NULL;
         while (TRUE) {
             if (preloader->status == PRELOADER_STOPPING) {
                 break;
             }
-            if (preloader->status == PRELOADER_PAUSED ||
-                !preloader->enabled ||
-                g_queue_is_empty(preloader->task_queue)) {
-                g_cond_wait(&preloader->condition, &preloader->mutex);
-                continue;
+            if (preloader->status == PRELOADER_ACTIVE && preloader->enabled) {
+                // Limit full-resolution decoder memory while keeping image work runnable.
+                guint videos = 0;
+                for (guint i = 0; i < PRELOAD_MAX_WORKERS; i++) {
+                    if (preloader->active_tasks[i] && preloader->active_tasks[i]->is_video)
+                        videos++;
+                }
+                ready = preloader->task_queue->head;
+                while (ready && videos >= 1 && ((PreloadTask *)ready->data)->is_video)
+                    ready = ready->next;
+                if (ready)
+                    break;
             }
-            break;
+            g_cond_wait(&preloader->condition, &preloader->mutex);
         }
 
         if (preloader->status == PRELOADER_STOPPING) {
@@ -503,10 +514,9 @@ gpointer preloader_worker_thread(gpointer data) {
         // Get next task
         PreloadTask *task = NULL;
         guint slot = PRELOAD_MAX_WORKERS;
-        if (preloader->status == PRELOADER_ACTIVE &&
-            preloader->enabled &&
-            !g_queue_is_empty(preloader->task_queue)) {
-            task = (PreloadTask*)g_queue_pop_head(preloader->task_queue);
+        if (ready) {
+            task = ready->data;
+            g_queue_delete_link(preloader->task_queue, ready);
             for (guint i = 0; i < PRELOAD_MAX_WORKERS; i++) {
                 if (!preloader->active_tasks[i]) {
                     slot = i;
@@ -533,7 +543,9 @@ gpointer preloader_worker_thread(gpointer data) {
 
             // Render the image
             PreloadFileSignature before = preload_file_signature(task->filepath);
-            GString *rendered = renderer_render_image_file(renderer, task->filepath);
+            GString *rendered = task->is_video
+                                    ? video_player_render_thumbnail(renderer, task->filepath)
+                                    : renderer_render_image_file(renderer, task->filepath);
 
             if (rendered && before.valid) {
                 // Get the actual rendered dimensions
@@ -556,6 +568,7 @@ gpointer preloader_worker_thread(gpointer data) {
             if (slot < PRELOAD_MAX_WORKERS) {
                 preloader->active_tasks[slot] = NULL;
             }
+            g_cond_broadcast(&preloader->condition);
             g_mutex_unlock(&preloader->mutex);
             preloader_notify(preloader);
             g_free(task->filepath);

@@ -1,5 +1,3 @@
-#include <libavutil/mem.h>
-
 #include "app_preview_render_internal.h"
 #include "app_preview_shared_internal.h"
 #include "media_utils.h"
@@ -14,6 +12,7 @@ typedef struct {
     ImageRenderer *renderer;
     gint next_index;
     GArray *pending;
+    gboolean completing;
 } PreviewGridRenderContext;
 
 typedef struct {
@@ -70,7 +69,7 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
         }
     }
 
-    if (!rendered && render_ctx->pending && !is_video && is_image_file(filepath)) {
+    if (!rendered && render_ctx->pending && (is_video || is_image_file(filepath))) {
         ErrorCode result = preloader_add_task(app->preloader, filepath, PRELOAD_VISIBLE_PRIORITY,
                                               context->content_width, context->content_height);
         PendingCell pending = {*cell, result == ERROR_NONE};
@@ -84,25 +83,8 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
     if (!rendered) {
         if (cacheable) before = preload_file_signature(filepath);
         if (is_video) {
-            guint8 *frame_pixels = NULL;
-            gint frame_width = 0;
-            gint frame_height = 0;
-            gint frame_rowstride = 0;
-            gint cell_w, cell_h;
-            get_terminal_cell_geometry(&cell_w, &cell_h);
-            gint64 max_w = (gint64)context->content_width * cell_w * 2;
-            gint64 max_h = (gint64)context->content_height * cell_h * 2;
-            if (video_player_get_first_frame_at_scale(
-                    filepath, CLAMP(max_w, 0, G_MAXINT), CLAMP(max_h, 0, G_MAXINT), &frame_pixels,
-                    &frame_width, &frame_height, &frame_rowstride) == ERROR_NONE) {
-                rendered = renderer_render_image_data(render_ctx->renderer,
-                                                      frame_pixels,
-                                                      frame_width,
-                                                      frame_height,
-                                                      frame_rowstride,
-                                                      4);
-            }
-            av_free(frame_pixels);
+            if (!render_ctx->completing)
+                rendered = video_player_render_thumbnail(render_ctx->renderer, filepath);
         } else {
             rendered = renderer_render_image_file(render_ctx->renderer, filepath);
         }
@@ -204,7 +186,7 @@ void app_process_preview_completions(PixelTermApp *app) {
     preview_layout_scroll_to(&layout, app->preview.scroll);
     gint w = MAX(1, layout.cell_width - 2), h = MAX(1, layout.cell_height - 2);
     GridRenderContext grid = {&layout, w, h, app->preview.selected};
-    PreviewGridRenderContext render = {.app = app};
+    PreviewGridRenderContext render = {.app = app, .completing = TRUE};
     gboolean async = app->preload_enabled && preloader_can_notify(p);
     GArray *remaining = g_array_new(FALSE, FALSE, sizeof(PendingCell));
     for (guint i = 0; i < pending->len; i++) {

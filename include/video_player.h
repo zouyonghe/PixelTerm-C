@@ -322,4 +322,6 @@ ErrorCode video_player_get_first_frame_at_scale(const gchar *filepath, gint max_
                                                 gint max_height, guint8 **pixels, gint *width,
                                                 gint *height, gint *rowstride);
 
+GString *video_player_render_thumbnail(ImageRenderer *renderer, const char *filepath);
+
 #endif  // VIDEO_PLAYER_H

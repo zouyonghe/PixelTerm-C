@@ -21,6 +21,7 @@ typedef struct {
     gint64 timestamp;
     gint target_width;
     gint target_height;
+    gboolean is_video;
 } PreloadTask;
 
 // Cached image data with dimensions
