@@ -12,6 +12,54 @@
 #include "test_output_stream.h"
 #include "ui_render_utils.h"
 
+static const char payload[] = "\033[H\0\xffZ\033\\";
+
+static void test_sink_memory(void) {
+    TerminalSink invalid = terminal_sink_gstring(NULL);
+    g_assert_false(terminal_sink_write(&invalid, payload, sizeof(payload) - 1));
+    g_assert_false(terminal_sink_flush(&invalid));
+    GString *buffer = g_string_new("prefix");
+    TerminalSink sink = terminal_sink_gstring(buffer);
+    g_assert_true(terminal_sink_write(&sink, NULL, 0));
+    g_assert_false(terminal_sink_write(&sink, NULL, 1));
+    g_assert_false(terminal_sink_write(&sink, payload, G_MAXSIZE));
+    g_assert_true(terminal_sink_write(&sink, payload, sizeof(payload) - 1));
+    g_assert_true(terminal_sink_flush(&sink));
+    g_assert_cmpuint(buffer->len, ==, 6 + sizeof(payload) - 1);
+    g_assert_cmpmem(buffer->str, 6, "prefix", 6);
+    g_assert_cmpmem(buffer->str + 6, buffer->len - 6, payload, sizeof(payload) - 1);
+    g_string_free(buffer, TRUE);
+}
+
+typedef struct {
+    GString *bytes;
+    const gssize *failure;
+} ShortWriter;
+
+static gssize short_write(gpointer data, const char *bytes, gsize length) {
+    ShortWriter *writer = data;
+    if (writer->bytes->len && writer->failure)
+        return *writer->failure;
+    gsize count = MIN(length, 3);
+    g_string_append_len(writer->bytes, bytes, count);
+    return (gssize)count;
+}
+
+static void test_sink_short_writes(void) {
+    ShortWriter writer = {.bytes = g_string_new(NULL)};
+    TerminalSink sink = {.data = &writer, .write = short_write};
+    g_assert_true(terminal_sink_write(&sink, payload, sizeof(payload) - 1));
+    g_assert_cmpmem(writer.bytes->str, writer.bytes->len, payload, sizeof(payload) - 1);
+    const gssize invalid_counts[] = {0, -1, sizeof(payload)};
+    for (guint i = 0; i < G_N_ELEMENTS(invalid_counts); i++) {
+        writer.failure = &invalid_counts[i];
+        g_string_truncate(writer.bytes, 0);
+        g_assert_false(terminal_sink_write(&sink, payload, sizeof(payload) - 1));
+        g_assert_cmpmem(writer.bytes->str, writer.bytes->len, payload, 3);
+    }
+    g_string_free(writer.bytes, TRUE);
+}
+
 #if defined(__GLIBC__) || defined(__APPLE__)
 typedef struct {
     GString *bytes;
@@ -28,6 +76,48 @@ static ssize_t sink_write(void *data, const char *bytes, size_t length) {
     if (sink->fail || sink->fail_once) { sink->fail_once = FALSE; errno = EIO; return -1; }
     g_string_append_len(sink->bytes, bytes, length);
     return (ssize_t)length;
+}
+
+static void test_sink_terminal_bytes(void) {
+    OutputSink capture = {.bytes = g_string_new(NULL)};
+    FILE *stream = test_output_stream(&capture, sink_write);
+    g_assert_nonnull(stream);
+    FILE *saved = stdout;
+    fflush(saved);
+    stdout = stream;
+    TerminalSink terminal = terminal_sink_stdout();
+    GString *buffer = g_string_new(NULL);
+    TerminalSink memory = terminal_sink_gstring(buffer);
+    for (gsize offset = 0; offset < sizeof(payload) - 1; offset += 3) {
+        gsize count = MIN(3, sizeof(payload) - 1 - offset);
+        g_assert_true(terminal_sink_write(&terminal, payload + offset, count));
+        g_assert_true(terminal_sink_write(&memory, payload + offset, count));
+    }
+    g_assert_true(terminal_sink_flush(&terminal));
+    stdout = saved;
+    fclose(stream);
+    g_assert_cmpmem(buffer->str, buffer->len, payload, sizeof(payload) - 1);
+    g_assert_cmpmem(capture.bytes->str, capture.bytes->len, buffer->str, buffer->len);
+    g_string_free(buffer, TRUE);
+    g_string_free(capture.bytes, TRUE);
+}
+
+static void test_sink_terminal_errors(void) {
+    OutputSink capture = {.bytes = g_string_new(NULL), .fail = TRUE};
+    FILE *stream = test_output_stream(&capture, sink_write);
+    g_assert_nonnull(stream);
+    FILE *saved = stdout;
+    fflush(saved);
+    stdout = stream;
+    TerminalSink terminal = terminal_sink_stdout();
+    g_assert_false(terminal_sink_write(&terminal, payload, sizeof(payload) - 1));
+    g_assert_false(terminal_sink_flush(&terminal));
+    capture.fail = FALSE;
+    g_assert_true(terminal_sink_flush(&terminal));
+    stdout = saved;
+    fclose(stream);
+    g_assert_cmpmem(capture.bytes->str, capture.bytes->len, "\033\\", 2);
+    g_string_free(capture.bytes, TRUE);
 }
 
 static void test_pending_policy(gconstpointer data) {
@@ -357,7 +447,11 @@ static void test_unsent_gif_delete_outlives_player(void) {
 #endif
 
 void register_terminal_output_tests(void) {
+    g_test_add_func("/terminal_output/sink/memory", test_sink_memory);
+    g_test_add_func("/terminal_output/sink/short_writes", test_sink_short_writes);
 #if defined(__GLIBC__) || defined(__APPLE__)
+    g_test_add_func("/terminal_output/sink/terminal_bytes", test_sink_terminal_bytes);
+    g_test_add_func("/terminal_output/sink/terminal_errors", test_sink_terminal_errors);
     g_test_add_func("/terminal_output/exit/attempts_later_restores", test_exit_attempts_later_restores);
     g_test_add_data_func("/terminal_output/policy/destructive_once", GINT_TO_POINTER(TERMINAL_OUTPUT_ONCE), test_pending_policy);
     g_test_add_data_func("/terminal_output/policy/idempotent_restore", GINT_TO_POINTER(TERMINAL_OUTPUT_RESTORE), test_pending_policy);
