@@ -270,6 +270,12 @@ static void test_preloader_stop_clears_pending_tasks(void) {
     g_assert_cmpint(preloader_add_task(preloader, "two.png", 2, 10, 5), ==, ERROR_NONE);
     g_assert_cmpuint(g_queue_get_length(preloader->task_queue), ==, 2);
 
+    preloader->max_queue_size = 2;
+    g_assert_cmpint(preloader_add_task(preloader, "visible.png", -1, 20, 10), ==, ERROR_NONE);
+    PreloadTask *visible = g_queue_peek_head(preloader->task_queue);
+    g_assert_cmpstr(visible->filepath, ==, "visible.png");
+    g_assert_cmpuint(g_queue_get_length(preloader->task_queue), ==, 2);
+
     g_assert_cmpint(preloader_stop(preloader), ==, ERROR_NONE);
     g_assert_cmpuint(g_queue_get_length(preloader->task_queue), ==, 0);
 
@@ -305,7 +311,7 @@ static void test_preloader_stop_is_safe_for_concurrent_callers(void) {
     g_assert_cmpint(first.result, ==, ERROR_NONE);
     g_assert_cmpint(second.result, ==, ERROR_NONE);
     g_mutex_lock(&preloader->mutex);
-    g_assert_null(preloader->thread);
+    g_assert_cmpuint(preloader->worker_count, ==, 0);
     g_assert_cmpint(preloader->status, ==, PRELOADER_IDLE);
     g_mutex_unlock(&preloader->mutex);
 
@@ -320,7 +326,7 @@ static void test_preloader_stop_wakes_a_paused_worker(void) {
 
     g_assert_cmpint(preloader_stop(preloader), ==, ERROR_NONE);
     g_mutex_lock(&preloader->mutex);
-    g_assert_null(preloader->thread);
+    g_assert_cmpuint(preloader->worker_count, ==, 0);
     g_assert_cmpint(preloader->status, ==, PRELOADER_IDLE);
     g_mutex_unlock(&preloader->mutex);
 
@@ -337,7 +343,7 @@ static void test_preloader_start_stop_cycles_publish_consistent_state(void) {
         g_assert_cmpint(preloader_stop(preloader), ==, ERROR_NONE);
 
         g_mutex_lock(&preloader->mutex);
-        g_assert_null(preloader->thread);
+        g_assert_cmpuint(preloader->worker_count, ==, 0);
         g_assert_cmpint(preloader->status, ==, PRELOADER_IDLE);
         g_mutex_unlock(&preloader->mutex);
     }
@@ -372,12 +378,12 @@ static void test_preloader_add_task_rejects_duplicate_target(void) {
 
     /* Model the worker taking the queued task without racing a real render. */
     PreloadTask *active = g_queue_pop_head(preloader->task_queue);
-    preloader->active_task = active;
+    preloader->active_tasks[1] = active;
     g_assert_cmpint(preloader_add_task(preloader, "duplicate.png", 0, 20, 10), ==, ERROR_NONE);
     g_assert_true(g_queue_is_empty(preloader->task_queue));
     g_assert_cmpint(preloader_add_task(preloader, "duplicate.png", 0, 30, 10), ==, ERROR_NONE);
     g_assert_cmpuint(g_queue_get_length(preloader->task_queue), ==, 1);
-    preloader->active_task = NULL;
+    preloader->active_tasks[1] = NULL;
     g_free(active->filepath);
     g_free(active);
 

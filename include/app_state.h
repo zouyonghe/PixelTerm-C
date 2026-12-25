@@ -164,6 +164,9 @@ typedef struct {
 
     // Preview grid state
     PreviewState preview;
+    GPtrArray *preview_pending_files; /* Identity only; owned by image_files. */
+    gint preview_pending_scroll, preview_pending_zoom;
+    gint preview_pending_width, preview_pending_height;
     gboolean needs_screen_clear; // Flag to indicate if screen needs full clear
 
     // Book state

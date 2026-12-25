@@ -455,7 +455,77 @@ static void test_layout_last_page_coordinates(void) {
     g_assert_cmpint(preview_layout_new(80, 30, 3, 3, zoom, 20).cols, <, 10);
 }
 
+#include <poll.h>
+
+#include "../src/app_preview_render.c"
+#include "../src/grid_render.c"
+
+static void draw_image_page(gpointer data) {
+    PixelTermApp *app = data;
+    PreviewLayout layout = preview_layout_new(120, 80, 0, 0, 30, app->total_images);
+    preview_layout_scroll_to(&layout, 0);
+    GridRenderContext grid = {&layout, layout.cell_width - 2, layout.cell_height - 2, 0};
+    ImageRenderer *renderer =
+        app_create_grid_renderer(app, grid.content_width, grid.content_height, NULL);
+    g_assert_nonnull(renderer);
+    app_preview_render_cells(&grid, app, renderer, 0);
+    renderer_destroy(renderer);
+}
+
+static void complete_page(gpointer data) {
+    app_process_preview_completions(data);
+}
+
+static void test_visible_image_page(void) {
+    gint fds[2];
+    g_assert_cmpint(pipe(fds), ==, 0);
+    PixelTermApp app = {.mode = APP_MODE_PREVIEW,
+                        .render_profile = render_profile_default(),
+                        .preloader = preloader_create(),
+                        .preload_enabled = TRUE,
+                        .image_files = g_ptr_array_new_with_free_func(g_free),
+                        .total_images = 16,
+                        .term_width = 120,
+                        .term_height = 80,
+                        .ui_text_hidden = TRUE};
+    app.preview.zoom = 30;
+    for (gint i = 0; i < app.total_images; i++) {
+        gchar *dots = g_strnfill(i, '/');
+        g_ptr_array_add(app.image_files,
+                        g_strdup_printf("tests/fixtures/%sterminal-startup.png", dots));
+        g_free(dots);
+    }
+    preloader_set_wakeup_fd(app.preloader, fds[1]);
+    g_assert_cmpint(preloader_start(app.preloader), ==, ERROR_NONE);
+    gint64 start = g_get_monotonic_time();
+    gchar *output = capture_output(draw_image_page, &app);
+    g_test_message("16-cell first paint: %lld us", (long long)(g_get_monotonic_time() - start));
+    g_assert_nonnull(strstr(output, "..."));
+    g_free(output);
+    g_assert_cmpuint(app.preloader->worker_count, >=, 2);
+    g_assert_cmpuint(app.preloader->worker_count, <=, 4);
+    guint redraws = 0;
+    while (app.preloader->preview_pending->len) {
+        struct pollfd wait = {.fd = fds[0], .events = POLLIN};
+        g_assert_cmpint(poll(&wait, 1, 5000), ==, 1);
+        char bytes[64];
+        g_assert_cmpint(read(fds[0], bytes, sizeof(bytes)), >, 0);
+        output = capture_output(complete_page, &app);
+        if (*output)
+            redraws++;
+        g_assert_null(strstr(output, "..."));
+        g_free(output);
+    }
+    g_test_message("16-cell complete: %lld us", (long long)(g_get_monotonic_time() - start));
+    g_assert_cmpuint(redraws, >, 0);
+    preloader_destroy(app.preloader);
+    g_ptr_array_unref(app.image_files);
+    close(fds[0]);
+    close(fds[1]);
+}
+
 void register_preview_shared_tests(void) {
+    g_test_add_func("/preview_shared/visible_page", test_visible_image_page);
     g_test_add_func("/preview_shared/layout/last_page", test_layout_last_page_coordinates);
     g_test_add_func("/preview_shared/draw_rendered_lines/centers_both_axes",
                     test_draw_rendered_lines_centers_both_axes);

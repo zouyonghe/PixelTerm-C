@@ -30,7 +30,6 @@ ImagePreloader* preloader_create(void) {
         return NULL;
     }
 
-    preloader->thread = NULL;
     preloader->task_queue = g_queue_new();
     preloader_cache_init(preloader);
 
@@ -50,6 +49,16 @@ ImagePreloader* preloader_create(void) {
     return preloader;
 }
 
+gboolean preloader_can_notify(ImagePreloader *p) {
+    if (!p)
+        return FALSE;
+    g_mutex_lock(&p->mutex);
+    gboolean ready = p->status == PRELOADER_ACTIVE && p->enabled && p->live_workers &&
+                     p->max_queue_size && p->wakeup_fd >= 0;
+    g_mutex_unlock(&p->mutex);
+    return ready;
+}
+
 void preloader_set_wakeup_fd(ImagePreloader *preloader, gint fd) {
     if (!preloader)
         return;
@@ -66,6 +75,7 @@ void preloader_destroy(ImagePreloader *preloader) {
 
     // Stop the preloader
     preloader_stop(preloader);
+    g_clear_pointer(&preloader->preview_pending, g_array_unref);
 
     // Cleanup queue
     if (preloader->task_queue) {
@@ -110,14 +120,21 @@ ErrorCode preloader_start(ImagePreloader *preloader) {
     }
 
     g_mutex_lock(&preloader->mutex);
-    if (preloader->thread || preloader->status != PRELOADER_IDLE) {
+    if (preloader->status != PRELOADER_IDLE) {
         g_mutex_unlock(&preloader->mutex);
         return ERROR_NONE;
     }
 
     preloader->status = PRELOADER_ACTIVE;
-    preloader->thread = g_thread_new("preloader", preloader_worker_thread, preloader);
-    if (!preloader->thread) {
+    guint count = CLAMP(g_get_num_processors() / 2, 2u, PRELOAD_MAX_WORKERS);
+    for (guint i = 0; i < count; i++) {
+        GThread *worker = g_thread_try_new("preloader", preloader_worker_thread, preloader, NULL);
+        if (!worker)
+            break;
+        preloader->threads[preloader->worker_count++] = worker;
+    }
+    preloader->live_workers = preloader->worker_count;
+    if (!preloader->worker_count) {
         preloader->status = PRELOADER_IDLE;
         g_mutex_unlock(&preloader->mutex);
         return ERROR_THREAD_CREATE;
@@ -139,7 +156,7 @@ ErrorCode preloader_stop(ImagePreloader *preloader) {
      * Transfer the thread handle to exactly one stopping caller. Other callers
      * wait for that owner to finish joining and publishing the IDLE state.
      */
-    if (!preloader->thread && preloader->status == PRELOADER_STOPPING) {
+    if (!preloader->worker_count && preloader->status == PRELOADER_STOPPING) {
         while (preloader->status == PRELOADER_STOPPING) {
             g_cond_wait(&preloader->condition, &preloader->mutex);
         }
@@ -147,9 +164,9 @@ ErrorCode preloader_stop(ImagePreloader *preloader) {
         return ERROR_NONE;
     }
 
-    GThread *thread = preloader->thread;
-    preloader->thread = NULL;
-    if (thread) {
+    guint count = preloader->worker_count;
+    preloader->worker_count = 0;
+    if (count) {
         preloader->status = PRELOADER_STOPPING;
         g_cond_broadcast(&preloader->condition);
     } else {
@@ -158,11 +175,15 @@ ErrorCode preloader_stop(ImagePreloader *preloader) {
     }
     g_mutex_unlock(&preloader->mutex);
 
-    if (thread) {
-        g_thread_join(thread);
+    if (count) {
+        for (guint i = 0; i < count; i++) {
+            g_thread_join(preloader->threads[i]);
+            preloader->threads[i] = NULL;
+        }
 
         g_mutex_lock(&preloader->mutex);
         preloader->status = PRELOADER_IDLE;
+        preloader->live_workers = 0;
         preloader_clear_queue_locked(preloader);
         g_cond_broadcast(&preloader->condition);
         g_mutex_unlock(&preloader->mutex);
@@ -178,6 +199,14 @@ static gboolean preload_task_matches(const PreloadTask *task, const char *filepa
            g_strcmp0(task->filepath, filepath) == 0;
 }
 
+static gboolean active_locked(ImagePreloader *p, const char *path, gint width, gint height) {
+    for (guint i = 0; i < PRELOAD_MAX_WORKERS; i++) {
+        if (preload_task_matches(p->active_tasks[i], path, width, height))
+            return TRUE;
+    }
+    return FALSE;
+}
+
 gboolean preloader_has_pending_task(ImagePreloader *preloader, const char *filepath,
                                     gint target_width, gint target_height) {
     if (!preloader || !filepath) {
@@ -186,8 +215,7 @@ gboolean preloader_has_pending_task(ImagePreloader *preloader, const char *filep
 
     g_mutex_lock(&preloader->mutex);
     preloader_normalize_dims(preloader, &target_width, &target_height);
-    gboolean pending = preload_task_matches(preloader->active_task, filepath,
-                                            target_width, target_height);
+    gboolean pending = active_locked(preloader, filepath, target_width, target_height);
     if (preloader->enabled && preloader->status == PRELOADER_ACTIVE) {
         for (GList *node = preloader->task_queue->head; node && !pending; node = node->next) {
             pending = preload_task_matches(node->data, filepath, target_width, target_height);
@@ -224,12 +252,18 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
     }
 
     // Avoid enqueueing duplicate work for the same target size
-    if (preload_task_matches(preloader->active_task, filepath, task_width, task_height)) {
+    if (active_locked(preloader, filepath, task_width, task_height)) {
         g_mutex_unlock(&preloader->mutex);
         return ERROR_NONE;
     }
     for (GList *node = preloader->task_queue->head; node; node = node->next) {
         if (preload_task_matches(node->data, filepath, task_width, task_height)) {
+            PreloadTask *existing = node->data;
+            if (priority < existing->priority && priority < 0) {
+                existing->priority = priority;
+                g_queue_unlink(preloader->task_queue, node);
+                g_queue_push_head_link(preloader->task_queue, node);
+            }
             g_mutex_unlock(&preloader->mutex);
             return ERROR_NONE;
         }
@@ -237,8 +271,14 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
 
     // Check if we're at capacity
     if (g_queue_get_length(preloader->task_queue) >= preloader->max_queue_size) {
-        g_mutex_unlock(&preloader->mutex);
-        return ERROR_MEMORY_ALLOC; // Queue is full
+        PreloadTask *last = g_queue_peek_tail(preloader->task_queue);
+        if (!last || priority >= 0 || priority >= last->priority) {
+            g_mutex_unlock(&preloader->mutex);
+            return ERROR_MEMORY_ALLOC;
+        }
+        g_queue_pop_tail(preloader->task_queue);
+        g_free(last->filepath);
+        g_free(last);
     }
 
     // Create new task
@@ -255,7 +295,7 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
     task->target_height = task_height;
 
     // Insert task based on priority (higher priority = lower number)
-    if (priority <= 0 || g_queue_is_empty(preloader->task_queue)) {
+    if (g_queue_is_empty(preloader->task_queue)) {
         g_queue_push_head(preloader->task_queue, task);
     } else {
         // Find insertion point based on priority
@@ -339,7 +379,7 @@ void preloader_enable(ImagePreloader *preloader) {
     if (preloader) {
         g_mutex_lock(&preloader->mutex);
         preloader->enabled = TRUE;
-        g_cond_signal(&preloader->condition);
+        g_cond_broadcast(&preloader->condition);
         g_mutex_unlock(&preloader->mutex);
     }
 }
@@ -370,7 +410,7 @@ void preloader_resume(ImagePreloader *preloader) {
         g_mutex_lock(&preloader->mutex);
         if (preloader->status == PRELOADER_PAUSED) {
             preloader->status = PRELOADER_ACTIVE;
-            g_cond_signal(&preloader->condition);
+            g_cond_broadcast(&preloader->condition);
         }
         g_mutex_unlock(&preloader->mutex);
     }
@@ -389,9 +429,10 @@ void preloader_update_terminal_size(ImagePreloader *preloader, gint width, gint 
 
 static void preloader_worker_start_failed(ImagePreloader *preloader) {
     g_mutex_lock(&preloader->mutex);
-    /* Keep the thread joinable by preloader_stop(), but stop accepting work. */
-    preloader->status = PRELOADER_STOPPING;
-    preloader_clear_queue_locked(preloader);
+    if (--preloader->live_workers == 0) {
+        preloader->status = PRELOADER_STOPPING;
+        preloader_clear_queue_locked(preloader);
+    }
     g_mutex_unlock(&preloader->mutex);
     preloader_notify(preloader);
 }
@@ -461,11 +502,14 @@ gpointer preloader_worker_thread(gpointer data) {
 
         // Get next task
         PreloadTask *task = NULL;
+        guint slot = 0;
         if (preloader->status == PRELOADER_ACTIVE &&
             preloader->enabled &&
             !g_queue_is_empty(preloader->task_queue)) {
             task = (PreloadTask*)g_queue_pop_head(preloader->task_queue);
-            preloader->active_task = task;
+            while (preloader->active_tasks[slot])
+                slot++;
+            preloader->active_tasks[slot] = task;
         }
 
         g_mutex_unlock(&preloader->mutex);
@@ -505,7 +549,7 @@ gpointer preloader_worker_thread(gpointer data) {
             }
 
             g_mutex_lock(&preloader->mutex);
-            preloader->active_task = NULL;
+            preloader->active_tasks[slot] = NULL;
             g_mutex_unlock(&preloader->mutex);
             preloader_notify(preloader);
             g_free(task->filepath);

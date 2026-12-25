@@ -39,9 +39,13 @@ typedef enum {
     PRELOADER_STOPPING
 } PreloaderStatus;
 
-// Preloader structure
+#define PRELOAD_MAX_WORKERS 4
+#define PRELOAD_VISIBLE_PRIORITY (-1)
 typedef struct {
-    GThread *thread;
+    GThread *threads[PRELOAD_MAX_WORKERS];
+    guint worker_count;
+    guint live_workers;
+    GArray *preview_pending; /* Main thread only, one entry per placeholder. */
     GMutex mutex;
     GCond condition;
     GQueue *task_queue;
@@ -52,7 +56,7 @@ typedef struct {
     guint max_queue_size;
     gint max_cache_size;
     gsize max_cache_bytes;
-    PreloadTask *active_task; /* Protected by mutex; owned by the worker. */
+    PreloadTask *active_tasks[PRELOAD_MAX_WORKERS]; /* Protected by mutex. */
     gint wakeup_fd;           /* Nonblocking event-loop pipe; -1 when notifications are unused. */
 
     // Terminal dimensions for rendering
@@ -98,16 +102,17 @@ void preloader_destroy(ImagePreloader *preloader);
 ErrorCode preloader_initialize(ImagePreloader *preloader, const RenderProfile *profile);
 /**
  * @brief Starts the preloader's worker thread.
- * 
- * This function creates and detaches a new thread that will process
+ *
+ * This function starts a bounded pool of joinable workers to process
  * preload tasks from the queue. The preloader transitions to `PRELOADER_ACTIVE` status.
- * 
+ *
  * @param preloader A pointer to the `ImagePreloader` instance.
  * @return `ERROR_NONE` on success, or `ERROR_THREAD_CREATE` if the
  *         worker thread cannot be started.
  */
 ErrorCode preloader_start(ImagePreloader *preloader);
 void preloader_set_wakeup_fd(ImagePreloader *preloader, gint fd);
+gboolean preloader_can_notify(ImagePreloader *preloader);
 /**
  * @brief Stops the preloader's worker thread and clears its task queue.
  * 
