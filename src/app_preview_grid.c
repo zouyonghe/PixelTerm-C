@@ -96,7 +96,6 @@ ErrorCode app_preview_move_selection(PixelTermApp *app, gint delta_row, gint del
     gint old_scroll = app->preview.scroll;
     app->preview.selected =
         preview_layout_move(&layout, app->preview.selected, delta_row, delta_col);
-    app->current_index = app->preview.selected;
     app_preview_adjust_scroll(app, &layout);
     if (app->preview.scroll != old_scroll) {
         app->needs_screen_clear = TRUE;
@@ -120,7 +119,6 @@ ErrorCode app_preview_page_move(PixelTermApp *app, gint direction) {
     app_preview_normalize_state(app, &layout);
     gint old_scroll = app->preview.scroll;
     app->preview.selected = preview_layout_page_move(&layout, app->preview.selected, direction);
-    app->current_index = app->preview.selected;
     app_preview_adjust_scroll(app, &layout);
     if (app->preview.scroll != old_scroll) {
         app->needs_screen_clear = TRUE;

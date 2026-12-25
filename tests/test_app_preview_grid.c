@@ -734,8 +734,10 @@ static void test_preview_viewport_boundary(void) {
     PixelTermApp app;
     gboolean hit, redraw;
     init_preview_app(&app, 9, 40, 80, 63);
+    app.current_index = 2;
     app.preview.selected = 5;
     g_assert_cmpint(app_preview_move_selection(&app, 1, 0), ==, ERROR_NONE);
+    g_assert_cmpint(app.current_index, ==, 2);
     g_assert_cmpint(app.preview.selected, ==, 7);
     g_assert_cmpint(app.preview.scroll, ==, 3);
     app_handle_mouse_click_preview(&app, 41, 32, &redraw, &hit);
