@@ -32,9 +32,8 @@ static const useconds_t k_resize_sleep_us = 100000;
 
 // Signal handler for graceful shutdown
 static void signal_handler(int sig) {
-    (void)sig; // Suppress unused parameter warning
-    g_terminate_requested = 1;
     g_last_signal = sig;
+    g_terminate_requested = 1;
 }
 
 static ErrorCode run_application_cleanup(InputHandler *input_handler) {
@@ -293,6 +292,7 @@ int main(int argc, char *argv[]) {
     shutdown_action.sa_handler = signal_handler;
     if (sigaction(SIGINT, &shutdown_action, NULL) != 0 ||
         sigaction(SIGTERM, &shutdown_action, NULL) != 0) {
+        perror("sigaction");
         return 1;
     }
 
@@ -301,6 +301,7 @@ int main(int argc, char *argv[]) {
     sigemptyset(&pipe_action.sa_mask);
     pipe_action.sa_handler = SIG_IGN;
     if (sigaction(SIGPIPE, &pipe_action, NULL) != 0) {
+        perror("sigaction");
         return 1;
     }
 
