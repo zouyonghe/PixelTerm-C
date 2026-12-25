@@ -542,7 +542,33 @@ static void test_cache_oversized_replacement(gconstpointer data) {
     preloader_destroy(p);
 }
 
+static void test_cache_ref_survives_eviction(void) {
+    ImagePreloader *p = preloader_create();
+    p->max_cache_size = 2;
+    PreloadFileSignature sig = {0};
+    GString *text = g_string_new_len("a\0b", 3);
+    const char *original = text->str;
+    preloader_cache_take(p, "a", text, 7, 3, TRUE, 10, 5, sig);
+    preloader_cache_take(p, "b", g_string_new("b"), 1, 1, FALSE, 10, 5, sig);
+    gint width, height;
+    gboolean graphics;
+    GBytes *ref = preloader_ref_cached_image(p, "a", 10, 5, &width, &height, &graphics);
+    g_assert_nonnull(ref);
+    g_assert_true(original == g_bytes_get_data(ref, NULL));
+    g_assert_cmpint(width, ==, 7);
+    g_assert_cmpint(height, ==, 3);
+    g_assert_true(graphics);
+    preloader_cache_take(p, "c", g_string_new("c"), 1, 1, FALSE, 10, 5, sig);
+    g_assert_null(preloader_get_cached_image(p, "b", 10, 5));
+    preloader_cache_take(p, "a", g_string_new("replacement"), 1, 1, FALSE, 10, 5, sig);
+    preloader_cache_clear(p);
+    preloader_destroy(p);
+    g_assert_cmpmem(g_bytes_get_data(ref, NULL), g_bytes_get_size(ref), "a\0b", 3);
+    g_bytes_unref(ref);
+}
+
 void register_preloader_tests(void) {
+    g_test_add_func("/preloader/cache/ref_survives_eviction", test_cache_ref_survives_eviction);
     g_test_add_data_func("/preloader/cache/oversized_replacement", GUINT_TO_POINTER(750), test_cache_oversized_replacement);
     g_test_add_data_func("/preloader/cache/oversized_allocation", GUINT_TO_POINTER(800), test_cache_oversized_replacement);
     g_test_add_func("/preloader/cache/byte_budget", test_cache_byte_budget);

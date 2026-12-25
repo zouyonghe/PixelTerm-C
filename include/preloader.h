@@ -12,6 +12,8 @@ typedef struct {
 
 PreloadFileSignature preload_file_signature(const char *filepath);
 
+gboolean preload_signature_equal(const PreloadFileSignature *a, const PreloadFileSignature *b);
+
 // Preload task structure
 typedef struct {
     gchar *filepath;
@@ -232,7 +234,7 @@ gboolean preloader_get_cached_render_info(ImagePreloader *preloader,
  * @param target_height The target height (in characters) the image was rendered for.
  * @param before File signature captured before rendering. Changed files are not cached.
  */
-/* Internal API; callers must capture before before rendering. */
+
 void preloader_cache_add(ImagePreloader *preloader,
                          const char *filepath,
                          GString *rendered,
@@ -242,6 +244,14 @@ void preloader_cache_add(ImagePreloader *preloader,
                          gint target_width,
                          gint target_height,
                          PreloadFileSignature before);
+/* Consumes rendered even when the entry cannot be stored. */
+void preloader_cache_take(ImagePreloader *preloader, const char *filepath, GString *rendered,
+                          gint rendered_width, gint rendered_height, gboolean graphics_mode,
+                          gint target_width, gint target_height, PreloadFileSignature before);
+/* Caller owns one reference. The buffer retains its trailing NUL outside the byte count. */
+GBytes *preloader_ref_cached_image(ImagePreloader *preloader, const char *filepath,
+                                   gint target_width, gint target_height,
+                                   gint *width, gint *height, gboolean *graphics_mode);
 /**
  * @brief Removes a specific rendered image from the preloader's cache.
  * 

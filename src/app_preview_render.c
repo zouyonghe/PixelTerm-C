@@ -45,8 +45,8 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
                                   cell->use_border,
                                   border_style);
 
-    gboolean rendered_from_preload = FALSE;
-    gboolean rendered_owned = FALSE;
+    GBytes *cached = NULL;
+    GString view = {0};
     GString *rendered = NULL;
     gint rendered_w = 0;
     gint rendered_h = 0;
@@ -55,17 +55,12 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
     PreloadFileSignature before = {0};
 
     if (cacheable) {
-        CachedImageData cached = {0};
-        if (preloader_get_cached_image_details(app->preloader, filepath,
-                                               context->content_width,
-                                               context->content_height, &cached)) {
-            rendered = cached.rendered;
-            rendered_w = cached.width;
-            rendered_h = cached.height;
-            graphics_mode = cached.graphics_mode;
+        cached = preloader_ref_cached_image(app->preloader, filepath, context->content_width,
+                                             context->content_height, &rendered_w, &rendered_h, &graphics_mode);
+        if (cached) {
+            view.str = (gchar *)g_bytes_get_data(cached, &view.len);
+            rendered = &view;
         }
-        rendered_from_preload = (rendered != NULL);
-        rendered_owned = rendered_from_preload;
     }
 
     if (!rendered) {
@@ -86,12 +81,10 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
                                                       frame_height,
                                                       frame_rowstride,
                                                       4);
-                rendered_owned = (rendered != NULL);
             }
             av_free(frame_pixels);
         } else {
             rendered = renderer_render_image_file(render_ctx->renderer, filepath);
-            rendered_owned = (rendered != NULL);
         }
     }
 
@@ -108,20 +101,9 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
         return GRID_RENDER_CONTINUE;
     }
 
-    if (!rendered_from_preload) {
+    if (!cached) {
         renderer_get_rendered_dimensions(render_ctx->renderer, &rendered_w, &rendered_h);
         graphics_mode = renderer_is_graphics_mode(render_ctx->renderer);
-    }
-
-    if (!rendered_from_preload && before.valid) {
-        preloader_cache_add(app->preloader,
-                            filepath,
-                            rendered,
-                            rendered_w,
-                            rendered_h,
-                            graphics_mode,
-                            context->content_width,
-                            context->content_height, before);
     }
 
     app_draw_preview_content(cell->content_x,
@@ -132,7 +114,18 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
                              rendered_h,
                              graphics_mode,
                              rendered);
-    if (rendered_owned) {
+    if (cached) {
+        g_bytes_unref(cached);
+    } else if (before.valid) {
+        preloader_cache_take(app->preloader,
+                            filepath,
+                            rendered,
+                            rendered_w,
+                            rendered_h,
+                            graphics_mode,
+                            context->content_width,
+                            context->content_height, before);
+    } else {
         g_string_free(rendered, TRUE);
     }
 
