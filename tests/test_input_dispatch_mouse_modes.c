@@ -153,8 +153,16 @@ static void test_middle_click_resets_single_image_zoom_and_ignored_in_book(void)
     g_assert_cmpuint(rendered->len, ==, 0);
 
     app.mode = APP_MODE_BOOK;
+    app.input.single_click.pending = FALSE;
+    app.input.single_click.reverse = FALSE;
     g_assert_cmpint(input_dispatch_handle_mouse_press_book(&app, &middle), ==, ERROR_NONE);
     g_assert_false(app.input.single_click.pending);
+
+    app.input.single_click.pending = TRUE;
+    app.input.single_click.reverse = TRUE;
+    g_assert_cmpint(input_dispatch_handle_mouse_press_book(&app, &middle), ==, ERROR_NONE);
+    g_assert_true(app.input.single_click.pending);
+    g_assert_true(app.input.single_click.reverse);
 
     terminal_output_set_sink(NULL);
     g_string_free(rendered, TRUE);
