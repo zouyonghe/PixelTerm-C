@@ -19,15 +19,15 @@
 - Centralizes `AppConfig` -> `PixelTermApp` runtime field application before `app_initialize()`.
 
 ### 2. Video Player Clock Helpers
-- `src/video_player_clock.c` + `include/video_player_clock_internal.h`
+- `src/video_player_clock.c` + `src/internal/video_player_clock_internal.h`
 - Fallback PTS tracking and current-position clock helpers used by playback/seek flows.
 
 ### 3. Video Player Seek Helpers
-- `src/video_player_seek.c` + `include/video_player_seek_internal.h`
+- `src/video_player_seek.c` + `src/internal/video_player_seek_internal.h`
 - Seek target clamping plus seek-preview decode/render helpers and preview-test controls.
 
 ### 4. Video Player Debug/Test Helpers
-- `src/video_player_debug.c` + `include/video_player_debug_internal.h`
+- `src/video_player_debug.c` + `src/internal/video_player_debug_internal.h`
 - Debug logging lifecycle/filtering plus queue-wait and seek test hooks.
 
 ### 5. Documentation Sync
@@ -91,13 +91,13 @@ Each step should compile and keep tests passing.
   - Synced README/project/development/architecture docs to shipped release `v1.7.8`, current repository layout, and `bin/pixelterm` build output.
   - Extracted delete prompt/delete confirmation helpers from `src/input_dispatch_core.c` into:
     - `src/input_dispatch_delete.c`
-    - `include/input_dispatch_delete_internal.h`
+    - `src/internal/input_dispatch_delete_internal.h`
   - Extracted delayed click timeout handling from `src/input_dispatch_core.c` into:
     - `src/input_dispatch_pending_clicks.c`
-    - `include/input_dispatch_pending_clicks_internal.h`
+    - `src/internal/input_dispatch_pending_clicks_internal.h`
   - Extracted preview render-only helpers from `src/app_preview_grid.c` into:
     - `src/app_preview_render.c`
-    - `include/app_preview_render_internal.h`
+    - `src/internal/app_preview_render_internal.h`
   - Unified mode transition entry via `app_transition_mode()` in `src/app_mode.c`, now backed by a table-driven transition mask plus per-mode enter/exit hooks.
   - Extracted file manager mode code from `src/app.c` into `src/app_file_manager.c`.
   - Further split file manager responsibilities into `src/app_file_manager.c` (state/navigation/refresh) and `src/app_file_manager_render.c` (viewport/hit-test/render + mouse entry flow).
@@ -126,9 +126,9 @@ Each step should compile and keep tests passing.
     - `src/app_config_runtime.c`
     - `include/app_config_runtime.h`
   - Split video playback internals by responsibility into:
-    - `src/video_player_clock.c` + `include/video_player_clock_internal.h`
-    - `src/video_player_seek.c` + `include/video_player_seek_internal.h`
-    - `src/video_player_debug.c` + `include/video_player_debug_internal.h`
+    - `src/video_player_clock.c` + `src/internal/video_player_clock_internal.h`
+    - `src/video_player_seek.c` + `src/internal/video_player_seek_internal.h`
+    - `src/video_player_debug.c` + `src/internal/video_player_debug_internal.h`
   - Replaced repeated pending-click fields with a shared `ClickTracker` model in `InputState`:
     - `single_click`
     - `preview_click`

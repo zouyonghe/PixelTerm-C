@@ -5,7 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../src/app_single_render_internal.h"
+#include "app_single_render_internal.h"
 #include "app.h"
 #include "app_single_render_test_internal.h"
 #include "input_dispatch_test_support.h"

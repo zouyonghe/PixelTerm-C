@@ -59,7 +59,7 @@ PKG_CONFIG_CMD = PKG_CONFIG_PATH="$(PKG_CONFIG_EFFECTIVE_PATH)" $(PKG_CONFIG)
 PKG_DEPS = chafa gdk-pixbuf-2.0 gio-2.0 libavformat libavcodec libswscale libavutil
 
 LIBS = $(shell $(PKG_CONFIG_CMD) --libs $(PKG_DEPS)) -lpthread -lm
-INCLUDES = -Iinclude $(shell $(PKG_CONFIG_CMD) --cflags glib-2.0 $(PKG_DEPS))
+INCLUDES = -Iinclude -Isrc/internal $(shell $(PKG_CONFIG_CMD) --cflags glib-2.0 $(PKG_DEPS))
 
 ifeq ($(UNAME_S),Linux)
   CFLAGS += -D_GNU_SOURCE -ffunction-sections -fdata-sections

@@ -144,7 +144,8 @@ ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = NO
 SEARCH_INCLUDES        = YES
-INCLUDE_PATH           = include/
+INCLUDE_PATH           = include/ \
+                         src/internal/
 PREDEFINED             = 
 
 #---------------------------------------------------------------------------

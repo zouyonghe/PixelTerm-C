@@ -57,9 +57,9 @@ The Python version of PixelTerm suffers from several performance bottlenecks:
   This reduces repeated linear random-access calls in high-frequency render/input paths.
 - Video playback internals now use focused internal seams:
   - `src/video_player_queue.c` owns decoded and rendered frame queues, capacity waits, generation checks and frame destruction. The player still schedules ticks, taking the state mutex while the queue mutex is held when advancing a deadline.
-  - `include/video_player_clock_internal.h` / `src/video_player_clock.c` for current-position snapshots, fallback PTS tracking, and timing reset/paused-position restoration.
-  - `include/video_player_seek_internal.h` / `src/video_player_seek.c` for calculating a seek target from a supplied position, seek-preview decode/render flow, and preview-related test hooks. The player coordinates the seek using one position snapshot for both the target and direction.
-  - `include/video_player_debug_internal.h` / `src/video_player_debug.c` for debug-log filtering/output, stream lifecycle, queue-wait test hooks, and seek test hooks.
+  - `src/internal/video_player_clock_internal.h` / `src/video_player_clock.c` for current-position snapshots, fallback PTS tracking, and timing reset/paused-position restoration.
+  - `src/internal/video_player_seek_internal.h` / `src/video_player_seek.c` for calculating a seek target from a supplied position, seek-preview decode/render flow, and preview-related test hooks. The player coordinates the seek using one position snapshot for both the target and direction.
+  - `src/internal/video_player_debug_internal.h` / `src/video_player_debug.c` for debug-log filtering/output, stream lifecycle, queue-wait test hooks, and seek test hooks.
 
 ### Main Application Structure
 
