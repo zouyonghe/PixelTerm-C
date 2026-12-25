@@ -14,74 +14,15 @@ static gboolean app_file_manager_is_special_entry(const gchar *name) {
     return name[0] == '$';
 }
 
-void app_file_manager_invalidate_selection_cache(PixelTermApp *app) {
-    if (!app) {
-        return;
-    }
-    app->file_manager.selected_link = NULL;
-    app->file_manager.selected_link_index = -1;
-}
-
-GList* app_file_manager_find_link_with_hint(const PixelTermApp *app,
-                                            gint target_index,
-                                            GList *hint_link,
-                                            gint hint_index) {
-    if (!app || !app->file_manager.entries || target_index < 0) {
-        return NULL;
-    }
-    if (app->file_manager.entries_count > 0 && target_index >= app->file_manager.entries_count) {
-        return NULL;
-    }
-
-    GList *cursor = hint_link;
-    gint idx = hint_index;
-    if (!cursor || idx < 0) {
-        cursor = app->file_manager.entries;
-        idx = 0;
-    }
-
-    while (cursor && idx < target_index) {
-        cursor = cursor->next;
-        idx++;
-    }
-    while (cursor && idx > target_index) {
-        cursor = cursor->prev;
-        idx--;
-    }
-    if (cursor && idx == target_index) {
-        return cursor;
-    }
-
-    cursor = app->file_manager.entries;
-    idx = 0;
-    while (cursor && idx < target_index) {
-        cursor = cursor->next;
-        idx++;
-    }
-    return (cursor && idx == target_index) ? cursor : NULL;
-}
-
-GList* app_file_manager_get_selected_node(PixelTermApp *app) {
+const gchar *app_file_manager_get_selected_path(PixelTermApp *app) {
     if (!app || !app->file_manager.entries || app->file_manager.selected_entry < 0) {
         return NULL;
     }
-    if (app->file_manager.entries_count > 0 &&
-        app->file_manager.selected_entry >= app->file_manager.entries_count) {
+    if ((guint)app->file_manager.selected_entry >= app->file_manager.entries->len) {
         return NULL;
     }
 
-    GList *cursor = app_file_manager_find_link_with_hint(app,
-                                                         app->file_manager.selected_entry,
-                                                         app->file_manager.selected_link,
-                                                         app->file_manager.selected_link_index);
-    if (!cursor) {
-        app_file_manager_invalidate_selection_cache(app);
-        return NULL;
-    }
-
-    app->file_manager.selected_link = cursor;
-    app->file_manager.selected_link_index = app->file_manager.selected_entry;
-    return cursor;
+    return g_ptr_array_index(app->file_manager.entries, app->file_manager.selected_entry);
 }
 
 gchar* app_file_manager_display_name(const PixelTermApp *app, const gchar *entry, gboolean *is_directory) {
@@ -191,13 +132,10 @@ static void app_file_manager_select_current_image(PixelTermApp *app) {
         return;
     }
 
-    gint idx = 0;
-    for (GList *cur = app->file_manager.entries; cur; cur = cur->next, idx++) {
-        gchar *path = (gchar*)cur->data;
+    for (guint i = 0; app->file_manager.entries && i < app->file_manager.entries->len; i++) {
+        gchar *path = g_ptr_array_index(app->file_manager.entries, i);
         if (g_strcmp0(path, current_norm) == 0) {
-            app->file_manager.selected_entry = idx;
-            app->file_manager.selected_link = cur;
-            app->file_manager.selected_link_index = idx;
+            app->file_manager.selected_entry = i;
             break;
         }
     }
@@ -226,29 +164,15 @@ ErrorCode app_file_manager_jump_to_letter(PixelTermApp *app, char letter) {
 
     gchar target = g_ascii_tolower(letter);
     gint start = (app->file_manager.selected_entry + 1) % total_entries;
-    GList *cursor = app_file_manager_find_link_with_hint(app,
-                                                          start,
-                                                          app->file_manager.selected_link,
-                                                          app->file_manager.selected_link_index);
-    if (!cursor) {
-        cursor = app->file_manager.entries;
-    }
-
     gint idx = start;
     for (gint visited = 0; visited < total_entries; visited++) {
-        if (!cursor) {
-            cursor = app->file_manager.entries;
-            idx = 0;
-        }
-        gchar *entry = cursor ? (gchar*)cursor->data : NULL;
+        gchar *entry = g_ptr_array_index(app->file_manager.entries, idx);
         if (entry) {
             gchar *base = g_path_get_basename(entry);
             if (base && base[0]) {
                 gchar first = g_ascii_tolower(base[0]);
                 if (first == target) {
                     app->file_manager.selected_entry = idx;
-                    app->file_manager.selected_link = cursor;
-                    app->file_manager.selected_link_index = idx;
                     g_free(base);
                     gint cols = 0, visible_rows = 0, total_rows = 0;
                     app_file_manager_layout(app, total_entries, &cols, &visible_rows, &total_rows);
@@ -267,7 +191,6 @@ ErrorCode app_file_manager_jump_to_letter(PixelTermApp *app, char letter) {
             }
             g_free(base);
         }
-        cursor = cursor ? cursor->next : NULL;
         idx++;
         if (idx >= total_entries) {
             idx = 0;
@@ -296,7 +219,6 @@ ErrorCode app_enter_file_manager(PixelTermApp *app) {
     ErrorCode transitioned = app_transition_mode(app, APP_MODE_FILE_MANAGER);
     if (transitioned != ERROR_NONE) return transitioned;
     app->file_manager.selected_entry = 0;
-    app_file_manager_invalidate_selection_cache(app);
     app->file_manager.scroll_offset = 0;
 
     if (app->file_manager.directory) {
@@ -325,12 +247,8 @@ ErrorCode app_enter_file_manager(PixelTermApp *app) {
 void app_file_manager_clear_listing(PixelTermApp *app) {
     if (!app) return;
     g_clear_pointer(&app->file_manager.directory_media_cache, g_hash_table_destroy);
-    if (app->file_manager.entries) {
-        g_list_free_full(app->file_manager.entries, (GDestroyNotify)g_free);
-        app->file_manager.entries = NULL;
-    }
+    g_clear_pointer(&app->file_manager.entries, g_ptr_array_unref);
     app->file_manager.entries_count = 0;
-    app_file_manager_invalidate_selection_cache(app);
     g_clear_pointer(&app->file_manager.directory, g_free);
 }
 
@@ -446,13 +364,11 @@ ErrorCode app_file_manager_left(PixelTermApp *app) {
 
         // Highlight the directory we just came from in the parent listing
         if (err == ERROR_NONE && child_dir) {
-            gint idx = 0;
-            for (GList *cur = app->file_manager.entries; cur; cur = cur->next, idx++) {
-                gchar *path = (gchar*)cur->data;
+            for (guint i = 0; app->file_manager.entries && i < app->file_manager.entries->len;
+                 i++) {
+                gchar *path = g_ptr_array_index(app->file_manager.entries, i);
                 if (g_strcmp0(path, child_dir) == 0) {
-                    app->file_manager.selected_entry = idx;
-                    app->file_manager.selected_link = cur;
-                    app->file_manager.selected_link_index = idx;
+                    app->file_manager.selected_entry = i;
                     // Recalculate scroll to keep selection visible
                     gint cols = 0, visible_rows = 0, total_rows = 0;
                     app_file_manager_layout(app, -1, &cols, &visible_rows, &total_rows);
@@ -548,12 +464,11 @@ ErrorCode app_file_manager_enter(PixelTermApp *app) {
     if (app->file_manager.selected_entry < 0) {
         return ERROR_INVALID_IMAGE;
     }
-    GList *selected_node = app_file_manager_get_selected_node(app);
-    if (!selected_node) {
+    const gchar *selected_path = app_file_manager_get_selected_path(app);
+    if (!selected_path) {
         return ERROR_INVALID_IMAGE;
     }
 
-    gchar *selected_path = (gchar*)selected_node->data;
     if (!selected_path) {
         return ERROR_FILE_NOT_FOUND;
     }
@@ -635,8 +550,8 @@ ErrorCode app_file_manager_refresh(PixelTermApp *app) {
 
     gboolean had_entries = app->file_manager.entries != NULL;
     gchar *previous_directory = NULL;
-    if (had_entries && app->file_manager.entries && app->file_manager.entries->data) {
-        gchar *entry_dir = g_path_get_dirname((const gchar *)app->file_manager.entries->data);
+    if (had_entries && app->file_manager.entries->len > 0) {
+        gchar *entry_dir = g_path_get_dirname(g_ptr_array_index(app->file_manager.entries, 0));
         previous_directory = g_canonicalize_filename(entry_dir, NULL);
         g_free(entry_dir);
     } else if (app->file_manager.directory) {
@@ -647,8 +562,7 @@ ErrorCode app_file_manager_refresh(PixelTermApp *app) {
     if (app->return_to_mode == RETURN_MODE_NONE &&
         app->file_manager.entries &&
         app->file_manager.selected_entry >= 0) {
-        GList *selected_node = app_file_manager_get_selected_node(app);
-        gchar *selected_path = selected_node ? (gchar*)selected_node->data : NULL;
+        const gchar *selected_path = app_file_manager_get_selected_path(app);
         if (selected_path) {
             previous_selection = g_strdup(selected_path);
         }
@@ -698,15 +612,13 @@ ErrorCode app_file_manager_refresh(PixelTermApp *app) {
     app->file_manager.directory = current_dir;
 
     // Collect all entries
-    GList *entries = NULL;
-    gint entries_count = 0;
+    GPtrArray *entries = g_ptr_array_new_with_free_func(g_free);
+    GPtrArray *files = g_ptr_array_new();
     gchar *parent_entry = NULL;
     gchar *parent_dir = g_path_get_dirname(current_dir);
     if (parent_dir) {
         if (g_strcmp0(parent_dir, current_dir) != 0) {
             parent_entry = g_build_filename(current_dir, "..", NULL);
-            entries = g_list_prepend(entries, parent_entry);
-            entries_count++;
         }
         g_free(parent_dir);
     }
@@ -733,9 +645,10 @@ ErrorCode app_file_manager_refresh(PixelTermApp *app) {
             continue;
         }
 
-        if (g_file_test(full_path, G_FILE_TEST_IS_DIR) || g_file_test(full_path, G_FILE_TEST_IS_REGULAR)) {
-            entries = g_list_prepend(entries, full_path);  // Order is normalized after sort
-            entries_count++;
+        if (g_file_test(full_path, G_FILE_TEST_IS_DIR)) {
+            g_ptr_array_add(entries, full_path);
+        } else if (g_file_test(full_path, G_FILE_TEST_IS_REGULAR)) {
+            g_ptr_array_add(files, full_path);
         } else {
             g_free(full_path);
         }
@@ -744,41 +657,28 @@ ErrorCode app_file_manager_refresh(PixelTermApp *app) {
     g_dir_close(dir);
 
     // Sort entries: directories first, then files; each group alphabetical
-    GList *dirs = NULL;
-    GList *files = NULL;
-    for (GList *cur = entries; cur != NULL; cur = cur->next) {
-        gchar *path = (gchar*)cur->data;
-        if (g_file_test(path, G_FILE_TEST_IS_DIR)) {
-            dirs = g_list_prepend(dirs, path);
-        } else {
-            files = g_list_prepend(files, path);
-        }
+    g_ptr_array_sort(entries, compare_path_basenames_aabb);
+    g_ptr_array_sort(files, compare_path_basenames_aabb);
+    if (parent_entry)
+        g_ptr_array_insert(entries, 0, parent_entry);
+    for (guint i = 0; i < files->len; i++) {
+        g_ptr_array_add(entries, g_ptr_array_index(files, i));
     }
-    dirs = g_list_sort(dirs, compare_path_basenames_aabb);
-    if (parent_entry) {
-        dirs = g_list_remove(dirs, parent_entry);
-        dirs = g_list_prepend(dirs, parent_entry);
-    }
-    files = g_list_sort(files, compare_path_basenames_aabb);
-    app->file_manager.entries = g_list_concat(dirs, files);
-    g_list_free(entries); // pointers moved into dirs/files concatenated list
-    app->file_manager.entries_count = entries_count;
+    g_ptr_array_free(files, TRUE);
+    app->file_manager.entries = entries;
+    app->file_manager.entries_count = app->file_manager.entries->len;
     app->file_manager.selected_entry = 0;
-    app->file_manager.selected_link = app->file_manager.entries;
-    app->file_manager.selected_link_index = app->file_manager.selected_link ? 0 : -1;
     app->file_manager.scroll_offset = 0;
     app_file_manager_select_current_image(app);
 
-    if (preserve_selection && app->file_manager.entries) {
+    if (preserve_selection && entries->len) {
         gboolean restored = FALSE;
         if (previous_selection) {
-            gint idx = 0;
-            for (GList *cur = app->file_manager.entries; cur; cur = cur->next, idx++) {
-                gchar *path = (gchar*)cur->data;
+            for (guint i = 0; app->file_manager.entries && i < app->file_manager.entries->len;
+                 i++) {
+                gchar *path = g_ptr_array_index(app->file_manager.entries, i);
                 if (g_strcmp0(path, previous_selection) == 0) {
-                    app->file_manager.selected_entry = idx;
-                    app->file_manager.selected_link = cur;
-                    app->file_manager.selected_link_index = idx;
+                    app->file_manager.selected_entry = i;
                     restored = TRUE;
                     break;
                 }
@@ -787,36 +687,19 @@ ErrorCode app_file_manager_refresh(PixelTermApp *app) {
 
         if (!restored) {
             gint target_index = CLAMP(previous_selected_entry, 0, app->file_manager.entries_count - 1);
-            GList *target_node = app_file_manager_find_link_with_hint(app,
-                                                                      target_index,
-                                                                      app->file_manager.selected_link,
-                                                                      app->file_manager.selected_link_index);
-            if (target_node) {
-                app->file_manager.selected_entry = target_index;
-                app->file_manager.selected_link = target_node;
-                app->file_manager.selected_link_index = target_index;
-            }
+            app->file_manager.selected_entry = target_index;
         }
     }
 
     g_free(previous_selection);
 
     // Default: avoid selecting ".." when entering a directory; pick the first real entry.
-    if (!preserve_selection && app->file_manager.entries && app->file_manager.selected_entry == 0) {
-        const gchar *first = (const gchar*)app->file_manager.entries->data;
-        if (first && app->file_manager.entries->next) {
-            gchar *base = g_path_get_basename(first);
-            gboolean is_parent = (base && g_strcmp0(base, "..") == 0);
-            g_free(base);
-            if (is_parent) {
-                app->file_manager.selected_entry = 1;
-                app->file_manager.selected_link = app->file_manager.entries->next;
-                app->file_manager.selected_link_index = app->file_manager.selected_link ? 1 : -1;
-            }
-        }
+    if (!preserve_selection && parent_entry && entries->len > 1 &&
+        app->file_manager.selected_entry == 0) {
+        app->file_manager.selected_entry = 1;
     }
 
-    if (preserve_selection && app->file_manager.entries) {
+    if (preserve_selection && entries->len) {
         gint cols = 0;
         gint visible_rows = 0;
         gint total_rows = 0;
@@ -844,13 +727,10 @@ ErrorCode app_file_manager_select_path(PixelTermApp *app, const char *path) {
     }
 
     gboolean found = FALSE;
-    gint idx = 0;
-    for (GList *cur = app->file_manager.entries; cur; cur = cur->next, idx++) {
-        gchar *entry = (gchar*)cur->data;
+    for (guint i = 0; app->file_manager.entries && i < app->file_manager.entries->len; i++) {
+        gchar *entry = g_ptr_array_index(app->file_manager.entries, i);
         if (g_strcmp0(entry, target) == 0) {
-            app->file_manager.selected_entry = idx;
-            app->file_manager.selected_link = cur;
-            app->file_manager.selected_link_index = idx;
+            app->file_manager.selected_entry = i;
             found = TRUE;
             break;
         }
@@ -874,8 +754,8 @@ gboolean app_file_manager_has_images(PixelTermApp *app) {
     }
 
     // Check if any entry in the current directory listing is an image file
-    for (GList *cur = app->file_manager.entries; cur; cur = cur->next) {
-        gchar *path = (gchar*)cur->data;
+    for (guint i = 0; app->file_manager.entries && i < app->file_manager.entries->len; i++) {
+        gchar *path = g_ptr_array_index(app->file_manager.entries, i);
         if (g_file_test(path, G_FILE_TEST_IS_REGULAR) && is_valid_media_file(path)) {
             return TRUE;
         }
@@ -894,8 +774,7 @@ gboolean app_file_manager_selection_is_image(PixelTermApp *app) {
         return FALSE;
     }
 
-    GList *node = app_file_manager_get_selected_node(app);
-    gchar *path = node ? (gchar*)node->data : NULL;
+    const gchar *path = app_file_manager_get_selected_path(app);
     if (!path) {
         return FALSE;
     }
@@ -913,18 +792,16 @@ gint app_file_manager_get_selected_image_index(PixelTermApp *app) {
         return -1;
     }
 
-    GList *selected_node = app_file_manager_get_selected_node(app);
-    gchar *selected_path = selected_node ? (gchar*)selected_node->data : NULL;
+    const gchar *selected_path = app_file_manager_get_selected_path(app);
     if (!selected_path) {
         return -1;
     }
 
     // Find the index of this file in the image list
-    gint image_index = 0;
-    for (GList *cur = app->image_files; cur; cur = cur->next, image_index++) {
-        const gchar *image_path = (const gchar*)cur->data;
+    for (guint i = 0; app->image_files && i < app->image_files->len; i++) {
+        const gchar *image_path = g_ptr_array_index(app->image_files, i);
         if (g_strcmp0(selected_path, image_path) == 0) {
-            return image_index;
+            return i;
         }
     }
 
@@ -944,8 +821,7 @@ ErrorCode app_file_manager_toggle_hidden(PixelTermApp *app) {
     gchar *prev_selected = NULL;
     gint prev_selected_entry = app->file_manager.selected_entry;
     if (app->file_manager.selected_entry >= 0 && app->file_manager.entries) {
-        GList *node = app_file_manager_get_selected_node(app);
-        gchar *path = node ? (gchar*)node->data : NULL;
+        const gchar *path = app_file_manager_get_selected_path(app);
         if (path) {
             prev_selected = g_strdup(path);
         }
@@ -961,13 +837,10 @@ ErrorCode app_file_manager_toggle_hidden(PixelTermApp *app) {
     // Restore selection to the same path if still visible
     gboolean restored = FALSE;
     if (prev_selected) {
-        gint idx = 0;
-        for (GList *cur = app->file_manager.entries; cur; cur = cur->next, idx++) {
-            gchar *path = (gchar*)cur->data;
+        for (guint i = 0; app->file_manager.entries && i < app->file_manager.entries->len; i++) {
+            gchar *path = g_ptr_array_index(app->file_manager.entries, i);
             if (g_strcmp0(path, prev_selected) == 0) {
-                app->file_manager.selected_entry = idx;
-                app->file_manager.selected_link = cur;
-                app->file_manager.selected_link_index = idx;
+                app->file_manager.selected_entry = i;
                 restored = TRUE;
                 break;
             }
@@ -977,15 +850,7 @@ ErrorCode app_file_manager_toggle_hidden(PixelTermApp *app) {
 
     if (!restored && app->file_manager.entries_count > 0) {
         gint target_index = CLAMP(prev_selected_entry, 0, app->file_manager.entries_count - 1);
-        GList *target_node = app_file_manager_find_link_with_hint(app,
-                                                                  target_index,
-                                                                  app->file_manager.selected_link,
-                                                                  app->file_manager.selected_link_index);
-        if (target_node) {
-            app->file_manager.selected_entry = target_index;
-            app->file_manager.selected_link = target_node;
-            app->file_manager.selected_link_index = target_index;
-        }
+        app->file_manager.selected_entry = target_index;
     }
 
     // Ensure scroll offset keeps selection visible
