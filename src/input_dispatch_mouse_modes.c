@@ -219,12 +219,14 @@ ErrorCode input_dispatch_handle_mouse_scroll_single(PixelTermApp *app, const Inp
 ErrorCode input_dispatch_handle_mouse_scroll_preview(PixelTermApp *app, const InputEvent *event) {
     gint old_selected = app->preview.selected;
     gint old_scroll = app->preview.scroll;
+    ErrorCode result = ERROR_NONE;
     if (event->mouse_button == MOUSE_SCROLL_UP) {
-        if (app_preview_page_move(app, -1) == ERROR_OUTPUT_IO)
-            return ERROR_OUTPUT_IO;
+        result = app_preview_page_move(app, -1);
     } else if (event->mouse_button == MOUSE_SCROLL_DOWN) {
-        if (app_preview_page_move(app, 1) == ERROR_OUTPUT_IO)
-            return ERROR_OUTPUT_IO;
+        result = app_preview_page_move(app, 1);
+    }
+    if (result != ERROR_NONE) {
+        return result;
     }
     if (app->preview.scroll != old_scroll) {
         return app_render_preview_grid(app);
@@ -237,12 +239,14 @@ ErrorCode input_dispatch_handle_mouse_scroll_preview(PixelTermApp *app, const In
 ErrorCode input_dispatch_handle_mouse_scroll_book_preview(PixelTermApp *app,
                                                           const InputEvent *event) {
     gint old_scroll = app->book.preview_scroll;
+    ErrorCode result = ERROR_NONE;
     if (event->mouse_button == MOUSE_SCROLL_UP) {
-        if (app_book_preview_scroll_pages(app, -1) == ERROR_OUTPUT_IO)
-            return ERROR_OUTPUT_IO;
+        result = app_book_preview_scroll_pages(app, -1);
     } else if (event->mouse_button == MOUSE_SCROLL_DOWN) {
-        if (app_book_preview_scroll_pages(app, 1) == ERROR_OUTPUT_IO)
-            return ERROR_OUTPUT_IO;
+        result = app_book_preview_scroll_pages(app, 1);
+    }
+    if (result != ERROR_NONE) {
+        return result;
     }
     if (app->book.preview_scroll != old_scroll) {
         return app_render_book_preview(app);
@@ -254,12 +258,14 @@ ErrorCode input_dispatch_handle_mouse_scroll_file_manager(PixelTermApp *app,
                                                           const InputEvent *event) {
     gint old_selected = app->file_manager.selected_entry;
     gint old_scroll = app->file_manager.scroll_offset;
+    ErrorCode result = ERROR_NONE;
     if (event->mouse_button == MOUSE_SCROLL_UP) {
-        if (app_file_manager_up(app) == ERROR_OUTPUT_IO)
-            return ERROR_OUTPUT_IO;
+        result = app_file_manager_up(app);
     } else if (event->mouse_button == MOUSE_SCROLL_DOWN) {
-        if (app_file_manager_down(app) == ERROR_OUTPUT_IO)
-            return ERROR_OUTPUT_IO;
+        result = app_file_manager_down(app);
+    }
+    if (result != ERROR_NONE) {
+        return result;
     }
     if (app->file_manager.selected_entry != old_selected || app->file_manager.scroll_offset != old_scroll) {
         return app_render_file_manager(app);
