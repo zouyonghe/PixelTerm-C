@@ -7,7 +7,6 @@
 #include "media_playback.h"
 #include "render_profile_fixture.h"
 #include "terminal_output.h"
-#include "test_output_stream.h"
 
 void app_preloader_clear_queue(PixelTermApp *app) {
     if (app && app->preloader) preloader_clear_queue(app->preloader);
@@ -47,13 +46,7 @@ static void test_failed_stop_is_reported_before_render(gconstpointer data) {
         app.video_player->kitty_direct_image_present = TRUE;
     }
     MediaStopOutput output = {.failures = gif ? 1 : 2, .bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&output, failed_media_stop_write);
-    FILE *recovery = tmpfile();
-    g_assert_nonnull(stream);
-    g_assert_nonnull(recovery);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = failed_media_stop_write});
     ErrorCode result;
     if (mode == 2) {
         result = app_transition_mode(&app, APP_MODE_PREVIEW);
@@ -64,24 +57,22 @@ static void test_failed_stop_is_reported_before_render(gconstpointer data) {
         result = app_render_current_image(&app);
     }
     guint attempts_before_recovery = output.attempts;
-    stdout = recovery;
+    GString *recovery = g_string_new(NULL);
+    TerminalSink target = terminal_sink_gstring(recovery);
+    terminal_output_set_sink(&target);
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
-    rewind(recovery);
-    gchar bytes[256] = {0};
-    gsize length = fread(bytes, 1, sizeof(bytes) - 1, recovery);
-    fclose(recovery);
+    terminal_output_set_sink(NULL);
     gif_player_destroy(app.gif_player);
     video_player_destroy(app.video_player);
     g_ptr_array_unref(app.image_files);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_cmpint(app.mode, ==, APP_MODE_SINGLE);
     g_assert_true(recovered);
-    g_assert_cmpmem(bytes, length, "\033\\", 2);
+    g_assert_cmpmem(recovery->str, recovery->len, "\033\\", 2);
     g_assert_cmpuint(attempts_before_recovery, ==, output.failures);
     g_assert_cmpuint(output.bytes->len, ==, 0);
     g_string_free(output.bytes, TRUE);
+    g_string_free(recovery, TRUE);
 }
 
 static void destroy_test_players(PixelTermApp *app) {

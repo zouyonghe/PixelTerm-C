@@ -8,13 +8,10 @@
 #include "media_playback.h"
 #include "process_env.h"
 #include "render_profile_fixture.h"
-#include "terminal_output.h"
-#include "test_output_stream.h"
+#include "test_output.h"
 
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #include "gif_player_test_internal.h"
-
-typedef void (*GifPlayerCaptureFunc)(gpointer user_data);
 
 typedef struct {
     GifPlayer *player;
@@ -29,33 +26,6 @@ typedef struct {
     gint width;
     gint height;
 } GifPlayerLayoutCall;
-
-static gchar *capture_output(GifPlayerCaptureFunc func, gpointer user_data) {
-    gchar *template = g_strdup_printf("%s/pixelterm-gif-player-XXXXXX", g_get_tmp_dir());
-    int fd = g_mkstemp(template);
-    g_assert_cmpint(fd, >=, 0);
-
-    int saved_stdout = dup(STDOUT_FILENO);
-    g_assert_cmpint(saved_stdout, >=, 0);
-
-    fflush(stdout);
-    g_assert_cmpint(dup2(fd, STDOUT_FILENO), >=, 0);
-    close(fd);
-
-    func(user_data);
-
-    fflush(stdout);
-    g_assert_cmpint(dup2(saved_stdout, STDOUT_FILENO), >=, 0);
-    close(saved_stdout);
-
-    gchar *output = NULL;
-    GError *error = NULL;
-    g_assert_true(g_file_get_contents(template, &output, NULL, &error));
-    g_assert_no_error(error);
-    g_remove(template);
-    g_free(template);
-    return output;
-}
 
 static void present_frame_capture(gpointer user_data) {
     GifPlayerPresentCall *call = (GifPlayerPresentCall *)user_data;
@@ -189,15 +159,12 @@ static void test_gif_native_root_output_failure(void) {
 
     GifOutputSink sink = {.bytes = g_string_new(NULL),
                           .deliver_then_fail = "\033_Ga="};
-    GifOutputSink errors = {.bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, gif_output_write);
-    FILE *error_stream = test_output_stream(&errors, gif_output_write);
-    g_assert_nonnull(stream);
+    char *errors = NULL;
+    size_t errors_len = 0;
+    FILE *error_stream = open_memstream(&errors, &errors_len);
     g_assert_nonnull(error_stream);
-    FILE *saved = stdout;
     FILE *saved_errors = stderr;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = gif_output_write});
     stderr = error_stream;
 
     ErrorCode result = gif_player_play(player);
@@ -211,7 +178,7 @@ static void test_gif_native_root_output_failure(void) {
     g_assert_false(player->kitty_animation_complete);
     g_assert_cmpuint(player->kitty_animation_frame_count, ==, 0);
     g_assert_cmpuint(player->kitty_animation_shm_names->len, ==, 0);
-    g_assert_nonnull(strstr(errors.bytes->str, "GIF playback failed:"));
+    g_assert_nonnull(strstr(errors, "GIF playback failed:"));
 
     const gchar *root = strstr(sink.bytes->str, "\033_Ga=T");
     g_assert_nonnull(root);
@@ -241,13 +208,12 @@ static void test_gif_native_root_output_failure(void) {
     root = strstr(sink.bytes->str, "\033_Ga=T");
     g_assert_null(strstr(root + 1, "\033_Ga=T"));
 
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     fclose(error_stream);
     stderr = saved_errors;
     g_free(expected_release);
     g_string_free(sink.bytes, TRUE);
-    g_string_free(errors.bytes, TRUE);
+    g_free(errors);
     pixelterm_env_reset_for_test();
 }
 
@@ -272,11 +238,7 @@ static void test_gif_pause_stop_recovery(gconstpointer data) {
     guint timer_id = player->timer_id;
     GifOutputSink sink = {.bytes = g_string_new(NULL), .fail = !delivered,
                           .deliver_then_fail = delivered ? stop : NULL};
-    FILE *stream = test_output_stream(&sink, gif_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = gif_output_write});
 
     g_assert_cmpint(gif_player_pause(player), ==, ERROR_OUTPUT_IO);
     /* Pause is locally complete; terminal STOP remains owned by the output queue. */
@@ -315,8 +277,7 @@ static void test_gif_pause_stop_recovery(gconstpointer data) {
     g_assert_true(retry < deleted);
     g_assert_null(strstr(deleted + 1, "\033_Ga=d"));
     g_assert_null(strstr(sink.bytes->str, "\033_Ga=T"));
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_string_free(sink.bytes, TRUE);
 }
 
@@ -343,15 +304,12 @@ static void test_gif_output_failure(gconstpointer data) {
     gboolean transient = g_strcmp0(operation, "software_play_recovered") == 0;
     GifOutputSink sink = {.bytes = g_string_new(NULL), .fail = !transient,
                           .fail_once = transient};
-    FILE *stream = test_output_stream(&sink, gif_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    GifOutputSink errors = {.bytes = g_string_new(NULL)};
-    FILE *error_stream = test_output_stream(&errors, gif_output_write);
+    char *errors = NULL;
+    size_t errors_len = 0;
+    FILE *error_stream = open_memstream(&errors, &errors_len);
     g_assert_nonnull(error_stream);
     FILE *saved_errors = stderr;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = gif_output_write});
     stderr = error_stream;
     ErrorCode result = ERROR_NONE;
     gboolean continued = FALSE;
@@ -407,8 +365,7 @@ static void test_gif_output_failure(gconstpointer data) {
     g_assert_true(terminal_output_flush());
     /* A second stop must not submit an ambiguously delivered delete again. */
     g_assert_cmpint(gif_player_stop(player), ==, ERROR_NONE);
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     fclose(error_stream);
     stderr = saved_errors;
     if (g_strcmp0(operation, "backoff") == 0) {
@@ -423,7 +380,7 @@ static void test_gif_output_failure(gconstpointer data) {
             g_strcmp0(operation, "software_timer") == 0 ||
             g_strcmp0(operation, "native_timer") == 0 ||
             g_strcmp0(operation, "native_fallback") == 0)
-            g_assert_nonnull(strstr(errors.bytes->str, "GIF playback failed:"));
+            g_assert_nonnull(strstr(errors, "GIF playback failed:"));
         if (g_strcmp0(operation, "software_timer") != 0 &&
             g_strcmp0(operation, "native_timer") != 0 &&
             g_strcmp0(operation, "native_fallback") != 0)
@@ -440,7 +397,7 @@ static void test_gif_output_failure(gconstpointer data) {
         if (release) g_assert_null(strstr(release + 1, "a=d,d=I,i=4242"));
     }
     g_string_free(sink.bytes, TRUE);
-    g_string_free(errors.bytes, TRUE);
+    g_free(errors);
     gif_player_destroy(player);
 }
 #endif
@@ -1117,7 +1074,6 @@ static void test_gif_player_layout_change_repaints_cached_text_frame(void) {
     g_string_free(rendered, TRUE);
     gif_player_destroy(player);
 }
-
 
 static GifPlayer *real_ssh_gif_for_test(void) {
     pixelterm_env_set_for_test("TERM", "xterm-kitty");

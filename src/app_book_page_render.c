@@ -39,9 +39,9 @@ static void app_print_rendered_at(const GString *rendered, gint top_row, gint le
     while (line_ptr && *line_ptr) {
         const gchar *newline = strchr(line_ptr, '\n');
         gint line_len = newline ? (gint)(newline - line_ptr) : (gint)strlen(line_ptr);
-        printf("\033[%d;%dH", row, left_col);
+        terminal_output_printf("\033[%d;%dH", row, left_col);
         if (line_len > 0) {
-            fwrite(line_ptr, 1, line_len, stdout);
+            terminal_output_append(line_ptr, line_len);
         }
         if (!newline) {
             break;
@@ -88,17 +88,19 @@ static void app_book_render_header(const PixelTermApp *app) {
 
     gint title_len = (gint)strlen(title);
     gint title_pad = (app->term_width > title_len) ? (app->term_width - title_len) / 2 : 0;
-    printf("\033[1;1H\033[2K");
-    for (gint i = 0; i < title_pad; i++) putchar(' ');
-    printf("%s", title);
+    terminal_output_printf("\033[1;1H\033[2K");
+    for (gint i = 0; i < title_pad; i++)
+        terminal_output_putc(' ');
+    terminal_output_printf("%s", title);
 
-    printf("\033[2;1H\033[2K");
-    printf("\033[3;1H\033[2K");
+    terminal_output_printf("\033[2;1H\033[2K");
+    terminal_output_printf("\033[3;1H\033[2K");
     if (display_name) {
         gint name_len = utf8_display_width(display_name);
         gint name_pad = (app->term_width > name_len) ? (app->term_width - name_len) / 2 : 0;
-        for (gint i = 0; i < name_pad; i++) putchar(' ');
-        printf("%s", display_name);
+        for (gint i = 0; i < name_pad; i++)
+            terminal_output_putc(' ');
+        terminal_output_printf("%s", display_name);
         g_free(display_name);
     }
 }
@@ -331,22 +333,22 @@ static ErrorCode app_render_book_page_frame(PixelTermApp *app) {
                 }
 
                 gint idx_row = (app->term_height >= 2) ? (app->term_height - 2) : 1;
-                printf("\033[%d;1H\033[2K", idx_row);
+                terminal_output_printf("\033[%d;1H\033[2K", idx_row);
 
                 gint left_idx_col = left_half_start;
                 if (left_len > 0 && left_len < per_page_cols) {
                     left_idx_col += (per_page_cols - left_len) / 2;
                 }
-                printf("\033[%d;%dH", idx_row, left_idx_col);
-                printf("%s", left_text);
+                terminal_output_printf("\033[%d;%dH", idx_row, left_idx_col);
+                terminal_output_printf("%s", left_text);
 
                 if (has_right_page) {
                     gint right_idx_col = right_half_start;
                     if (right_len > 0 && right_len < per_page_cols) {
                         right_idx_col += (per_page_cols - right_len) / 2;
                     }
-                    printf("\033[%d;%dH", idx_row, right_idx_col);
-                    printf("%s", right_text);
+                    terminal_output_printf("\033[%d;%dH", idx_row, right_idx_col);
+                    terminal_output_printf("%s", right_text);
                 }
 
                 app_book_render_help_line(app);
@@ -452,12 +454,12 @@ static ErrorCode app_render_book_page_frame(PixelTermApp *app) {
     while (line_ptr && *line_ptr) {
         const gchar *newline = strchr(line_ptr, '\n');
         gint line_len = newline ? (gint)(newline - line_ptr) : (gint)strlen(line_ptr);
-        printf("\033[%d;1H", row);
+        terminal_output_printf("\033[%d;1H", row);
         if (left_pad > 0) {
-            fwrite(pad_buffer, 1, left_pad, stdout);
+            terminal_output_append(pad_buffer, left_pad);
         }
         if (line_len > 0) {
-            fwrite(line_ptr, 1, line_len, stdout);
+            terminal_output_append(line_ptr, line_len);
         }
         if (!newline) {
             break;
@@ -482,9 +484,10 @@ static ErrorCode app_render_book_page_frame(PixelTermApp *app) {
         gint idx_len = (gint)strlen(idx_text);
         gint idx_pad = (app->term_width > idx_len) ? (app->term_width - idx_len) / 2 : 0;
         gint idx_row = (app->term_height >= 2) ? (app->term_height - 2) : 1;
-        printf("\033[%d;1H\033[2K", idx_row);
-        for (gint i = 0; i < idx_pad; i++) putchar(' ');
-        printf("%s", idx_text);
+        terminal_output_printf("\033[%d;1H\033[2K", idx_row);
+        for (gint i = 0; i < idx_pad; i++)
+            terminal_output_putc(' ');
+        terminal_output_printf("%s", idx_text);
 
         app_book_render_help_line(app);
     }

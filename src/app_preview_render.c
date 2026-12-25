@@ -1,13 +1,13 @@
-#include "app_preview_render_internal.h"
+#include <libavutil/mem.h>
 
+#include "app_preview_render_internal.h"
 #include "app_preview_shared_internal.h"
 #include "media_utils.h"
 #include "preloader.h"
+#include "terminal_output.h"
 #include "text_utils.h"
 #include "ui_render_utils.h"
 #include "video_player.h"
-
-#include <libavutil/mem.h>
 
 typedef struct {
     PixelTermApp *app;
@@ -104,7 +104,7 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
             gint label_col = cell->content_x + (context->content_width - label_len) / 2;
             if (label_row < cell->content_y) label_row = cell->content_y;
             if (label_col < cell->content_x) label_col = cell->content_x;
-            printf("\033[%d;%dH\033[35m%s\033[0m", label_row, label_col, label);
+            terminal_output_printf("\033[%d;%dH\033[35m%s\033[0m", label_row, label_col, label);
         }
         return GRID_RENDER_CONTINUE;
     }
@@ -216,6 +216,9 @@ ErrorCode app_preview_print_info(PixelTermApp *app) {
     if (!app_has_images(app)) {
         return ERROR_INVALID_IMAGE;
     }
+    if (!terminal_output_ready(g_get_monotonic_time())) {
+        return ERROR_OUTPUT_IO;
+    }
 
     const gchar *filepath = app_preview_get_selected_filepath(app);
     gint display_index = app->preview.selected;
@@ -261,16 +264,17 @@ ErrorCode app_preview_print_info(PixelTermApp *app) {
 
     for (gint i = 0; i < 7; i++) {
         gint row = start_row + i;
-        printf("\033[%d;1H", row);
-        for (gint c = 0; c < app->term_width; c++) putchar(' ');
-        printf("\033[%d;1H\033[36m%s\033[0m %s", row, labels[i], values[i]);
+        terminal_output_printf("\033[%d;1H", row);
+        for (gint c = 0; c < app->term_width; c++)
+            terminal_output_putc(' ');
+        terminal_output_printf("\033[%d;1H\033[36m%s\033[0m %s", row, labels[i], values[i]);
     }
-    printf("\033[0m");
-    fflush(stdout);
+    terminal_output_printf("\033[0m");
+    gboolean output_ok = terminal_output_flush();
 
     g_free(safe_basename);
     g_free(safe_dirname);
     g_free(basename);
     g_free(dirname);
-    return ERROR_NONE;
+    return output_ok ? ERROR_NONE : ERROR_OUTPUT_IO;
 }

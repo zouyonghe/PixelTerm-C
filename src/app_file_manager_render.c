@@ -334,7 +334,7 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
 
     // Don't do a full-screen clear on every navigation step; we explicitly clear/redraw
     // the rows we touch to keep movement smooth and avoid extra terminal workarounds.
-    printf("\033[H\033[0m");
+    terminal_output_printf("\033[H\033[0m");
 
     // Get current directory
     const gchar *current_dir = app->file_manager.directory;
@@ -352,10 +352,11 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
     const char *header_title = "PixelTerm File Manager";
     gint title_len = strlen(header_title);
     gint title_pad = (app->term_width > title_len) ? (app->term_width - title_len) / 2 : 0;
-    printf("\033[1;1H\033[2K");
-    for (gint i = 0; i < title_pad; i++) putchar(' ');
-    printf("%s", header_title);
-    printf("\033[2;1H\033[2K"); // blank line for symmetry
+    terminal_output_printf("\033[1;1H\033[2K");
+    for (gint i = 0; i < title_pad; i++)
+        terminal_output_putc(' ');
+    terminal_output_printf("%s", header_title);
+    terminal_output_printf("\033[2;1H\033[2K");  // blank line for symmetry
 
     gint dir_byte_len = strlen(safe_current_dir);
     gint dir_len = utf8_display_width(safe_current_dir);
@@ -405,10 +406,11 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
         dir_pad = MAX(0, app->term_width - dir_len);
     }
     // Print the centered directory path on row 3
-    printf("\033[3;1H\033[2K");
-    for (gint i = 0; i < dir_pad; i++) putchar(' ');
-    printf("%s", display_dir);
-    printf("\033[4;1H\033[2K"); // blank line for symmetry
+    terminal_output_printf("\033[3;1H\033[2K");
+    for (gint i = 0; i < dir_pad; i++)
+        terminal_output_putc(' ');
+    terminal_output_printf("%s", display_dir);
+    terminal_output_printf("\033[4;1H\033[2K");  // blank line for symmetry
 
     // Free the truncated directory path if it was created
     if (display_dir != safe_current_dir) {
@@ -431,15 +433,16 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
     gint list_visible_rows = list_bottom_row - list_top_row + 1;
     for (gint i = 0; i < list_visible_rows; i++) {
         gint y = list_top_row + i;
-        printf("\033[%d;1H\033[2K", y);
+        terminal_output_printf("\033[%d;1H\033[2K", y);
 
         if (total_entries == 0) {
             if (i == list_visible_rows / 2) {
                 const char *empty_msg = "（No items）";
                 gint msg_len = utf8_display_width(empty_msg);
                 gint center_pad = (app->term_width > msg_len) ? (app->term_width - msg_len) / 2 : 0;
-                for (gint s = 0; s < center_pad; s++) putchar(' ');
-                printf("\033[33m%s\033[0m", empty_msg);
+                for (gint s = 0; s < center_pad; s++)
+                    terminal_output_putc(' ');
+                terminal_output_printf("\033[33m%s\033[0m", empty_msg);
             }
             continue;
         }
@@ -514,26 +517,27 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
             name_len = utf8_display_width(print_name);
         }
 
-        for (gint s = 0; s < list_col; s++) putchar(' ');
+        for (gint s = 0; s < list_col; s++)
+            terminal_output_putc(' ');
 
         gboolean selected = (idx == app->file_manager.selected_entry);
         gchar *row_text = app_file_manager_build_row(type_label, print_name, meta, list_width);
         if (selected) {
-            printf("\033[47;30m%s\033[0m", row_text);
+            terminal_output_printf("\033[47;30m%s\033[0m", row_text);
         } else if (invalid) {
-            printf("\033[31m%s\033[0m", row_text);
+            terminal_output_printf("\033[31m%s\033[0m", row_text);
         } else if (is_dir_with_images || is_dir_with_media || is_dir_with_books) {
-            printf("\033[33m%s\033[0m", row_text);
+            terminal_output_printf("\033[33m%s\033[0m", row_text);
         } else if (is_dir) {
-            printf("\033[34m%s\033[0m", row_text);
+            terminal_output_printf("\033[34m%s\033[0m", row_text);
         } else if (is_image) {
-            printf("\033[32m%s\033[0m", row_text);
+            terminal_output_printf("\033[32m%s\033[0m", row_text);
         } else if (is_video) {
-            printf("\033[35m%s\033[0m", row_text);
+            terminal_output_printf("\033[35m%s\033[0m", row_text);
         } else if (is_book) {
-            printf("\033[36m%s\033[0m", row_text);
+            terminal_output_printf("\033[36m%s\033[0m", row_text);
         } else {
-            printf("%s", row_text);
+            terminal_output_printf("%s", row_text);
         }
 
 
@@ -545,7 +549,7 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
 
     // Footer area: keep symmetry (rows term_height-3 .. term_height-1 blank) and help on last line
     for (gint y = MAX(1, app->term_height - 3); y <= app->term_height - 1; y++) {
-        printf("\033[%d;1H\033[2K", y);
+        terminal_output_printf("\033[%d;1H\033[2K", y);
     }
 
     const HelpSegment segments[] = {

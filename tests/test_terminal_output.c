@@ -3,13 +3,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "gif_player.h"
 #include "input.h"
 #include "render_profile_fixture.h"
 #include "terminal_output.h"
 #include "terminal_probe.h"
-#include "test_output_stream.h"
 #include "ui_render_utils.h"
 
 static const char payload[] = "\033[H\0\xffZ\033\\";
@@ -60,7 +60,44 @@ static void test_sink_short_writes(void) {
     g_string_free(writer.bytes, TRUE);
 }
 
-#if defined(__GLIBC__) || defined(__APPLE__)
+static void test_frame_and_payload_bytes(void) {
+    ShortWriter writer = {.bytes = g_string_new(NULL)};
+    TerminalSink sink = {.data = &writer, .write = short_write};
+    terminal_output_set_sink(&sink);
+    ui_render_centered_row(3, 6, "AB", "\033[36m");
+    terminal_output_printf("%c%s", 0, "tail");
+    g_assert_true(terminal_output_append(payload, sizeof(payload) - 1));
+    g_assert_cmpuint(writer.bytes->len, ==, 0);
+    g_assert_true(terminal_output_write("END", 3));
+    static const char expected[] =
+        "\033[3;1H\033[2K  \033[36mAB\033[0m\0tail\033[H\0\xffZ\033\\END";
+    g_assert_cmpmem(writer.bytes->str, writer.bytes->len, expected, sizeof(expected) - 1);
+    g_string_truncate(writer.bytes, 0);
+    char long_text[300];
+    memset(long_text, 'x', sizeof(long_text));
+    terminal_output_printf("%.*s%c!", (int)sizeof(long_text), long_text, 0);
+    g_assert_true(terminal_output_flush());
+    terminal_output_set_sink(NULL);
+    g_assert_cmpuint(writer.bytes->len, ==, sizeof(long_text) + 2);
+    g_assert_cmpmem(writer.bytes->str, sizeof(long_text), long_text, sizeof(long_text));
+    g_assert_cmpmem(writer.bytes->str + sizeof(long_text), 2, "\0!", 2);
+    g_string_free(writer.bytes, TRUE);
+}
+
+static void test_partial_frame_is_never_replayed(void) {
+    const gssize failure = -1;
+    ShortWriter writer = {.bytes = g_string_new(NULL), .failure = &failure};
+    TerminalSink sink = {.data = &writer, .write = short_write};
+    terminal_output_set_sink(&sink);
+    terminal_output_printf("ABCDEF");
+    g_assert_false(terminal_output_flush());
+    writer.failure = NULL;
+    g_assert_true(terminal_output_write("NEXT", 4));
+    terminal_output_set_sink(NULL);
+    g_assert_cmpmem(writer.bytes->str, writer.bytes->len, "ABC\033\\NEXT", 9);
+    g_string_free(writer.bytes, TRUE);
+}
+
 typedef struct {
     GString *bytes;
     gboolean fail;
@@ -80,11 +117,7 @@ static ssize_t sink_write(void *data, const char *bytes, size_t length) {
 
 static void test_sink_terminal_bytes(void) {
     OutputSink capture = {.bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&capture, sink_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &capture, .write = sink_write});
     TerminalSink terminal = terminal_sink_stdout();
     GString *buffer = g_string_new(NULL);
     TerminalSink memory = terminal_sink_gstring(buffer);
@@ -94,8 +127,7 @@ static void test_sink_terminal_bytes(void) {
         g_assert_true(terminal_sink_write(&memory, payload + offset, count));
     }
     g_assert_true(terminal_sink_flush(&terminal));
-    stdout = saved;
-    fclose(stream);
+    terminal_output_set_sink(NULL);
     g_assert_cmpmem(buffer->str, buffer->len, payload, sizeof(payload) - 1);
     g_assert_cmpmem(capture.bytes->str, capture.bytes->len, buffer->str, buffer->len);
     g_string_free(buffer, TRUE);
@@ -104,18 +136,13 @@ static void test_sink_terminal_bytes(void) {
 
 static void test_sink_terminal_errors(void) {
     OutputSink capture = {.bytes = g_string_new(NULL), .fail = TRUE};
-    FILE *stream = test_output_stream(&capture, sink_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &capture, .write = sink_write});
     TerminalSink terminal = terminal_sink_stdout();
     g_assert_false(terminal_sink_write(&terminal, payload, sizeof(payload) - 1));
     g_assert_false(terminal_sink_flush(&terminal));
     capture.fail = FALSE;
     g_assert_true(terminal_sink_flush(&terminal));
-    stdout = saved;
-    fclose(stream);
+    terminal_output_set_sink(NULL);
     g_assert_cmpmem(capture.bytes->str, capture.bytes->len, "\033\\", 2);
     g_string_free(capture.bytes, TRUE);
 }
@@ -123,11 +150,7 @@ static void test_sink_terminal_errors(void) {
 static void test_pending_policy(gconstpointer data) {
     TerminalOutputPolicy policy = GPOINTER_TO_INT(data);
     OutputSink sink = {.bytes = g_string_new(NULL), .fail = TRUE, .attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, sink_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = sink_write});
     terminal_output_defer("CONTROL", policy);
     gint64 before_failure = g_get_monotonic_time();
     gboolean failed = terminal_output_ready(before_failure);
@@ -137,8 +160,7 @@ static void test_pending_policy(gconstpointer data) {
     g_string_truncate(sink.attempted, 0);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_ready(g_get_monotonic_time() + 100000);
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_false(failed);
     g_assert_false(waiting);
     g_assert_cmpuint(before, ==, 1);
@@ -153,11 +175,7 @@ static void test_pending_policy(gconstpointer data) {
 
 static void test_checked_write_and_owned_controls(void) {
     OutputSink sink = {.bytes = g_string_new(NULL), .fail = TRUE};
-    FILE *stream = test_output_stream(&sink, sink_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = sink_write});
     gboolean first = terminal_output_write("FRAME", 5);
     for (guint i = 0; i < 32; i++) {
         terminal_output_defer("\033[?2026l", TERMINAL_OUTPUT_RESTORE);
@@ -165,8 +183,7 @@ static void test_checked_write_and_owned_controls(void) {
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
     gboolean second = terminal_output_write("NEXT", 4);
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_false(first);
     g_assert_true(recovered);
     g_assert_true(second);
@@ -176,20 +193,13 @@ static void test_checked_write_and_owned_controls(void) {
 
 static void test_sync_end_preserves_frame_failure(void) {
     OutputSink sink = {.bytes = g_string_new(NULL), .fail_once = TRUE};
-    FILE *stream = test_output_stream(&sink, sink_write);
-    g_assert_nonnull(stream);
-    char buffer[256];
-    g_assert_cmpint(setvbuf(stream, buffer, _IOFBF, sizeof(buffer)), ==, 0);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
-    gsize written = fwrite("FRAME", 1, 5, stream);
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = sink_write});
+    gboolean written = terminal_output_append("FRAME", 5);
     ui_end_sync_update();
     gboolean submitted = terminal_output_flush();
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
-    g_assert_cmpuint(written, ==, 5);
+    terminal_output_set_sink(NULL);
+    g_assert_true(written);
     g_assert_false(submitted);
     g_assert_true(recovered);
     g_assert_null(strstr(sink.bytes->str, "FRAME"));
@@ -200,24 +210,17 @@ static void test_sync_end_preserves_frame_failure(void) {
 static void test_buffered_frame_order(gconstpointer data) {
     gint recovery = GPOINTER_TO_INT(data);
     OutputSink sink = {.bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, sink_write);
-    g_assert_nonnull(stream);
-    char buffer[256];
-    g_assert_cmpint(setvbuf(stream, buffer, _IOFBF, sizeof(buffer)), ==, 0);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = sink_write});
     if (recovery == 1) terminal_output_defer_recovery();
     if (recovery == 2) {
         terminal_output_defer("RESTORE", TERMINAL_OUTPUT_RESTORE);
         sink.fail_once = TRUE;
         g_assert_false(terminal_output_flush());
     }
-    g_assert_cmpint(fputs("FRAME", stdout), >=, 0);
+    g_assert_true(terminal_output_append("FRAME", 5));
     ui_end_sync_update();
     g_assert_true(terminal_output_flush());
-    stdout = saved;
-    fclose(stream);
+    terminal_output_set_sink(NULL);
     g_assert_cmpstr(sink.bytes->str, ==, recovery == 2 ?
         "\033\\RESTORE\033\\\033[?2026l" : recovery == 1 ?
         "\033\\\033\\\033[?2026l" : "FRAME\033\\\033[?2026l");
@@ -226,11 +229,7 @@ static void test_buffered_frame_order(gconstpointer data) {
 
 static void test_direct_flush_sets_retry_deadline(void) {
     OutputSink sink = {.bytes = g_string_new(NULL), .fail = TRUE};
-    FILE *stream = test_output_stream(&sink, sink_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = sink_write});
     terminal_output_defer("CONTROL", TERMINAL_OUTPUT_RESTORE);
     gboolean flushed = terminal_output_flush();
     guint attempts = sink.writes;
@@ -238,8 +237,7 @@ static void test_direct_flush_sets_retry_deadline(void) {
     guint after = sink.writes;
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_false(flushed);
     g_assert_false(ready);
     g_assert_cmpuint(after, ==, attempts);
@@ -247,26 +245,20 @@ static void test_direct_flush_sets_retry_deadline(void) {
     g_string_free(sink.bytes, TRUE);
 }
 
-static void test_legacy_stdout_failure_blocks_ready(gconstpointer data) {
+static void test_frame_failure_blocks_ready(gconstpointer data) {
     gboolean buffered = GPOINTER_TO_INT(data);
     OutputSink sink = {.bytes = g_string_new(NULL), .fail = TRUE};
-    FILE *stream = test_output_stream(&sink, sink_write);
-    g_assert_nonnull(stream);
-    char buffer[256];
-    g_assert_cmpint(setvbuf(stream, buffer, buffered ? _IOFBF : _IONBF, sizeof(buffer)), ==, 0);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
-    int written = fputs("LEGACY", stdout);
-    if (!buffered) fflush(stdout);
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = sink_write});
+    gboolean written = terminal_output_append("LEGACY", 6);
+    if (!buffered)
+        terminal_output_flush_frame();
     gboolean ready = terminal_output_ready(g_get_monotonic_time());
     guint attempts = sink.writes;
     gboolean waiting = terminal_output_ready(g_get_monotonic_time());
     guint waiting_attempts = sink.writes;
     sink.fail = FALSE;
     gboolean recovered = terminal_output_ready(g_get_monotonic_time() + 100000);
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     (void)written;
     g_assert_false(ready);
     g_assert_false(waiting);
@@ -279,18 +271,14 @@ static void test_legacy_stdout_failure_blocks_ready(gconstpointer data) {
 static void test_ui_controls_report_failed_submission(gconstpointer data) {
     gboolean clear = GPOINTER_TO_INT(data);
     OutputSink sink = {.bytes = g_string_new(NULL), .fail = TRUE, .attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, sink_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = sink_write});
     PixelTermApp app = {.render_profile = {.protocol = RENDER_PROTOCOL_KITTY}};
     gboolean submitted = clear ? ui_clear_kitty_images(&app) : ui_begin_sync_update();
-    if (submitted) fputs("UNSAFE", stdout);
+    if (submitted)
+        terminal_output_printf("UNSAFE");
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_false(submitted);
     g_assert_true(g_str_has_prefix(sink.attempted->str,
         clear ? "\033_Ga=d,q=2\033\\" : "\033[?2026h"));
@@ -304,16 +292,11 @@ static void test_ui_controls_report_failed_submission(gconstpointer data) {
 
 static void test_pending_controls_start_with_recovery_framing(void) {
     OutputSink sink = {.bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, sink_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = sink_write});
     terminal_output_defer("RESTORE", TERMINAL_OUTPUT_RESTORE);
     terminal_output_defer("\033_Ga=d,d=I,i=42,q=2\033\\", TERMINAL_OUTPUT_ONCE);
     gboolean recovered = terminal_output_recover();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_true(recovered);
     g_assert_cmpstr(sink.bytes->str, ==,
         "\033\\RESTORE\033\\\033_Ga=d,d=I,i=42,q=2\033\\\033\\");
@@ -333,14 +316,11 @@ static ssize_t exit_output_write(void *data, const char *bytes, size_t length) {
 static void test_exit_attempts_restoration_after_stream_error(gconstpointer data) {
     if (g_test_subprocess()) {
         gboolean fail_once = TRUE;
-        FILE *stream = test_output_stream(&fail_once, exit_output_write);
-        g_assert_nonnull(stream);
-        char buffer[256];
-        g_assert_cmpint(setvbuf(stream, buffer, _IOFBF, sizeof(buffer)), ==, 0);
-        fflush(stdout);
-        stdout = stream;
-        g_assert_cmpint(fputs("LOST-FRAME", stream), >=, 0);
-        if (!GPOINTER_TO_INT(data)) g_assert_cmpint(fflush(stream), !=, 0);
+        terminal_output_flush_frame();
+        terminal_output_set_sink(&(TerminalSink){.data = &fail_once, .write = exit_output_write});
+        g_assert_true(terminal_output_append("LOST-FRAME", 10));
+        if (!GPOINTER_TO_INT(data))
+            g_assert_false(terminal_output_flush_frame());
         terminal_output_defer("RESTORE", TERMINAL_OUTPUT_RESTORE);
         exit(0); /* Exercise the real atexit callback while its sink remains alive. */
     }
@@ -359,23 +339,15 @@ static ssize_t selective_exit_write(void *data, const char *bytes, size_t length
     (void)data;
     if (g_strstr_len(bytes, length, "BLOCKED")) {
         errno = EIO;
-#ifdef __GLIBC__
-        /* fopencookie requires zero on failure; -1 triggers byte retries. */
-        return 0;
-#else
         return -1;
-#endif
     }
     return write(STDOUT_FILENO, bytes, length);
 }
 
 static void test_exit_attempts_later_restores(void) {
     if (g_test_subprocess()) {
-        FILE *stream = test_output_stream(NULL, selective_exit_write);
-        g_assert_nonnull(stream);
-        g_assert_cmpint(setvbuf(stream, NULL, _IONBF, 0), ==, 0);
-        fflush(stdout);
-        stdout = stream;
+        terminal_output_flush_frame();
+        terminal_output_set_sink(&(TerminalSink){.data = NULL, .write = selective_exit_write});
         terminal_output_defer("BLOCKED", TERMINAL_OUTPUT_RESTORE);
         terminal_output_defer("LATER-RESTORE", TERMINAL_OUTPUT_RESTORE);
         exit(0);
@@ -388,16 +360,12 @@ static void test_exit_attempts_later_restores(void) {
 
 static void test_cleanup_controls_outlive_handler(void) {
     OutputSink sink = {.bytes = g_string_new(NULL), .fail = TRUE};
-    FILE *stream = test_output_stream(&sink, sink_write);
-    g_assert_nonnull(stream);
     TerminalProbeTransportHooks transport = {.tcsetattr_fn = restore_mode};
     terminal_probe_set_transport_hooks_for_test(&transport, NULL);
     InputHandler *handler = input_handler_create();
     handler->raw_mode_enabled = handler->has_orig_termios = TRUE;
     handler->alt_screen_enabled = handler->mouse_enabled = TRUE;
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = sink_write});
     terminal_output_defer_recovery();
     ErrorCode mouse = input_disable_mouse(handler);
     ErrorCode mode = input_disable_raw_mode(handler);
@@ -406,8 +374,7 @@ static void test_cleanup_controls_outlive_handler(void) {
     ui_end_sync_update();
     sink.fail = FALSE;
     gboolean flushed = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     terminal_probe_reset_transport_hooks_for_test();
     g_assert_cmpint(mouse, ==, ERROR_OUTPUT_IO);
     g_assert_cmpint(mode, ==, ERROR_OUTPUT_IO);
@@ -427,29 +394,25 @@ static void test_unsent_gif_delete_outlives_player(void) {
     player->kitty_animation_id = 42;
     player->kitty_animation_prepared = TRUE;
     OutputSink sink = {.bytes = g_string_new(NULL), .fail = TRUE};
-    FILE *stream = test_output_stream(&sink, sink_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = sink_write});
     terminal_output_defer_recovery();
     gboolean ready = terminal_output_ready(g_get_monotonic_time());
     gif_player_destroy(player);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_false(ready);
     g_assert_true(recovered);
     g_assert_cmpstr(sink.bytes->str, ==, "\033\x5c\033\x5c\033_Ga=d,d=I,i=42,q=2\033\x5c");
     g_string_free(sink.bytes, TRUE);
 }
-#endif
 
 void register_terminal_output_tests(void) {
     g_test_add_func("/terminal_output/sink/memory", test_sink_memory);
     g_test_add_func("/terminal_output/sink/short_writes", test_sink_short_writes);
-#if defined(__GLIBC__) || defined(__APPLE__)
+    g_test_add_func("/terminal_output/sink/frame_and_payload_bytes", test_frame_and_payload_bytes);
+    g_test_add_func("/terminal_output/sink/partial_frame_no_replay",
+                    test_partial_frame_is_never_replayed);
     g_test_add_func("/terminal_output/sink/terminal_bytes", test_sink_terminal_bytes);
     g_test_add_func("/terminal_output/sink/terminal_errors", test_sink_terminal_errors);
     g_test_add_func("/terminal_output/exit/attempts_later_restores", test_exit_attempts_later_restores);
@@ -461,14 +424,16 @@ void register_terminal_output_tests(void) {
     g_test_add_data_func("/terminal_output/buffered_frame/pending_recovery", GINT_TO_POINTER(1), test_buffered_frame_order);
     g_test_add_data_func("/terminal_output/buffered_frame/failed_command", GINT_TO_POINTER(2), test_buffered_frame_order);
     g_test_add_func("/terminal_output/direct_flush_sets_retry_deadline", test_direct_flush_sets_retry_deadline);
-    g_test_add_data_func("/terminal_output/legacy/stream_error", NULL, test_legacy_stdout_failure_blocks_ready);
-    g_test_add_data_func("/terminal_output/legacy/buffered_failure", GINT_TO_POINTER(1), test_legacy_stdout_failure_blocks_ready);
+    g_test_add_data_func("/terminal_output/frame/flush_failure_blocks_ready", NULL,
+                         test_frame_failure_blocks_ready);
+    g_test_add_data_func("/terminal_output/frame/buffered_failure_blocks_ready", GINT_TO_POINTER(1),
+                         test_frame_failure_blocks_ready);
     g_test_add_data_func("/terminal_output/ui/begin_failure", NULL, test_ui_controls_report_failed_submission);
     g_test_add_data_func("/terminal_output/ui/clear_failure", GINT_TO_POINTER(1), test_ui_controls_report_failed_submission);
     g_test_add_func("/terminal_output/session/controls_outlive_handler", test_cleanup_controls_outlive_handler);
     g_test_add_func("/terminal_output/session/pending_controls_start_with_ST", test_pending_controls_start_with_recovery_framing);
     g_test_add_data_func("/terminal_output/exit/restores_after_sticky_error", NULL, test_exit_attempts_restoration_after_stream_error);
     g_test_add_data_func("/terminal_output/exit/restores_after_buffered_failure", GINT_TO_POINTER(1), test_exit_attempts_restoration_after_stream_error);
-    g_test_add_func("/terminal_output/session/unsent_gif_delete_outlives_player", test_unsent_gif_delete_outlives_player);
-#endif
+    g_test_add_func("/terminal_output/session/unsent_gif_delete_outlives_player",
+                    test_unsent_gif_delete_outlives_player);
 }

@@ -21,6 +21,16 @@ TerminalSink terminal_sink_gstring(GString *buffer);
 gboolean terminal_sink_write(const TerminalSink *sink, const char *bytes, gsize length);
 gboolean terminal_sink_flush(const TerminalSink *sink);
 
+/* Buffered UI fragments. Errors remain sticky until terminal_output_flush/discard. */
+gboolean terminal_output_append(const char *bytes, gsize length);
+void terminal_output_printf(const char *format, ...) G_GNUC_PRINTF(1, 2);
+void terminal_output_putc(char byte);
+gboolean terminal_output_flush_frame(void);
+/* Main-context only. Borrow a raw endpoint outside descriptor sessions; NULL
+ * restores stdout. Flush before switching: unsubmitted fragments are discarded.
+ * Queued controls follow the current endpoint. Do not pass terminal_sink_stdout(). */
+void terminal_output_set_sink(const TerminalSink *sink);
+
 typedef enum {
     TERMINAL_OUTPUT_ONCE,
     TERMINAL_OUTPUT_RESTORE

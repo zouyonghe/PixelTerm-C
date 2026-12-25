@@ -122,7 +122,7 @@ guint32 kitty_graphics_allocate_image_id(void) {
                "\033_Ga=t,f=32,s=1,v=1,I=%u;AAAAAA==\033\\\033[5n", nonce);
     gint timeout = pixelterm_getenv("SSH_CONNECTION") || pixelterm_getenv("SSH_CLIENT") ?
         TERMINAL_PROBE_SSH_TIMEOUT_MS : TERMINAL_PROBE_DEFAULT_TIMEOUT_MS;
-    if (fflush(stdout) != 0) {
+    if (!terminal_output_flush_frame()) {
         return 0;
     }
     gssize response_length = terminal_probe_query_response_tracked(query, timeout,

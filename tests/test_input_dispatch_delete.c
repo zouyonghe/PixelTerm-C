@@ -1,15 +1,13 @@
+#include <errno.h>
 #include <glib.h>
 #include <glib/gstdio.h>
-#include <errno.h>
-
 #include <string.h>
 
 #include "app.h"
-#include "input_dispatch_test_support.h"
-#include "input_dispatch_delete_internal.h"
 #include "input_dispatch_core.h"
+#include "input_dispatch_delete_internal.h"
+#include "input_dispatch_test_support.h"
 #include "terminal_output.h"
-#include "test_output_stream.h"
 
 static InputEvent make_key_event(KeyCode key_code) {
     InputEvent event = {0};
@@ -361,15 +359,23 @@ static void test_delete_entry_validation_falls_back(void) {
     g_assert_cmpint(g_input_dispatch_stub_state.refresh_display_calls, ==, 1);
 }
 
-#if defined(__GLIBC__) || defined(__APPLE__)
 typedef struct {
     GString *bytes;
     gboolean fail;
+    gboolean buffered;
+    gboolean pending_failure;
 } PromptSink;
 
 static ssize_t prompt_sink_write(void *data, const char *bytes, size_t length) {
     PromptSink *sink = data;
-    if (sink->fail) { errno = EIO; return -1; }
+    if (sink->fail) {
+        if (sink->buffered) {
+            sink->pending_failure = TRUE;
+            return (ssize_t)length;
+        }
+        errno = EIO;
+        return -1;
+    }
     g_string_append_len(sink->bytes, bytes, length);
     return (ssize_t)length;
 }
@@ -384,12 +390,8 @@ static void test_delete_request_rejects_unpinnable_target(void) {
     InputEvent arm = make_key_event((KeyCode)'r');
     InputEvent confirm = make_key_event((KeyCode)'y');
     PromptSink sink = {.bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, prompt_sink_write);
-    g_assert_nonnull(stream);
     input_dispatch_test_reset_stubs();
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = prompt_sink_write});
 
     g_assert_true(dispatch_delete(&app, &arm));
     g_assert_false(app.delete_pending);
@@ -397,8 +399,7 @@ static void test_delete_request_rejects_unpinnable_target(void) {
     g_assert_false(dispatch_delete(&app, &confirm));
     g_assert_true(terminal_output_flush());
 
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_nonnull(strstr(sink.bytes->str, "Cannot safely confirm deletion"));
     g_assert_null(strstr(sink.bytes->str, "Press y to delete"));
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
@@ -412,11 +413,7 @@ static void test_delete_request_rejects_unpinnable_target(void) {
     };
     g_ptr_array_add(missing.image_files, g_build_filename(directory, "missing.png", NULL));
     sink.bytes = g_string_new(NULL);
-    stream = test_output_stream(&sink, prompt_sink_write);
-    g_assert_nonnull(stream);
-    saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = prompt_sink_write});
     InputEvent info = make_key_event((KeyCode)'i');
     g_input_dispatch_stub_state.display_image_info_result = ERROR_OUTPUT_IO;
     g_assert_cmpint(input_dispatch_core_handle_event(&missing, NULL, &info), ==, ERROR_OUTPUT_IO);
@@ -424,8 +421,7 @@ static void test_delete_request_rejects_unpinnable_target(void) {
     g_assert_false(missing.delete_pending);
     g_assert_nonnull(strstr(sink.bytes->str, "Cannot safely confirm deletion"));
     g_assert_null(strstr(sink.bytes->str, "Press y to delete"));
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_string_free(sink.bytes, TRUE);
     g_ptr_array_unref(missing.image_files);
     g_free(missing.current_directory);
@@ -443,21 +439,16 @@ static void test_delete_error_is_shown_after_redraw(gconstpointer data) {
     };
     InputEvent confirm = make_key_event((KeyCode)'y');
     PromptSink sink = {.bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, prompt_sink_write);
-    g_assert_nonnull(stream);
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.delete_result = ERROR_FILE_NOT_FOUND;
     g_input_dispatch_stub_state.delete_errno = fs_error;
     g_input_dispatch_stub_state.render_by_mode_payload = "[redraw complete]";
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = prompt_sink_write});
 
     g_assert_true(dispatch_delete(&app, &confirm));
     g_assert_true(terminal_output_flush());
 
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     gchar *expected = g_strdup_printf("Delete failed: %s", g_strerror(fs_error));
     const gchar *redraw = strstr(sink.bytes->str, "[redraw complete]");
     g_assert_nonnull(redraw);
@@ -467,21 +458,23 @@ static void test_delete_error_is_shown_after_redraw(gconstpointer data) {
     g_string_free(sink.bytes, TRUE);
 }
 
+static gboolean prompt_sink_flush(gpointer data) {
+    PromptSink *sink = data;
+    gboolean ok = !sink->pending_failure;
+    sink->pending_failure = FALSE;
+    return ok;
+}
+
 static void test_delete_prompt_failed_output(gconstpointer data) {
     gboolean buffered = GPOINTER_TO_INT(data);
     PixelTermApp app = {.mode = APP_MODE_SINGLE};
     gchar *directory = create_delete_test_gallery(&app, 2);
     InputEvent event = make_key_event((KeyCode)'r');
-    PromptSink sink = {.bytes = g_string_new(NULL), .fail = TRUE};
-    FILE *stream = test_output_stream(&sink, prompt_sink_write);
-    g_assert_nonnull(stream);
-    char buffer[256];
-    g_assert_cmpint(setvbuf(stream, buffer, buffered ? _IOFBF : _IONBF, sizeof(buffer)), ==, 0);
+    PromptSink sink = {.bytes = g_string_new(NULL), .fail = TRUE, .buffered = buffered};
     input_dispatch_test_reset_stubs();
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
-    gboolean handled;
+    terminal_output_set_sink(&(TerminalSink){
+        .data = &sink, .write = prompt_sink_write, .flush = buffered ? prompt_sink_flush : NULL});
+    gboolean handled = FALSE;
     g_assert_cmpint(input_dispatch_handle_delete_request(&app, &event, &handled), ==,
                     ERROR_OUTPUT_IO);
     gboolean armed_after_failure = app.delete_pending;
@@ -489,8 +482,7 @@ static void test_delete_prompt_failed_output(gconstpointer data) {
     gboolean armed_after_retry = app.delete_pending;
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_true(handled);
     g_assert_false(armed_after_failure);
     g_assert_false(armed_after_retry);
@@ -508,17 +500,12 @@ static void test_delete_prompt_cancel_failure_stops_dispatch(gconstpointer data)
     InputEvent event = make_key_event(KEY_ESCAPE);
     InputHandler input = {0};
     PromptSink sink = {.bytes = g_string_new(NULL), .fail = TRUE};
-    FILE *stream = test_output_stream(&sink, prompt_sink_write);
-    g_assert_nonnull(stream);
     input_dispatch_test_reset_stubs();
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = prompt_sink_write});
     g_assert_cmpint(input_dispatch_core_handle_event(&app, &input, &event), ==, ERROR_OUTPUT_IO);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_false(app.delete_pending);
     g_assert_true(app.running);
     g_assert_false(input.should_exit);
@@ -539,30 +526,23 @@ static void test_expired_delete_confirmation_returns_output_failure(void) {
     InputEvent event = make_key_event((KeyCode)'y');
     InputHandler input = {0};
     PromptSink sink = {.bytes = g_string_new(NULL), .fail = TRUE};
-    FILE *stream = test_output_stream(&sink, prompt_sink_write);
-    g_assert_nonnull(stream);
     input_dispatch_test_reset_stubs();
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = prompt_sink_write});
 
     g_assert_cmpint(input_dispatch_core_handle_event(&app, &input, &event), ==, ERROR_OUTPUT_IO);
 
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_false(app.delete_pending);
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 0);
     g_assert_true(recovered);
     g_string_free(sink.bytes, TRUE);
 }
-#endif
 
 void register_input_dispatch_delete_tests(void) {
     g_test_add_func("/input_dispatch_delete/request/mouse_navigation_cancels_confirmation",
                     test_mouse_navigation_cancels_delete_confirmation);
-#if defined(__GLIBC__) || defined(__APPLE__)
     g_test_add_data_func("/input_dispatch_delete/prompt_failure/buffered", GINT_TO_POINTER(TRUE), test_delete_prompt_failed_output);
     g_test_add_data_func("/input_dispatch_delete/prompt_failure/unbuffered", GINT_TO_POINTER(FALSE), test_delete_prompt_failed_output);
     g_test_add_data_func("/input_dispatch_delete/cancel_failure/single", GINT_TO_POINTER(APP_MODE_SINGLE), test_delete_prompt_cancel_failure_stops_dispatch);
@@ -573,7 +553,6 @@ void register_input_dispatch_delete_tests(void) {
                          GINT_TO_POINTER(EROFS), test_delete_error_is_shown_after_redraw);
     g_test_add_func("/input_dispatch_delete/request/expired_prompt_output_failure",
                     test_expired_delete_confirmation_returns_output_failure);
-#endif
     g_test_add_data_func("/input_dispatch_delete/errors/preview_render", GINT_TO_POINTER(0), test_delete_output_errors);
     g_test_add_data_func("/input_dispatch_delete/errors/preview_entry", GINT_TO_POINTER(1), test_delete_output_errors);
     g_test_add_data_func("/input_dispatch_delete/errors/single_render", GINT_TO_POINTER(2), test_delete_output_errors);

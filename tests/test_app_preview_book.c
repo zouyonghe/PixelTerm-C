@@ -1,13 +1,11 @@
 #include <errno.h>
 #include <glib.h>
-
 #include <string.h>
 
 #include "app.h"
 #include "grid_render.h"
-#include "ui_render_utils.h"
 #include "terminal_output.h"
-#include "test_output_stream.h"
+#include "ui_render_utils.h"
 
 /* Exercise TOC frame ownership with the same output sink as book pages. */
 #include "../src/app_book_toc.c"
@@ -488,13 +486,13 @@ void ui_clear_single_view_lines(const PixelTermApp *app) {
 
 void app_grid_clear_cell_border(const PreviewLayout *layout, gint cell_x, gint cell_y) {
     (void)layout;
-    printf("\033[%d;%dHclear-border", cell_y, cell_x);
+    terminal_output_printf("\033[%d;%dHclear-border", cell_y, cell_x);
 }
 
 void app_grid_draw_cell_border(const PreviewLayout *layout, gint cell_x, gint cell_y,
                                const char *border_style) {
     (void)layout;
-    printf("\033[%d;%dH%sdraw-border", cell_y, cell_x, border_style);
+    terminal_output_printf("\033[%d;%dH%sdraw-border", cell_y, cell_x, border_style);
 }
 
 typedef struct {
@@ -535,13 +533,7 @@ static void test_book_preview_output(gconstpointer data) {
     g_book_preview_stub_state.renderer_fail = renderer_fail;
     BookOutput sink = {.fail = !success && !renderer_fail, .attempted = g_string_new(NULL),
                        .delivered = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, book_output_write);
-    g_assert_nonnull(stream);
-    char buffer[65536];
-    g_assert_cmpint(setvbuf(stream, buffer, _IOFBF, sizeof(buffer)), ==, 0);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = book_output_write});
     if (pending) terminal_output_defer("pending-book", TERMINAL_OUTPUT_RESTORE);
     ErrorCode result = selection ? app_render_book_preview_selection_change(&app, 0)
                                  : app_render_book_preview(&app);
@@ -549,8 +541,7 @@ static void test_book_preview_output(gconstpointer data) {
     g_string_truncate(sink.delivered, 0);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, success ? ERROR_NONE : renderer_fail ? ERROR_INVALID_IMAGE : ERROR_OUTPUT_IO);
     g_assert_true(recovered);
     g_assert_cmpstr(sink.delivered->str, ==, success || renderer_fail ? "" : pending ? "\033\\pending-book" : "\033\\");
@@ -595,13 +586,7 @@ static void test_book_output_backoff_and_prompt_failure(gconstpointer data) {
     app.book.jump_active = TRUE;
     BookOutput sink = {.fail = TRUE, .attempted = g_string_new(NULL),
                        .delivered = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, book_output_write);
-    g_assert_nonnull(stream);
-    char buffer[65536];
-    g_assert_cmpint(setvbuf(stream, buffer, _IOFBF, sizeof(buffer)), ==, 0);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = book_output_write});
     if (backoff) {
         terminal_output_defer("pending-book", TERMINAL_OUTPUT_RESTORE);
         g_assert_false(terminal_output_flush());
@@ -620,8 +605,7 @@ static void test_book_output_backoff_and_prompt_failure(gconstpointer data) {
      * this integration checks error flags and retained recovery controls. */
     sink.fail = FALSE;
     g_assert_true(terminal_output_flush());
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpstr(sink.delivered->str, ==, backoff ? "\033\\pending-book" : "\033\\");
     g_string_free(sink.attempted, TRUE);
     g_string_free(sink.delivered, TRUE);
@@ -672,13 +656,7 @@ static void test_book_page_frame_failure(gconstpointer data) {
     g_book_preview_stub_state.double_page = scenario & 4;
     PageOutput sink = {.successful_writes = stage == 0 ? 0 : 1,
                        .delivered = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, page_output_write);
-    g_assert_nonnull(stream);
-    char buffer[65536];
-    g_assert_cmpint(setvbuf(stream, buffer, _IOFBF, sizeof(buffer)), ==, 0);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = page_output_write});
     ErrorCode result = is_toc ? app_render_book_toc(&app) : app_render_book_page(&app);
     gint writes_at_return = sink.writes;
     gchar *delivered_at_return = g_strdup(sink.delivered->str);
@@ -703,8 +681,7 @@ static void test_book_page_frame_failure(gconstpointer data) {
     if (is_toc) g_assert_cmpint(app.book.toc_scroll, ==, 19);
     g_assert_cmpint(g_book_preview_stub_state.full_clears, ==, full_clears + 1);
     g_assert_false(app.needs_screen_clear);
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_free(delivered_at_return);
     g_string_free(sink.delivered, TRUE);
     app.book.toc = NULL;

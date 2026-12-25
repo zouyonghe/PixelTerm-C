@@ -304,16 +304,18 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
     app_preview_normalize_state(app, &layout);
     app_preview_queue_preloads(app, &layout);
 
+    gboolean cleared_screen = app->needs_screen_clear;
     if (app->needs_screen_clear) {
         // An ANSI screen clear can leave Kitty placements from the old layout visible.
         if (!ui_clear_kitty_images(app)) {
             app->needs_redraw = TRUE;
             return ERROR_OUTPUT_IO;
         }
-        printf("\033[2J\033[H\033[0m"); // Clear screen and move cursor to top-left
+        terminal_output_printf("\033[2J\033[H\033[0m");  // Clear screen and move cursor to top-left
         app->needs_screen_clear = FALSE;
     } else {
-        printf("\033[H\033[0m"); // Move cursor to top-left (don't clear screen to avoid flicker)
+        terminal_output_printf(
+            "\033[H\033[0m");  // Move cursor to top-left (don't clear screen to avoid flicker)
     }
 
     // Renderer reused for all cells to avoid repeated init/decode overhead
@@ -324,6 +326,11 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
     ErrorCode renderer_error = ERROR_NONE;
     ImageRenderer *renderer = app_create_grid_renderer(app, content_width, content_height, &renderer_error);
     if (!renderer) {
+        terminal_output_discard();
+        app->needs_redraw = TRUE;
+        if (cleared_screen) {
+            app->needs_screen_clear = TRUE;
+        }
         return renderer_error != ERROR_NONE ? renderer_error : ERROR_MEMORY_ALLOC;
     }
 
