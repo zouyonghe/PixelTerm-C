@@ -17,6 +17,8 @@ Mouse interaction significantly enhances navigation and selection across differe
 | Control | Function | Applicable Modes | Notes |
 |---------|----------|------------------|-------|
 | Left Click | Advance to next image | Image View (Single Image Mode) | In Video View, toggles play/pause. |
+| Right Click | Go to previous image | Image View (Single Image Mode) | Also switches to the previous media item in Video View. |
+| Middle Click | Reset zoom to original size | Image View (Single Image Mode) | Resets zoom and pan to 1.0 for still images; ignored for video/animated images. |
 | Double Left Click | Switch to Grid Preview | Image View (Single Image Mode) | |
 | Mouse Scroll Up/Down | Zoom in/out (cursor over image) | Image View (Single Image Mode) | Not for video/animated; ignored outside image. |
 | Left Click | Select image | Grid Preview | Selects the image under the cursor. |
@@ -26,6 +28,7 @@ Mouse interaction significantly enhances navigation and selection across differe
 | Double Left Click | Open selected page in Book Reader | Book Preview | Opens the page at the cursor position. |
 | Mouse Scroll Up/Down | Page Up/Down | Book Preview | Scroll through pages. |
 | Left Click | Advance page | Book Reader | Advances by 1 or 2 pages depending on layout. |
+| Right Click | Previous page | Book Reader | Goes back by 1 or 2 pages depending on layout. |
 | Double Left Click | Switch to Book Preview | Book Reader | |
 | Mouse Scroll Up/Down | Previous/Next page | Book Reader | |
 | Left Click | Select entry | File Manager Mode | Selects the file or directory under the cursor. |
@@ -56,6 +59,7 @@ These shortcuts apply when the current item in Image View is a video.
 | Key | Function |
 |-----|----------|
 | Left Click | Toggle play/pause |
+| Right Click | Switch to previous media item |
 | Space | Toggle play/pause |
 | ←/→ | Seek backward/forward 5 seconds |
 | ↑/↓ | Switch to previous/next media item |
