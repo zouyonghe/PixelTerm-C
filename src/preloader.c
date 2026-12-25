@@ -565,7 +565,7 @@ gpointer preloader_worker_thread(gpointer data) {
                                     task_height, before);
             } else if (rendered) {
                 g_string_free(rendered, TRUE);
-            } else {
+            } else if (task->is_video) {
                 preloader_record_failed_render(preloader, task->filepath, task->target_width,
                                                task->target_height, before);
             }

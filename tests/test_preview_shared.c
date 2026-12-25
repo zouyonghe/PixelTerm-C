@@ -584,8 +584,25 @@ static void test_visible_video_evicted_renders_thumbnail(void) {
         g_string_append(completed, output);
         g_free(output);
     }
+    PreviewLayout layout = preview_layout_new(
+        app.term_width, app.term_height, ui_preview_header_lines(&app),
+        app_preview_bottom_reserved_lines(&app), app.preview.zoom, app.total_images);
+    ImageRenderer *expected_renderer = app_create_grid_renderer(
+        &app, MAX(1, layout.cell_width - 2), MAX(1, layout.cell_height - 2), NULL);
+    g_assert_nonnull(expected_renderer);
+    GString *expected =
+        video_player_render_thumbnail(expected_renderer, g_ptr_array_index(app.image_files, 0));
+    g_assert_nonnull(expected);
+    gchar *newline = strchr(expected->str, '\n');
+    gchar *first_line = newline ? g_strndup(expected->str, (gsize)(newline - expected->str))
+                                : g_strdup(expected->str);
     g_assert_cmpuint(completed->len, >, 0);
+    g_assert_null(strstr(completed->str, "..."));
     g_assert_null(strstr(completed->str, "VIDEO"));
+    g_assert_nonnull(strstr(completed->str, first_line));
+    g_free(first_line);
+    g_string_free(expected, TRUE);
+    renderer_destroy(expected_renderer);
     g_string_free(completed, TRUE);
 
     preloader_destroy(app.preloader);
