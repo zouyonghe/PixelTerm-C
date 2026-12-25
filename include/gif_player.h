@@ -1,9 +1,11 @@
 #ifndef GIF_PLAYER_H
 #define GIF_PLAYER_H
 
-#include "common.h"
-#include "renderer.h"
 #include <gdk-pixbuf/gdk-pixbuf.h>
+
+#include "common.h"
+#include "render_profile.h"
+#include "renderer.h"
 
 // GIF animation player structure
 typedef struct {
@@ -72,15 +74,14 @@ typedef struct {
 // GIF Player functions
 /**
  * @brief Creates a new `GifPlayer` instance.
- * 
+ *
  * Allocates memory for a new `GifPlayer` structure and initializes its
  * members to default values (e.g., NULL pointers, zero counts).
- * 
- * @return A pointer to the newly created `GifPlayer` instance on success,
- *         or NULL if memory allocation fails.
+ *
+ * @param profile Non-NULL rendering settings copied into the default renderer.
+ * @return A newly allocated player, or NULL if profile is NULL or allocation fails.
  */
-GifPlayer* gif_player_new(gint work_factor, gboolean force_text, gboolean force_sixel, gboolean force_kitty,
-                          gboolean force_iterm2, TextSymbolMode text_symbol_mode, gdouble gamma);
+GifPlayer *gif_player_new(const RenderProfile *profile);
 /**
  * @brief Destroys a `GifPlayer` instance and frees all associated resources.
  * 

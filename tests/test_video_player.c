@@ -1,24 +1,24 @@
+#include <errno.h>
+#include <fcntl.h>
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libswscale/swscale.h>
-
 #include <unistd.h>
-#include <fcntl.h>
-#include <errno.h>
 
-#include "process_env.h"
-#include "renderer_test_internal.h"
-#include "kitty_graphics.h"
-#include "terminal_output.h"
 #include "gif_player.h"
 #include "gif_player_test_internal.h"
-#include "video_player_decode_internal.h"
+#include "kitty_graphics.h"
+#include "process_env.h"
+#include "render_profile_fixture.h"
+#include "renderer_test_internal.h"
+#include "terminal_output.h"
+#include "test_output_stream.h"
 #include "video_player_clock_internal.h"
+#include "video_player_decode_internal.h"
 #include "video_player_playback_internal.h"
 #include "video_player_test_internal.h"
-#include "test_output_stream.h"
 
 static gsize test_video_player_sync_once = 0;
 
@@ -450,7 +450,8 @@ static void teardown_minimal_seek_context(VideoPlayer *player) {
 
 static void test_teardown_minimal_seek_context_frees_manual_format_context(void) {
     if (g_test_subprocess()) {
-        VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+        VideoPlayer *player =
+            fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
         g_assert_nonnull(player);
         g_assert_true(init_minimal_seek_context(player));
 
@@ -467,7 +468,7 @@ static void test_teardown_minimal_seek_context_frees_manual_format_context(void)
 }
 
 static void test_decode_queue_clear_removes_all_decoded_frames(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -524,7 +525,7 @@ static gpointer decode_queue_wait_thread_main(gpointer user_data) {
 }
 
 static void test_decode_queue_stop_preserves_queued_work(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     DecodedFrame *frame = g_new0(DecodedFrame, 1);
     decoded_frame_fill(frame, 233, 1);
@@ -545,14 +546,13 @@ static void test_decode_queue_stop_preserves_queued_work(void) {
 }
 
 static void test_decode_queue_sixel_mode_waits_instead_of_replacing_oldest(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
     }
 
-    player->renderer->config.force_text = FALSE;
-    player->renderer->config.force_sixel = TRUE;
+    player->renderer->config.profile.protocol = RENDER_PROTOCOL_SIXEL;
     init_test_sync_primitives();
 
     DecodedFrame *a = g_new0(DecodedFrame, 1);
@@ -611,7 +611,7 @@ static void test_decode_queue_sixel_mode_waits_instead_of_replacing_oldest(void)
 }
 
 static void test_decode_queue_text_mode_waits_instead_of_replacing_oldest(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -673,7 +673,7 @@ static void test_decode_queue_text_mode_waits_instead_of_replacing_oldest(void) 
 }
 
 static void test_decode_queue_wait_and_take_blocks_until_item_arrives(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -705,7 +705,7 @@ static void test_decode_queue_wait_and_take_blocks_until_item_arrives(void) {
 }
 
 static void test_generation_counter_starts_initialized(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -717,7 +717,7 @@ static void test_generation_counter_starts_initialized(void) {
 }
 
 static void test_render_layout_generation_starts_initialized(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -729,7 +729,7 @@ static void test_render_layout_generation_starts_initialized(void) {
 }
 
 static void test_render_layout_generation_increments_only_on_layout_change(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -750,7 +750,7 @@ static void test_render_layout_generation_increments_only_on_layout_change(void)
 }
 
 static void test_reset_timing_state_clears_loop_sensitive_fields(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -790,7 +790,7 @@ static void test_reset_timing_state_clears_loop_sensitive_fields(void) {
 }
 
 static void test_set_fallback_pts_waits_on_state_mutex(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -825,7 +825,7 @@ static void test_set_fallback_pts_waits_on_state_mutex(void) {
 }
 
 static void test_resolve_and_advance_fallback_pts_waits_on_state_mutex(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -865,7 +865,7 @@ static void test_resolve_and_advance_fallback_pts_waits_on_state_mutex(void) {
 }
 
 static void test_current_position_prefers_last_presented_pts(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -884,7 +884,7 @@ static void test_current_position_prefers_last_presented_pts(void) {
 }
 
 static void test_current_position_uses_clock_when_no_presented_pts(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -910,7 +910,7 @@ static void test_current_position_uses_clock_when_no_presented_pts(void) {
 }
 
 static void test_current_position_uses_fallback_pts_when_clock_not_started(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -931,7 +931,7 @@ static void test_current_position_uses_fallback_pts_when_clock_not_started(void)
 }
 
 static void test_current_position_clamps_negative_fallback_pts_to_zero(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -959,7 +959,7 @@ static void test_frame_delay_from_rate_bounds(void) {
 }
 
 static void test_timing_arithmetic_boundaries(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_smooth_pts_ms(player, G_MININT64 + 1, 33), ==, G_MININT64 + 1);
     g_assert_cmpint(video_player_smooth_pts_ms(player, G_MAXINT64, 33), ==, G_MININT64 + 67);
@@ -971,7 +971,7 @@ static void test_timing_arithmetic_boundaries(void) {
 }
 
 static void test_generation_crosses_signed_boundary(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     g_atomic_int_set(&player->playback_generation, G_MAXINT);
     guint generation = video_player_generation_bump(player);
@@ -981,7 +981,7 @@ static void test_generation_crosses_signed_boundary(void) {
 }
 
 static void test_clock_saturates_elapsed_pts(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     player->is_playing = TRUE;
     player->clock_started = TRUE;
@@ -996,7 +996,7 @@ static void test_clock_saturates_elapsed_pts(void) {
 }
 
 static void test_clock_saturates_fallback_pts(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     gint64 next_pts = 0;
     g_assert_cmpint(video_player_resolve_and_advance_fallback_pts_ms(player, G_MAXINT64 - 1, 33, &next_pts),
@@ -1009,7 +1009,7 @@ static void test_clock_saturates_fallback_pts(void) {
 }
 
 static void test_seek_target_clamps_to_zero_and_duration(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1029,7 +1029,7 @@ static void test_seek_target_clamps_to_zero_and_duration(void) {
 }
 
 static void test_seek_relative_zero_delta_is_noop(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1063,7 +1063,7 @@ static void test_seek_relative_zero_delta_is_noop(void) {
 }
 
 static void test_seek_relative_failed_seek_preserves_state(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1106,7 +1106,7 @@ static void test_seek_relative_failed_seek_preserves_state(void) {
 }
 
 static void test_paused_seek_reports_output_failure(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     seek_hook_result = 0;
@@ -1140,7 +1140,7 @@ static void test_paused_seek_reports_output_failure(void) {
 }
 
 static void test_seek_relative_paused_seek_refreshes_preview(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1183,7 +1183,7 @@ static void test_seek_relative_paused_seek_refreshes_preview(void) {
 }
 
 static void test_seek_relative_paused_repeated_seeks_preserve_latest_target(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1234,7 +1234,7 @@ static void test_seek_relative_paused_repeated_seeks_preserve_latest_target(void
 }
 
 static void test_seek_relative_preview_bails_after_decode_attempt_limit(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1269,8 +1269,7 @@ static void test_seek_relative_preview_bails_after_decode_attempt_limit(void) {
 }
 
 static void test_seek_preview_rejects_changed_frame_layout(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                           TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     gchar *fixture_path = write_seek_preview_video_fixture();
     g_assert_cmpint(video_player_load(player, fixture_path), ==, ERROR_NONE);
@@ -1309,7 +1308,7 @@ static void test_seek_preview_default_attempt_limit_is_bounded(void) {
 }
 
 static void test_render_seek_preview_uses_hook_before_decoder_setup(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1331,7 +1330,7 @@ static void test_render_seek_preview_uses_hook_before_decoder_setup(void) {
 }
 
 static void test_seek_relative_resets_visual_state_under_state_mutex(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1377,7 +1376,7 @@ static void test_seek_relative_resets_visual_state_under_state_mutex(void) {
 }
 
 static void test_play_after_eof_rewinds_explicitly_to_start(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1429,7 +1428,7 @@ static void test_play_after_eof_rewinds_explicitly_to_start(void) {
 }
 
 static void test_set_renderer_restarts_workers_when_replacing_during_playback(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1482,7 +1481,7 @@ static void test_set_renderer_restarts_workers_when_replacing_during_playback(vo
 }
 
 static void test_set_renderer_null_stops_playback_and_timer(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1506,7 +1505,7 @@ static void test_set_renderer_null_stops_playback_and_timer(void) {
 }
 
 static void test_schedule_tick_reuses_source_and_uses_pts(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     player->is_playing = TRUE;
     player->clock_started = TRUE;
@@ -1534,7 +1533,7 @@ static void test_schedule_tick_reuses_source_and_uses_pts(void) {
 }
 
 static void test_schedule_tick_skips_when_eof_already_ended(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1555,7 +1554,7 @@ static void test_schedule_tick_skips_when_eof_already_ended(void) {
 }
 
 static void test_schedule_tick_skips_when_not_playing(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1576,7 +1575,7 @@ static void test_schedule_tick_skips_when_not_playing(void) {
 }
 
 static void test_schedule_tick_skips_without_renderer(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1598,7 +1597,7 @@ static void test_schedule_tick_skips_without_renderer(void) {
 }
 
 static void test_seek_relative_after_eof_stops_parked_workers_before_preview(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1667,7 +1666,8 @@ static void test_seek_relative_after_eof_real_preview_does_not_crash(void) {
     return;
 #endif
     if (g_test_subprocess()) {
-        VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+        VideoPlayer *player =
+            fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
         if (!player) {
             g_test_skip("video player unavailable");
             return;
@@ -1710,7 +1710,7 @@ static void test_seek_relative_after_eof_real_preview_does_not_crash(void) {
 }
 
 static void test_render_queue_insert_sorted_orders_by_pts(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1728,7 +1728,7 @@ static void test_render_queue_insert_sorted_orders_by_pts(void) {
 }
 
 static void test_queue_clear_removes_all_rendered_frames(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1747,7 +1747,7 @@ static void test_queue_clear_removes_all_rendered_frames(void) {
 }
 
 static void test_should_not_drop_late_frame_when_backlog_is_shallow(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1779,7 +1779,7 @@ static void test_should_not_drop_late_frame_when_backlog_is_shallow(void) {
 }
 
 static void test_should_drop_late_frame_when_backlog_is_deep(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1851,8 +1851,7 @@ static void assert_converted_fixture_pixels(const DecodedFrame *frame) {
 static void test_decode_worker_conversion_gating(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
     gboolean late = mode == 1;
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                           TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
 
@@ -1926,7 +1925,7 @@ static void test_decode_worker_conversion_gating(gconstpointer data) {
 }
 
 static void test_queue_take_discards_frames_from_old_layout(gconstpointer data) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     video_player_queue_push(player, make_test_frame(5000));
     video_player_set_render_area(player, 80, 24, 1, 24, 80, 24);
@@ -1953,7 +1952,7 @@ static void test_queue_take_discards_frames_from_old_layout(gconstpointer data) 
 }
 
 static void test_queue_take_skips_extremely_late_frame(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     video_player_queue_push(player, make_test_frame(G_MININT64 + 1));
     video_player_queue_push(player, make_test_frame(100));
@@ -1966,7 +1965,7 @@ static void test_queue_take_skips_extremely_late_frame(void) {
 }
 
 static void test_queue_take_for_playback_waits_even_when_future_queue_is_full(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -1984,7 +1983,7 @@ static void test_queue_take_for_playback_waits_even_when_future_queue_is_full(vo
 }
 
 static void test_queue_take_for_playback_waits_when_future_queue_is_not_full(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2000,7 +1999,7 @@ static void test_queue_take_for_playback_waits_when_future_queue_is_not_full(voi
 }
 
 static void test_calc_delay_uses_queue_head_even_with_high_io_avg(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2037,7 +2036,7 @@ static void test_calc_delay_uses_queue_head_even_with_high_io_avg(void) {
 }
 
 static void test_calc_delay_saturates_before_narrowing(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     player->clock_started = TRUE;
     player->clock_start_us = g_get_monotonic_time();
@@ -2053,7 +2052,7 @@ static void test_calc_delay_saturates_before_narrowing(void) {
 }
 
 static void test_calc_delay_retries_quickly_when_playing_and_queue_is_empty(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2074,7 +2073,7 @@ static void test_calc_delay_retries_quickly_when_playing_and_queue_is_empty(void
 }
 
 static void test_should_not_drop_late_frame_when_backlog_is_medium(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2102,7 +2101,7 @@ static void test_should_not_drop_late_frame_when_backlog_is_medium(void) {
 }
 
 static void test_should_not_drop_late_frame_when_backlog_is_deep_and_silence_exceeded(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2138,7 +2137,7 @@ static gpointer queue_push_thread_main(gpointer user_data) {
 }
 
 static void test_update_queue_depth_uses_smaller_queue_for_large_render_geometry(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2152,7 +2151,7 @@ static void test_update_queue_depth_uses_smaller_queue_for_large_render_geometry
 }
 
 static void test_update_queue_depth_keeps_larger_queue_for_small_render_geometry(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2166,7 +2165,7 @@ static void test_update_queue_depth_keeps_larger_queue_for_small_render_geometry
 }
 
 static void test_update_queue_depth_uses_medium_queue_for_mid_render_geometry(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2180,14 +2179,13 @@ static void test_update_queue_depth_uses_medium_queue_for_mid_render_geometry(vo
 }
 
 static void test_update_queue_depth_uses_low_latency_queue_for_sixel_large_geometry(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
     }
 
-    player->renderer->config.force_text = FALSE;
-    player->renderer->config.force_sixel = TRUE;
+    player->renderer->config.profile.protocol = RENDER_PROTOCOL_SIXEL;
     player->max_queue_size = 8;
     video_player_update_queue_depth(player, 69, 61);
     g_assert_cmpint(player->max_queue_size, ==, 4);
@@ -2201,7 +2199,7 @@ static void test_queue_admission_reclaims_old_layout_capacity(gconstpointer data
         g_test_trap_assert_passed();
         return;
     }
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     player->max_queue_size = 1;
     video_player_queue_push(player, make_test_frame(5000));
@@ -2229,7 +2227,7 @@ static void test_queue_admission_reclaims_old_layout_capacity(gconstpointer data
 }
 
 static void test_layout_change_wakes_waiting_render_producer(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     player->max_queue_size = 1;
     video_player_queue_push(player, make_test_frame(100));
@@ -2261,7 +2259,7 @@ static void test_layout_change_wakes_waiting_render_producer(void) {
 }
 
 static void test_queue_push_waits_for_capacity_instead_of_dropping_new_frame(void) {
-    VideoPlayer *player = video_player_new(2, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 2, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2312,7 +2310,7 @@ static void test_queue_push_waits_for_capacity_instead_of_dropping_new_frame(voi
 }
 
 static void test_rewind_reset_clears_timing_and_queue_state(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2366,7 +2364,7 @@ static int report_eof_during_frame_write(int fd, int operation, int flags) {
 }
 
 static void test_eof_waits_for_final_frame_output(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     g_assert_true(init_minimal_seek_context(player));
     player->is_playing = TRUE;
@@ -2394,7 +2392,7 @@ static void test_eof_waits_for_final_frame_output(void) {
 }
 
 static void test_eof_handling_worker_eof_drains_tail_work_to_terminal_stop(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2471,7 +2469,7 @@ static void test_eof_handling_worker_eof_drains_tail_work_to_terminal_stop(void)
 }
 
 static void test_queue_insert_sorted_rechecks_last_presented_after_full_queue_wait(void) {
-    VideoPlayer *player = video_player_new(2, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 2, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2536,7 +2534,7 @@ static void test_queue_insert_sorted_rechecks_last_presented_after_full_queue_wa
 }
 
 static void test_queue_insert_sorted_rejects_old_generation_after_eof_invalidation(void) {
-    VideoPlayer *player = video_player_new(2, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 2, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2597,7 +2595,7 @@ static void test_queue_insert_sorted_rejects_old_generation_after_eof_invalidati
 }
 
 static void test_queue_push_rejects_old_generation_after_eof_invalidation(void) {
-    VideoPlayer *player = video_player_new(2, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 2, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2664,7 +2662,7 @@ static void test_debug_logging_stale_drop_completes_after_eof_handling(void) {
         return;
     }
 
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2707,7 +2705,7 @@ static void test_debug_logging_stale_drop_completes_after_eof_handling(void) {
 }
 
 static void test_should_not_drop_late_frame_without_clock(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2726,7 +2724,7 @@ static void test_should_not_drop_late_frame_without_clock(void) {
 }
 
 static void test_should_not_drop_late_frame_before_rewind_resync(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2755,7 +2753,7 @@ static void test_should_not_drop_late_frame_before_rewind_resync(void) {
 }
 
 static void test_debug_logging_honors_environment_toggle(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2782,7 +2780,7 @@ static void test_debug_logging_accepts_performance_events(void) {
 }
 
 static void test_debug_logging_closes_stream_when_last_player_is_destroyed(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2801,7 +2799,7 @@ static void test_debug_logging_closes_stream_when_last_player_is_destroyed(void)
 }
 
 static void test_debug_logging_disabled_skips_metric_locks_before_queue_wait(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2852,7 +2850,7 @@ static void test_debug_logging_disabled_skips_metric_locks_before_queue_wait(voi
 }
 
 static void test_seek_frame_with_test_hook_uses_registered_callback(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2876,7 +2874,7 @@ static void test_seek_frame_with_test_hook_uses_registered_callback(void) {
 }
 
 static void test_render_worker_config_uses_player_color_enhance_without_renderer(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2891,14 +2889,12 @@ static void test_render_worker_config_uses_player_color_enhance_without_renderer
 
     RendererConfig config = video_player_render_worker_config_for_test(player);
 
-    g_assert_cmpint(config.color_enhance, ==, COLOR_ENHANCE_VIVID);
+    g_assert_cmpint(config.profile.color_enhance, ==, COLOR_ENHANCE_VIVID);
     video_player_destroy(player);
 }
 
 static void test_public_layout_accessors_return_consistent_snapshots(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                          TEXT_SYMBOL_MODE_AUTO, 1.0,
-                                          KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2936,9 +2932,7 @@ static void test_public_layout_accessors_return_consistent_snapshots(void) {
 }
 
 static void test_public_state_setters_update_player_configuration(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                          TEXT_SYMBOL_MODE_AUTO, 1.0,
-                                          KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -2953,9 +2947,7 @@ static void test_public_state_setters_update_player_configuration(void) {
     g_mutex_lock(&player->render_mutex);
     g_assert_cmpint(player->color_enhance, ==, COLOR_ENHANCE_VIVID);
     if (player->renderer) {
-        g_assert_cmpint(player->renderer->config.color_enhance,
-                        ==,
-                        COLOR_ENHANCE_VIVID);
+        g_assert_cmpint(player->renderer->config.profile.color_enhance, ==, COLOR_ENHANCE_VIVID);
     }
     g_mutex_unlock(&player->render_mutex);
 
@@ -2982,17 +2974,19 @@ static void assert_renderer_protocol(VideoPlayer *player,
                                      gboolean force_iterm2,
                                      gboolean force_kitty) {
     g_mutex_lock(&player->render_mutex);
-    g_assert_cmpint(player->renderer->config.force_text, ==, force_text);
-    g_assert_cmpint(player->renderer->config.force_sixel, ==, force_sixel);
-    g_assert_cmpint(player->renderer->config.force_iterm2, ==, force_iterm2);
-    g_assert_cmpint(player->renderer->config.force_kitty, ==, force_kitty);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_TEXT), ==,
+                    force_text);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_SIXEL), ==,
+                    force_sixel);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_ITERM2), ==,
+                    force_iterm2);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_KITTY), ==,
+                    force_kitty);
     g_mutex_unlock(&player->render_mutex);
 }
 
 static void test_public_protocol_cycle_preserves_existing_order(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                          TEXT_SYMBOL_MODE_AUTO, 1.0,
-                                          KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     if (!player) {
         g_test_skip("video player unavailable");
         return;
@@ -3103,9 +3097,7 @@ static void test_create_sws_context_accepts_supported_pixel_formats(void) {
 }
 
 static void test_io_interrupt_follows_worker_stop_flag(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                          TEXT_SYMBOL_MODE_AUTO, 1.0,
-                                          KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
 
     g_atomic_int_set(&player->worker_stop, FALSE);
@@ -3118,9 +3110,7 @@ static void test_io_interrupt_follows_worker_stop_flag(void) {
 }
 
 static void test_frame_layout_detects_dynamic_stream_changes(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                          TEXT_SYMBOL_MODE_AUTO, 1.0,
-                                          KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     player->video_width = 320;
     player->video_height = 240;
@@ -3151,9 +3141,7 @@ static gpointer finished_worker_thread_for_test(gpointer user_data) {
 }
 
 static void test_worker_restart_reclaims_stale_thread_handle(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                          TEXT_SYMBOL_MODE_AUTO, 1.0,
-                                          KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
 
     gint old_worker_finished = FALSE;
@@ -3178,16 +3166,16 @@ static void test_direct_kitty_preserves_fallback_boundaries(void) {
     g_assert_nonnull(renderer);
     renderer->config.max_width = 1;
     renderer->config.max_height = 1;
-    renderer->config.gamma = 2.0;
+    renderer->config.profile.gamma = 2.0;
     guint8 pixels[] = {30, 60, 90, 255};
     DecodedFrame decoded = {.pixels = pixels, .width = 1, .height = 1, .rowstride = 4};
     GString *command = video_player_render_direct_kitty_for_test(renderer, &decoded);
     g_assert_null(command);
-    renderer->config.gamma = 1.0;
-    renderer->config.color_enhance = COLOR_ENHANCE_VIVID;
+    renderer->config.profile.gamma = 1.0;
+    renderer->config.profile.color_enhance = COLOR_ENHANCE_VIVID;
     command = video_player_render_direct_kitty_for_test(renderer, &decoded);
     g_assert_null(command);
-    renderer->config.color_enhance = COLOR_ENHANCE_OFF;
+    renderer->config.profile.color_enhance = COLOR_ENHANCE_OFF;
     pixels[3] = 128;
     command = video_player_render_direct_kitty_for_test(renderer, &decoded);
     g_assert_null(command);
@@ -3210,8 +3198,7 @@ static void test_direct_kitty_preserves_fallback_boundaries(void) {
 }
 
 static void test_direct_kitty_image_is_replaced_and_cleaned_up(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                           TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     guint32 image_id = player->kitty_direct_image_id;
@@ -3273,8 +3260,7 @@ static void test_direct_kitty_image_is_replaced_and_cleaned_up(void) {
 
 static void test_direct_kitty_worker_respects_transfer_mode(gconstpointer data) {
     KittyTransferMode mode = GPOINTER_TO_INT(data);
-    VideoPlayer *player = video_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                           TEXT_SYMBOL_MODE_AUTO, 1.0, mode);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, mode);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     player->kitty_shm_enabled = FALSE; /* Exercise the unavailable-SHM fallback. */
@@ -3342,8 +3328,7 @@ static ssize_t delete_output_write(void *data, const char *bytes, size_t length)
 
 static void test_failed_frame_retains_clear_bounds(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     video_player_set_render_area(player, 80, 40, 4, 30, 80, 30);
@@ -3414,8 +3399,7 @@ static void test_failed_frame_retains_clear_bounds(gconstpointer data) {
 
 static void test_layout_replacement_clears_old_coverage(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     video_player_set_render_area(player, 80, 40, 4, 8, 80, 8);
@@ -3529,7 +3513,7 @@ static void test_deferred_cleanup_retry_deadline(void) {
 }
 
 static void test_drained_eof_ignores_output_backoff(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     g_assert_true(init_minimal_seek_context(player));
     FILE *capture = tmpfile();
@@ -3555,8 +3539,8 @@ static void test_drained_eof_ignores_output_backoff(void) {
 }
 
 static void test_background_frame_waits_for_restore_deadline(void) {
-    VideoPlayer *player = video_player_new(4, FALSE, FALSE, FALSE, TRUE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player =
+        fixture_video_player_new(RENDER_PROTOCOL_ITERM2, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     VideoFrame *frame = make_test_frame_with_generation(0, player->playback_generation);
@@ -3611,8 +3595,7 @@ static void test_background_frame_waits_for_restore_deadline(void) {
 }
 
 static void test_cleanup_failure_aborts_media_change(gconstpointer cycle) {
-    VideoPlayer *player = video_player_new(4, FALSE, FALSE, TRUE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     const gchar *path = write_seek_preview_video_fixture();
     g_assert_cmpint(video_player_load(player, path), ==, ERROR_NONE);
@@ -3653,8 +3636,8 @@ static void test_cleanup_failure_aborts_media_change(gconstpointer cycle) {
 }
 
 static void test_checked_protocol_cycle_reports_resume_failure(void) {
-    VideoPlayer *player = video_player_new(4, FALSE, FALSE, FALSE, TRUE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player =
+        fixture_video_player_new(RENDER_PROTOCOL_ITERM2, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     ChafaCanvasConfig *canvas_config = chafa_canvas_config_copy(player->renderer->canvas_config);
@@ -3694,10 +3677,49 @@ static void test_checked_protocol_cycle_reports_resume_failure(void) {
     g_string_free(output.output, TRUE);
 }
 
+static void test_set_renderer_preserves_kitty_image(gconstpointer data) {
+    RenderProfile profile = {.protocol = RENDER_PROTOCOL_KITTY,
+                             .work_factor = 4,
+                             .gamma = 1.0,
+                             .kitty_transfer = KITTY_TRANSFER_DIRECT};
+    VideoPlayer *player = video_player_new(&profile);
+    g_assert_nonnull(player);
+    ImageRenderer *replacement = renderer_create();
+    g_assert_nonnull(replacement);
+    replacement->config.profile.protocol = RENDER_PROTOCOL_KITTY;
+    if (GPOINTER_TO_INT(data)) {
+        g_assert_cmpint(renderer_initialize(replacement, NULL), ==, ERROR_NONE);
+        replacement->config.profile.protocol = RENDER_PROTOCOL_AUTO;
+    } else {
+        g_assert_null(replacement->canvas_config);
+    }
+    player->kitty_direct_image_id = 42;
+    g_assert_cmpint(video_player_set_renderer(player, replacement), ==, ERROR_NONE);
+    g_assert_cmpuint(player->kitty_direct_image_id, ==, 42);
+    player->kitty_direct_image_id = 0;
+    video_player_destroy(player);
+    renderer_destroy(replacement);
+}
+
+static void test_video_player_profile(void) {
+    RenderProfile profile = {.protocol = RENDER_PROTOCOL_TEXT,
+                             .work_factor = 10,
+                             .gamma = 1.0,
+                             .dither_enabled = TRUE,
+                             .color_enhance = COLOR_ENHANCE_VIVID};
+    VideoPlayer *player = video_player_new(&profile);
+    g_assert_nonnull(player);
+    g_assert_nonnull(player->renderer);
+    g_assert_cmpint(player->renderer->config.profile.work_factor, ==, 9);
+    g_assert_cmpint(player->color_enhance, ==, COLOR_ENHANCE_VIVID);
+    g_assert_cmpint(chafa_canvas_config_get_dither_mode(player->renderer->canvas_config), ==,
+                    CHAFA_DITHER_MODE_ORDERED);
+    video_player_destroy(player);
+}
+
 static void test_set_renderer_cleanup_failure_preserves_renderer(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
-    VideoPlayer *player = video_player_new(4, FALSE, FALSE, TRUE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     ImageRenderer *original = player->renderer;
@@ -3706,7 +3728,7 @@ static void test_set_renderer_cleanup_failure_preserves_renderer(gconstpointer d
     ImageRenderer *replacement = mode & 1 ? renderer_create() : NULL;
     if (mode & 1) {
         g_assert_nonnull(replacement);
-        replacement->config.force_text = TRUE;
+        replacement->config.profile.protocol = RENDER_PROTOCOL_TEXT;
     }
     player->kitty_direct_image_id = 42;
     player->kitty_direct_image_present = TRUE;
@@ -3753,8 +3775,7 @@ static void test_set_renderer_cleanup_failure_preserves_renderer(gconstpointer d
 }
 
 static void test_hide_failure_does_not_emit_frame(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     player->kitty_direct_image_id = 42;
@@ -3788,7 +3809,7 @@ static void test_hide_failure_does_not_emit_frame(void) {
 }
 
 static void test_gif_delete_failure_discards_buffer(void) {
-    GifPlayer *player = gif_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     g_assert_nonnull(player);
     player->kitty_animation_prepared = TRUE;
     player->kitty_animation_id = 42;
@@ -3808,7 +3829,7 @@ static void test_gif_delete_failure_discards_buffer(void) {
 }
 
 static void test_gif_frame_failure_recovers(gconstpointer data) {
-    GifPlayer *player = gif_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     g_assert_nonnull(player);
     KittyGraphicsFrame *frame = g_new0(KittyGraphicsFrame, 1);
     frame->command = g_string_new("\033_Ga=T,f=24,s=1,v=1;AAAA\033\\");
@@ -3831,7 +3852,7 @@ static void test_gif_frame_failure_recovers(gconstpointer data) {
 }
 
 static void test_gif_fallback_waits_for_recovery(void) {
-    GifPlayer *player = gif_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     g_assert_nonnull(player);
     DeleteOutput output = {.output = g_string_new(NULL), .fail_all = TRUE};
     FILE *capture = test_output_stream(&output, delete_output_write);
@@ -3860,8 +3881,7 @@ static void test_gif_fallback_waits_for_recovery(void) {
 }
 
 static void test_direct_kitty_destroy_retries_failed_flush(gconstpointer data) {
-    VideoPlayer *player = video_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                           TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     player->kitty_direct_image_id = 42;
     player->kitty_direct_image_present = TRUE;
@@ -3893,8 +3913,7 @@ static void test_direct_kitty_output_errors_and_detach(gconstpointer data) {
      * 4: destroy, 6: frame failure without an error output parameter. */
     gint mode = GPOINTER_TO_INT(data);
     gboolean frame_failure = mode == 2 || mode == 6;
-    VideoPlayer *player = video_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                           TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     player->kitty_direct_image_id = 42; /* Simulate an allocated reservation. */
@@ -3902,7 +3921,7 @@ static void test_direct_kitty_output_errors_and_detach(gconstpointer data) {
     if (mode == 3) {
         replacement = renderer_create();
         g_assert_nonnull(replacement);
-        replacement->config.force_text = TRUE;
+        replacement->config.profile.protocol = RENDER_PROTOCOL_TEXT;
         g_assert_cmpint(renderer_initialize(replacement, NULL), ==, ERROR_NONE);
     }
     ParkedWorkerCall worker;
@@ -4057,8 +4076,7 @@ static void test_direct_kitty_output_errors_and_detach(gconstpointer data) {
 }
 
 static void test_protocol_cycle_invalidates_old_frames(void) {
-    VideoPlayer *player = video_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                           TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     guint generation = (guint)g_atomic_int_get(&player->playback_generation);
     guint layout_generation = player->render_layout_generation;
@@ -4073,8 +4091,7 @@ static void test_protocol_cycle_invalidates_old_frames(void) {
 }
 
 static void test_protocol_cycle_restarts_active_workers(void) {
-    VideoPlayer *player = video_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                           TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     guint old_generation = (guint)g_atomic_int_get(&player->playback_generation);
@@ -4159,8 +4176,7 @@ static GString *render_fixture_blue_frame(const gchar *path, ImageRenderer *rend
 }
 
 static void test_refresh_paused_frame_submits_without_playing(void) {
-    VideoPlayer *player = video_player_new(1, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     const gchar *fixture_path = write_seek_preview_video_fixture();
     g_assert_cmpint(video_player_load(player, fixture_path), ==, ERROR_NONE);
@@ -4209,6 +4225,11 @@ static void test_refresh_paused_frame_submits_without_playing(void) {
 }
 
 void register_video_player_tests(void) {
+    g_test_add_func("/video_player/profile", test_video_player_profile);
+    g_test_add_data_func("/video_player/set_renderer/explicit_kitty", NULL,
+                         test_set_renderer_preserves_kitty_image);
+    g_test_add_data_func("/video_player/set_renderer/auto_kitty", GINT_TO_POINTER(1),
+                         test_set_renderer_preserves_kitty_image);
     g_test_add_func("/video_player/eof_handling/drained_ignores_output_backoff", test_drained_eof_ignores_output_backoff);
     g_test_add_func("/video_player/clock/frame_delay_from_rate_bounds", test_frame_delay_from_rate_bounds);
     g_test_add_func("/video_player/clock/timing_arithmetic_boundaries", test_timing_arithmetic_boundaries);

@@ -3,6 +3,7 @@
 
 #include "common.h"
 #include "kitty_transfer.h"
+#include "render_profile.h"
 #include "renderer.h"
 
 struct AVCodecContext;
@@ -122,18 +123,17 @@ typedef struct {
     /* Atomic stop flag read by decode/render workers. */
     gint worker_stop;
     gboolean render_workers_started;
-  } VideoPlayer;
+} VideoPlayer;
 
 /**
  * @brief Creates a video player and its default renderer.
  *
- * @return A caller-owned player. Destroy the player with
- * video_player_destroy().
+ * @param profile Non-NULL rendering settings copied into the player and renderer.
+ * @return A caller-owned player, or NULL when profile is NULL.
+ *         Destroy the player with video_player_destroy().
  * @note Create and control the player from its owning GLib main context.
  */
-VideoPlayer* video_player_new(gint work_factor, gboolean force_text, gboolean force_sixel, gboolean force_kitty,
-                              gboolean force_iterm2, TextSymbolMode text_symbol_mode, gdouble gamma,
-                              KittyTransferMode kitty_transfer);
+VideoPlayer *video_player_new(const RenderProfile *profile);
 
 /**
  * @brief Stops workers and releases all player resources.
@@ -159,12 +159,8 @@ ErrorCode video_player_set_renderer(VideoPlayer *player, ImageRenderer *renderer
  *
  * Layout state is synchronized internally. Terminal coordinates are one-based.
  */
-void video_player_set_render_area(VideoPlayer *player,
-                                  gint term_width,
-                                  gint term_height,
-                                  gint area_top_row,
-                                  gint area_height,
-                                  gint max_width,
+void video_player_set_render_area(VideoPlayer *player, gint term_width, gint term_height,
+                                  gint area_top_row, gint area_height, gint max_width,
                                   gint max_height);
 
 /**
@@ -221,9 +217,7 @@ ErrorCode video_player_cycle_protocol_checked(VideoPlayer *player, gboolean *nee
  * Either output pointer may be NULL. Returns FALSE when no rendered frame has
  * positive bounds.
  */
-gboolean video_player_get_last_frame_bounds(VideoPlayer *player,
-                                             gint *top_row,
-                                             gint *height);
+gboolean video_player_get_last_frame_bounds(VideoPlayer *player, gint *top_row, gint *height);
 
 /**
  * @brief Copies the cached text corresponding to a terminal row.
@@ -288,8 +282,7 @@ gboolean video_player_contains_frame_cell(VideoPlayer *player, gint col, gint ro
  * @param filepath Borrowed path valid for the duration of the call.
  * @return TRUE only when a successfully loaded path matches @p filepath.
  */
-gboolean video_player_is_loaded_file(const VideoPlayer *player,
-                                     const gchar *filepath);
+gboolean video_player_is_loaded_file(const VideoPlayer *player, const gchar *filepath);
 
 /**
  * @brief Refreshes the attached renderer's terminal size.
@@ -313,10 +306,7 @@ ErrorCode video_player_get_dimensions(const gchar *filepath, gint *width, gint *
  * @param height Receives frame height in pixels.
  * @param rowstride Receives the byte distance between rows.
  */
-ErrorCode video_player_get_first_frame(const gchar *filepath,
-                                       guint8 **pixels,
-                                       gint *width,
-                                       gint *height,
-                                       gint *rowstride);
+ErrorCode video_player_get_first_frame(const gchar *filepath, guint8 **pixels, gint *width,
+                                       gint *height, gint *rowstride);
 
-#endif // VIDEO_PLAYER_H
+#endif  // VIDEO_PLAYER_H

@@ -1,11 +1,12 @@
+#include <errno.h>
 #include <glib.h>
 
 #include "app_media_session.h"
 #include "app_render.h"
 #include "app_runtime.h"
+#include "render_profile_fixture.h"
 #include "terminal_output.h"
 #include "test_output_stream.h"
-#include <errno.h>
 
 void app_preloader_clear_queue(PixelTermApp *app) {
     if (app && app->preloader) preloader_clear_queue(app->preloader);
@@ -32,8 +33,8 @@ static void test_failed_stop_is_reported_before_render(gconstpointer data) {
     gboolean gif = mode == 1;
     PixelTermApp app = {.mode = APP_MODE_SINGLE, .current_index = 0, .total_images = 1};
     app.image_files = g_list_append(NULL, g_strdup("still.png"));
-    app.gif_player = gif_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
-    app.video_player = video_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    app.gif_player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 1);
+    app.video_player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(app.gif_player);
     g_assert_nonnull(app.video_player);
     if (gif) {
@@ -99,8 +100,8 @@ static gboolean init_test_players(PixelTermApp *app) {
     if (!app) {
         return FALSE;
     }
-    app->gif_player = gif_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
-    app->video_player = video_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    app->gif_player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 1);
+    app->video_player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_AUTO);
     if (!app->gif_player || !app->video_player) {
         destroy_test_players(app);
         return FALSE;
@@ -112,7 +113,7 @@ static gboolean init_gif_player_only(PixelTermApp *app) {
     if (!app) {
         return FALSE;
     }
-    app->gif_player = gif_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    app->gif_player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 1);
     if (!app->gif_player) {
         destroy_test_players(app);
         return FALSE;
@@ -124,7 +125,7 @@ static gboolean init_video_player_only(PixelTermApp *app) {
     if (!app) {
         return FALSE;
     }
-    app->video_player = video_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    app->video_player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_AUTO);
     if (!app->video_player) {
         destroy_test_players(app);
         return FALSE;

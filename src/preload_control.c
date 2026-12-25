@@ -26,9 +26,7 @@ ErrorCode app_preloader_enable(PixelTermApp *app, gboolean queue_tasks) {
         if (!app->preloader) {
             return ERROR_MEMORY_ALLOC;
         }
-        preloader_initialize(app->preloader, app->dither_enabled, app->render_work_factor,
-                             app->force_text, app->force_sixel, app->force_kitty, app->force_iterm2,
-                             app->text_symbol_mode, app->gamma, app->color_enhance);
+        preloader_initialize(app->preloader, &app->render_profile);
         created = TRUE;
     }
 

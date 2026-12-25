@@ -128,23 +128,17 @@ static RenderedCell render_test_pattern_cell(TextSymbolMode mode, RendererTestPa
     ImageRenderer *renderer = renderer_create();
     g_assert_nonnull(renderer);
 
-    RendererConfig config = {
-        .max_width = 1,
-        .max_height = 1,
-        .preserve_aspect_ratio = TRUE,
-        .dither = FALSE,
-        .color_space = CHAFA_COLOR_SPACE_RGB,
-        .work_factor = 6,
-        .force_text = TRUE,
-        .force_sixel = FALSE,
-        .force_kitty = FALSE,
-        .force_iterm2 = FALSE,
-        .text_symbol_mode = mode,
-        .gamma = 1.0,
-        .dither_mode = CHAFA_DITHER_MODE_NONE,
-        .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-        .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
-    };
+    RendererConfig config = {.max_width = 1,
+                             .max_height = 1,
+                             .preserve_aspect_ratio = TRUE,
+                             .color_space = CHAFA_COLOR_SPACE_RGB,
+                             .profile = {.protocol = RENDER_PROTOCOL_TEXT,
+                                         .work_factor = 6,
+                                         .text_symbol_mode = mode,
+                                         .gamma = 1.0},
+                             .dither_mode = CHAFA_DITHER_MODE_NONE,
+                             .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
+                             .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
 
     g_assert_cmpint(renderer_initialize(renderer, &config), ==, ERROR_NONE);
 
@@ -252,18 +246,11 @@ static void test_renderer_is_graphics_mode_false_for_text_mode(void) {
         .max_width = 20,
         .max_height = 10,
         .preserve_aspect_ratio = TRUE,
-        .dither = FALSE,
         .color_space = CHAFA_COLOR_SPACE_RGB,
-        .work_factor = 6,
-        .force_text = TRUE,
-        .force_sixel = FALSE,
-        .force_kitty = FALSE,
-        .force_iterm2 = FALSE,
-        .gamma = 1.0,
+        .profile = {.protocol = RENDER_PROTOCOL_TEXT, .work_factor = 6, .gamma = 1.0},
         .dither_mode = CHAFA_DITHER_MODE_NONE,
         .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-        .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
-    };
+        .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
 
     g_assert_cmpint(renderer_initialize(renderer, &config), ==, ERROR_NONE);
     g_assert_false(renderer_is_graphics_mode(renderer));
@@ -279,18 +266,11 @@ static void test_renderer_is_graphics_mode_true_for_forced_kitty_mode(void) {
         .max_width = 20,
         .max_height = 10,
         .preserve_aspect_ratio = TRUE,
-        .dither = FALSE,
         .color_space = CHAFA_COLOR_SPACE_RGB,
-        .work_factor = 6,
-        .force_text = FALSE,
-        .force_sixel = FALSE,
-        .force_kitty = TRUE,
-        .force_iterm2 = FALSE,
-        .gamma = 1.0,
+        .profile = {.protocol = RENDER_PROTOCOL_KITTY, .work_factor = 6, .gamma = 1.0},
         .dither_mode = CHAFA_DITHER_MODE_NONE,
         .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-        .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
-    };
+        .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
 
     g_assert_cmpint(renderer_initialize(renderer, &config), ==, ERROR_NONE);
     g_assert_true(renderer_is_graphics_mode(renderer));
@@ -436,13 +416,17 @@ static void test_renderer_canvas_reuse(gconstpointer data) {
     ImageRenderer *renderer = renderer_create();
     g_assert_nonnull(renderer);
     gint mode = GPOINTER_TO_INT(data);
-    renderer->config.force_text = mode == 0;
-    renderer->config.force_kitty = mode == 1;
-    renderer->config.force_sixel = mode == 2;
+    const ChafaPixelMode expected[] = {CHAFA_PIXEL_MODE_SYMBOLS, CHAFA_PIXEL_MODE_KITTY,
+                                       CHAFA_PIXEL_MODE_SIXELS};
+    renderer->config.profile.protocol = mode == 0   ? RENDER_PROTOCOL_TEXT
+                                        : mode == 1 ? RENDER_PROTOCOL_KITTY
+                                                    : RENDER_PROTOCOL_SIXEL;
     renderer->config.preserve_aspect_ratio = FALSE;
     renderer->config.max_width = 8;
     renderer->config.max_height = 4;
     g_assert_cmpint(renderer_initialize(renderer, NULL), ==, ERROR_NONE);
+    g_assert_cmpint(chafa_canvas_config_get_pixel_mode(renderer->canvas_config), ==,
+                    expected[mode]);
     guint8 pixels[] = {255, 0, 0, 255, 0, 0, 255, 255};
     GString *result = renderer_render_image_data(renderer, pixels, 2, 1, 8, 4);
     g_assert_nonnull(result);
@@ -459,6 +443,8 @@ static void test_renderer_canvas_reuse(gconstpointer data) {
     g_assert_true(renderer->canvas == previous);
 
     g_assert_cmpint(renderer_update_terminal_size(renderer), ==, ERROR_NONE);
+    g_assert_cmpint(chafa_canvas_config_get_pixel_mode(renderer->canvas_config), ==,
+                    expected[mode]);
     renderer->config.max_width = 8;
     renderer->config.max_height = 4;
     GString *fresh = renderer_render_image_data(renderer, pixels, 2, 1, 8, 4);
@@ -550,7 +536,7 @@ static void test_terminal_refresh_cache_and_override(void) {
     g_assert_cmpint(renderer_initialize(renderer, NULL), ==, ERROR_NONE);
     GString *cached = g_string_new("old output");
     renderer_cache_add(renderer, "image", cached);
-    renderer->config.force_text = TRUE;
+    renderer->config.profile.protocol = RENDER_PROTOCOL_TEXT;
     renderer->config.color_space = CHAFA_COLOR_SPACE_DIN99D;
     g_assert_cmpint(renderer_update_terminal_size(renderer), ==, ERROR_NONE);
     g_assert_null(renderer_cache_get(renderer, "image"));

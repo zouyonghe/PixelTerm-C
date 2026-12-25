@@ -26,13 +26,7 @@ ImagePreloader* preloader_create(void) {
     preloader->status = PRELOADER_IDLE;
     preloader->enabled = TRUE;
     preloader->max_queue_size = PRELOAD_QUEUE_SIZE;
-    preloader->work_factor = 9;
-    preloader->force_text = FALSE;
-    preloader->force_sixel = FALSE;
-    preloader->force_kitty = FALSE;
-    preloader->force_iterm2 = FALSE;
-    preloader->text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
-    preloader->gamma = 1.0;
+    preloader->profile = render_profile_default();
 
     // Default terminal dimensions
     preloader->term_width = 80;
@@ -71,28 +65,16 @@ void preloader_destroy(ImagePreloader *preloader) {
 }
 
 // Initialize preloader
-ErrorCode preloader_initialize(ImagePreloader *preloader, gboolean dither_enabled, gint work_factor,
-                               gboolean force_text, gboolean force_sixel, gboolean force_kitty, gboolean force_iterm2,
-                               TextSymbolMode text_symbol_mode, gdouble gamma, ColorEnhanceMode color_enhance) {
+ErrorCode preloader_initialize(ImagePreloader *preloader, const RenderProfile *profile) {
     if (!preloader) {
         return ERROR_MEMORY_ALLOC;
     }
-    if (work_factor < 1) {
-        work_factor = 1;
-    } else if (work_factor > 9) {
-        work_factor = 9;
+    if (!profile) {
+        return ERROR_INVALID_ARGS;
     }
-
     g_mutex_lock(&preloader->mutex);
-    preloader->dither_enabled = dither_enabled;
-    preloader->work_factor = work_factor;
-    preloader->force_text = force_text;
-    preloader->force_sixel = force_sixel;
-    preloader->force_kitty = force_kitty;
-    preloader->force_iterm2 = force_iterm2;
-    preloader->text_symbol_mode = text_symbol_mode;
-    preloader->gamma = gamma;
-    preloader->color_enhance = color_enhance;
+    preloader->profile = *profile;
+    render_profile_clamp_work_factor(&preloader->profile);
     g_mutex_unlock(&preloader->mutex);
 
     return ERROR_NONE;
@@ -413,47 +395,20 @@ gpointer preloader_worker_thread(gpointer data) {
 
     // Snapshot mutable configuration before creating the worker-local renderer.
     gint term_width, term_height;
-    gboolean dither_enabled;
-    gint work_factor;
-    gboolean force_text;
-    gboolean force_sixel;
-    gboolean force_kitty;
-    gboolean force_iterm2;
-    TextSymbolMode text_symbol_mode;
-    gdouble gamma;
-    ColorEnhanceMode color_enhance;
+    RenderProfile profile;
     g_mutex_lock(&preloader->mutex);
     term_width = preloader->term_width;
     term_height = preloader->term_height;
-    dither_enabled = preloader->dither_enabled;
-    work_factor = preloader->work_factor;
-    force_text = preloader->force_text;
-    force_sixel = preloader->force_sixel;
-    force_kitty = preloader->force_kitty;
-    force_iterm2 = preloader->force_iterm2;
-    text_symbol_mode = preloader->text_symbol_mode;
-    gamma = preloader->gamma;
-    color_enhance = preloader->color_enhance;
+    profile = preloader->profile;
     g_mutex_unlock(&preloader->mutex);
 
-    RendererConfig config = {
-        .max_width = term_width,
-        .max_height = term_height,
-        .preserve_aspect_ratio = TRUE,
-        .dither = dither_enabled,
-        .color_space = CHAFA_COLOR_SPACE_RGB,
-        .work_factor = work_factor,
-        .force_text = force_text,
-        .force_sixel = force_sixel,
-        .force_kitty = force_kitty,
-        .force_iterm2 = force_iterm2,
-        .text_symbol_mode = text_symbol_mode,
-        .gamma = gamma,
-        .color_enhance = color_enhance,
-        .dither_mode = dither_enabled ? CHAFA_DITHER_MODE_ORDERED : CHAFA_DITHER_MODE_NONE,
-        .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-        .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
-    };
+    RendererConfig config = {.max_width = term_width,
+                             .max_height = term_height,
+                             .preserve_aspect_ratio = TRUE,
+                             .profile = profile,
+                             .color_space = CHAFA_COLOR_SPACE_RGB,
+                             .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
+                             .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
 
     ErrorCode init_result = renderer_initialize(renderer, &config);
     if (init_result != ERROR_NONE) {

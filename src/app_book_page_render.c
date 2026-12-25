@@ -56,10 +56,7 @@ static RendererConfig app_book_make_renderer_config(const PixelTermApp *app,
                                                     gint max_height) {
     RendererConfig config = app_renderer_config_from_app(app, max_width, max_height);
     if (app && (app->help_visible || app->info_visible)) {
-        config.force_text = TRUE;
-        config.force_sixel = FALSE;
-        config.force_kitty = FALSE;
-        config.force_iterm2 = FALSE;
+        config.profile.protocol = RENDER_PROTOCOL_TEXT;
     }
     return config;
 }

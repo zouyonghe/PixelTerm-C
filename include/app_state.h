@@ -1,12 +1,13 @@
 #ifndef APP_STATE_H
 #define APP_STATE_H
 
+#include "book.h"
 #include "common.h"
+#include "gif_player.h"
 #include "kitty_transfer.h"
 #include "preloader.h"
-#include "gif_player.h"
+#include "render_profile.h"
 #include "video_player.h"
-#include "book.h"
 
 #define APP_VIDEO_SCALE_MIN 0.3
 #define APP_VIDEO_SCALE_MAX 1.5
@@ -26,30 +27,11 @@ typedef enum {
     APP_MODE_BOOK_PREVIEW
 } AppMode;
 
-typedef enum {
-    APP_PROTOCOL_AUTO = 0,
-    APP_PROTOCOL_TEXT,
-    APP_PROTOCOL_SIXEL,
-    APP_PROTOCOL_KITTY,
-    APP_PROTOCOL_ITERM2
-} AppProtocolMode;
-
 typedef struct {
     gboolean preload_enabled;
-    gboolean dither_enabled;
     gboolean alt_screen_enabled;
     gboolean clear_workaround_enabled;
-    gint work_factor;
-    gdouble gamma;
-    gboolean gamma_set;
-    AppProtocolMode protocol_mode;
-    gboolean force_text;
-    gboolean force_sixel;
-    gboolean force_kitty;
-    gboolean force_iterm2;
-    TextSymbolMode text_symbol_mode;
-    ColorEnhanceMode color_enhance;
-    KittyTransferMode kitty_transfer;
+    RenderProfile render_profile;
 } AppConfig;
 
 typedef struct {
@@ -144,16 +126,7 @@ typedef struct {
     gboolean preserve_media_pause_on_redraw;
     gboolean clear_workaround_enabled; // Enable double-clear workaround on full refresh
     gboolean preload_enabled;
-    gboolean dither_enabled;
-    gint render_work_factor;
-    gdouble gamma;
-    gboolean force_text;
-    gboolean force_sixel;
-    gboolean force_kitty;
-    gboolean force_iterm2;
-    TextSymbolMode text_symbol_mode;
-    ColorEnhanceMode color_enhance;
-    KittyTransferMode kitty_transfer;
+    RenderProfile render_profile;
     gboolean needs_redraw;
     AppMode mode;  // Current UI mode (single/preview/file manager/book)
     gboolean show_hidden_files;  // Toggle visibility of dotfiles in file manager

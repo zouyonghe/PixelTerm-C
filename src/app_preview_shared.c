@@ -154,10 +154,7 @@ ImageRenderer* app_create_grid_renderer(const PixelTermApp *app,
 
     RendererConfig config = app_renderer_config_from_app(app, MAX(2, content_width), MAX(2, content_height));
     if (app->help_visible) {
-        config.force_text = TRUE;
-        config.force_sixel = FALSE;
-        config.force_kitty = FALSE;
-        config.force_iterm2 = FALSE;
+        config.profile.protocol = RENDER_PROTOCOL_TEXT;
     }
 
     ImageRenderer *renderer = renderer_create();

@@ -1,13 +1,15 @@
+#include <errno.h>
+#include <fcntl.h>
 #include <glib.h>
 #include <stdio.h>
 #include <string.h>
-#include <errno.h>
-#include <fcntl.h>
-#include "terminal_probe.h"
+
 #include "app.h"
 #include "input.h"
 #include "kitty_graphics.h"
+#include "render_profile_fixture.h"
 #include "terminal_output.h"
+#include "terminal_probe.h"
 #include "test_output_stream.h"
 
 static gint startup_failure_stage;
@@ -510,7 +512,7 @@ static void test_resize_render_failure_does_not_resume(gconstpointer data) {
     PixelTermApp app = {.running = TRUE};
     resize_pause_failure = GPOINTER_TO_INT(data);
     if (resize_pause_failure) {
-        app.gif_player = gif_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+        app.gif_player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 1);
         g_assert_nonnull(app.gif_player);
         app.gif_player->is_playing = TRUE;
     }
@@ -549,10 +551,10 @@ static void test_repeated_resize_preserves_playback_intent(gconstpointer data) {
     app.total_images = 1;
     resize_expected_pause = mode % 2 == 0;
     if (mode < 2) {
-        app.video_player = video_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+        app.video_player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_AUTO);
         app.video_player->is_playing = !resize_expected_pause;
     } else {
-        app.gif_player = gif_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+        app.gif_player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 1);
         app.gif_player->is_playing = !resize_expected_pause;
     }
     resize_state_test = TRUE;

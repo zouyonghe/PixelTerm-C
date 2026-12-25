@@ -218,7 +218,7 @@ static void test_book_page_help_overlay_forces_text_rendering(void) {
     app.term_height = 40;
     app.book.doc = (BookDocument *)0x1;
     app.book.page_count = 1;
-    app.force_kitty = TRUE;
+    app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
     app.help_visible = TRUE;
 
     reset_book_preview_stubs();
@@ -302,10 +302,13 @@ ErrorCode renderer_initialize(ImageRenderer *renderer, const RendererConfig *con
     }
     renderer->config = *config;
     g_book_preview_stub_state.renderer_initialize_calls++;
-    g_book_preview_stub_state.last_force_text = config->force_text;
-    g_book_preview_stub_state.last_force_sixel = config->force_sixel;
-    g_book_preview_stub_state.last_force_kitty = config->force_kitty;
-    g_book_preview_stub_state.last_force_iterm2 = config->force_iterm2;
+    g_book_preview_stub_state.last_force_text = (config->profile.protocol == RENDER_PROTOCOL_TEXT);
+    g_book_preview_stub_state.last_force_sixel =
+        (config->profile.protocol == RENDER_PROTOCOL_SIXEL);
+    g_book_preview_stub_state.last_force_kitty =
+        (config->profile.protocol == RENDER_PROTOCOL_KITTY);
+    g_book_preview_stub_state.last_force_iterm2 =
+        (config->profile.protocol == RENDER_PROTOCOL_ITERM2);
     return ERROR_NONE;
 }
 
@@ -397,14 +400,13 @@ RendererConfig app_renderer_config_from_app(const PixelTermApp *app, gint max_wi
     RendererConfig config = {0};
     config.max_width = max_width;
     config.max_height = max_height;
-    config.work_factor = app ? app->render_work_factor : 0;
-    config.force_text = app ? app->force_text : FALSE;
-    config.force_sixel = app ? app->force_sixel : FALSE;
-    config.force_kitty = app ? app->force_kitty : FALSE;
-    config.force_iterm2 = app ? app->force_iterm2 : FALSE;
-    config.text_symbol_mode = app ? app->text_symbol_mode : TEXT_SYMBOL_MODE_AUTO;
-    config.gamma = app ? app->gamma : 1.0;
-    config.color_enhance = app ? app->color_enhance : COLOR_ENHANCE_OFF;
+    config.profile = app ? app->render_profile
+                         : (RenderProfile){
+                               .protocol = RENDER_PROTOCOL_AUTO,
+                               .text_symbol_mode = TEXT_SYMBOL_MODE_AUTO,
+                               .gamma = 1.0,
+                               .color_enhance = COLOR_ENHANCE_OFF,
+                           };
     return config;
 }
 
@@ -438,7 +440,8 @@ void ui_end_sync_update(void) {
 }
 
 gboolean ui_clear_kitty_images(const PixelTermApp *app) {
-    if (g_book_preview_stub_state.real_frame_controls && app->force_kitty) {
+    if (g_book_preview_stub_state.real_frame_controls &&
+        (app->render_profile.protocol == RENDER_PROTOCOL_KITTY)) {
         const char command[] = "\033_Ga=d,q=2\033\\";
         return terminal_output_write(command, sizeof(command) - 1);
     }
@@ -543,7 +546,7 @@ static void test_book_preview_output(gconstpointer data) {
     app.book.preview_selected = 1;
     app.needs_screen_clear = kitty_clear;
     app.suppress_full_clear = suppress_clear;
-    app.force_kitty = kitty_clear;
+    app.render_profile.protocol = kitty_clear ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_AUTO;
     g_book_preview_stub_state.real_frame_controls = kitty_clear;
     if (jump) {
         app.ui_text_hidden = FALSE;
@@ -683,7 +686,7 @@ static void test_book_page_frame_failure(gconstpointer data) {
         app.book.toc_selected = 30;
         app.book.toc_scroll = 2;
     }
-    app.force_kitty = stage == 1;
+    app.render_profile.protocol = stage == 1 ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_AUTO;
     app.book.jump_active = stage == 2;
     app.suppress_full_clear = TRUE;
     g_book_preview_stub_state.real_frame_controls = TRUE;

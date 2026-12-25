@@ -2,6 +2,7 @@
 #define PRELOADER_H
 
 #include "common.h"
+#include "render_profile.h"
 
 typedef struct {
     gboolean valid;
@@ -56,15 +57,7 @@ typedef struct {
     gint term_height;
     
     // Dithering setting
-    gboolean dither_enabled;
-    gint work_factor;
-    gboolean force_text;
-    gboolean force_sixel;
-    gboolean force_kitty;
-    gboolean force_iterm2;
-    TextSymbolMode text_symbol_mode;
-    gdouble gamma;
-    ColorEnhanceMode color_enhance;
+    RenderProfile profile;
 } ImagePreloader;
 
 // Preloader lifecycle functions
@@ -90,18 +83,16 @@ ImagePreloader* preloader_create(void);
 void preloader_destroy(ImagePreloader *preloader);
 /**
  * @brief Initializes the preloader's internal state and configuration.
- * 
- * Sets the dithering option and ensures internal structures are ready for use.
+ *
+ * Copies the rendering profile for worker tasks, clamping the work factor to 1–9.
  * This should be called after `preloader_create` but before `preloader_start`.
- * 
+ *
  * @param preloader A pointer to the `ImagePreloader` instance.
- * @param dither_enabled A boolean indicating whether dithering should be enabled
- *                       for preloaded images.
- * @return `ERROR_NONE` on success.
+ * @param profile Non-NULL protocol, quality, dithering, and color settings.
+ * @return `ERROR_NONE` on success, `ERROR_INVALID_ARGS` for a NULL profile,
+ *         or `ERROR_MEMORY_ALLOC` for a NULL preloader.
  */
-ErrorCode preloader_initialize(ImagePreloader *preloader, gboolean dither_enabled, gint work_factor,
-                               gboolean force_text, gboolean force_sixel, gboolean force_kitty, gboolean force_iterm2,
-                               TextSymbolMode text_symbol_mode, gdouble gamma, ColorEnhanceMode color_enhance);
+ErrorCode preloader_initialize(ImagePreloader *preloader, const RenderProfile *profile);
 /**
  * @brief Starts the preloader's worker thread.
  * 

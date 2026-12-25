@@ -306,21 +306,21 @@ static void test_ui_preview_header_lines_follow_visibility(void) {
 
 static void test_grid_renderer_forces_text_when_help_overlay_visible(void) {
     PixelTermApp app = {0};
-    app.force_kitty = TRUE;
+    app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
     app.help_visible = TRUE;
-    app.render_work_factor = 1;
-    app.text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
-    app.gamma = 1.0;
+    app.render_profile.work_factor = 1;
+    app.render_profile.text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
+    app.render_profile.gamma = 1.0;
 
     ErrorCode error = ERROR_NONE;
     ImageRenderer *renderer = app_create_grid_renderer(&app, 8, 4, &error);
 
     g_assert_nonnull(renderer);
     g_assert_cmpint(error, ==, ERROR_NONE);
-    g_assert_true(renderer->config.force_text);
-    g_assert_false(renderer->config.force_kitty);
-    g_assert_false(renderer->config.force_iterm2);
-    g_assert_false(renderer->config.force_sixel);
+    g_assert_true(renderer->config.profile.protocol == RENDER_PROTOCOL_TEXT);
+    g_assert_false(renderer->config.profile.protocol == RENDER_PROTOCOL_KITTY);
+    g_assert_false(renderer->config.profile.protocol == RENDER_PROTOCOL_ITERM2);
+    g_assert_false(renderer->config.profile.protocol == RENDER_PROTOCOL_SIXEL);
 
     renderer_destroy(renderer);
 }

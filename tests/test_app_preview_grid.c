@@ -113,7 +113,7 @@ static void test_enter_preview_clears_kitty_before_screen(void) {
     PixelTermApp app;
     init_preview_app(&app, 2, 20, 80, 30);
     app.mode = APP_MODE_SINGLE;
-    app.force_kitty = TRUE;
+    app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
     app.current_index = 1;
     GList *original = app.image_files;
     gchar *output = capture_output(enter_preview_capture, &app);
@@ -134,9 +134,9 @@ static void test_enter_preview_other_protocols_skip_kitty_delete(void) {
         PixelTermApp app;
         init_preview_app(&app, 1, 20, 80, 30);
         app.mode = APP_MODE_SINGLE;
-        app.force_text = protocol == 0;
-        app.force_sixel = protocol == 1;
-        app.force_iterm2 = protocol == 2;
+        app.render_profile.protocol = protocol == 0   ? RENDER_PROTOCOL_TEXT
+                                      : protocol == 1 ? RENDER_PROTOCOL_SIXEL
+                                                      : RENDER_PROTOCOL_ITERM2;
         gchar *output = capture_output(enter_preview_capture, &app);
         g_assert_null(strstr(output, "\033_G"));
         g_assert_nonnull(strstr(output, "\033[2J"));
@@ -165,7 +165,7 @@ static void test_enter_preview_output_failure_preserves_mode(gconstpointer data)
     PixelTermApp app;
     init_preview_app(&app, 2, 20, 80, 30);
     app.mode = APP_MODE_SINGLE;
-    app.force_kitty = TRUE;
+    app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
     app.current_index = 1;
     app.info_visible = TRUE;
     app.help_visible = TRUE;
@@ -201,7 +201,7 @@ static void test_enter_preview_stop_failure_keeps_display(void) {
     PixelTermApp app;
     init_preview_app(&app, 2, 20, 80, 30);
     app.mode = APP_MODE_SINGLE;
-    app.force_kitty = TRUE;
+    app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
     GList *images = app.image_files;
     g_preview_grid_stub_state.prepare_error = ERROR_OUTPUT_IO;
     PreviewOutput sink = {0};
@@ -315,7 +315,8 @@ static void test_enter_preview_with_previous_error(void) {
 static void test_full_preview_output_failure_is_reported(gconstpointer data) {
     PixelTermApp app;
     init_preview_app(&app, 2, 20, 80, 30);
-    app.force_kitty = GPOINTER_TO_INT(data);
+    app.render_profile.protocol =
+        GPOINTER_TO_INT(data) ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_AUTO;
     app.needs_screen_clear = TRUE;
     PreviewOutput sink = {.fail_at = 1, .delivered = g_string_new(NULL)};
     FILE *stream = test_output_stream(&sink, preview_output_write);
@@ -330,7 +331,7 @@ static void test_full_preview_output_failure_is_reported(gconstpointer data) {
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(app.needs_screen_clear);
     g_assert_true(app.needs_redraw);
-    if (app.force_kitty) {
+    if (app.render_profile.protocol == RENDER_PROTOCOL_KITTY) {
         g_assert_cmpint(g_preview_grid_stub_state.create_grid_renderer_calls, ==, 0);
     }
     g_assert_true(recovered);

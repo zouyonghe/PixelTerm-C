@@ -1,14 +1,14 @@
+#include <errno.h>
 #include <glib.h>
 #include <glib/gstdio.h>
-
 #include <unistd.h>
 
 #include "gif_player.h"
 #include "kitty_graphics.h"
 #include "process_env.h"
+#include "render_profile_fixture.h"
 #include "terminal_output.h"
 #include "test_output_stream.h"
-#include <errno.h>
 
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #include "gif_player_test_internal.h"
@@ -145,8 +145,7 @@ static ssize_t gif_output_write(void *data, const char *bytes, size_t length) {
 }
 
 static GifPlayer *software_test_player(void) {
-    GifPlayer *player = gif_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                       TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     g_assert_nonnull(player->renderer);
     GdkPixbuf *frame = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 1, 1);
     gdk_pixbuf_fill(frame, 0xff0000ff);
@@ -174,8 +173,7 @@ static void test_gif_native_root_output_failure(void) {
         return;
     }
 
-    GifPlayer *player = gif_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                      TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_KITTY, 4);
     GdkPixbuf *frame = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 1, 1);
     gdk_pixbuf_fill(frame, 0xff0000ff);
     GdkPixbufSimpleAnim *animation = gdk_pixbuf_simple_anim_new(1, 1, 10.0);
@@ -446,8 +444,21 @@ static void test_gif_output_failure(gconstpointer data) {
 }
 #endif
 
+static void test_gif_player_profile(void) {
+    RenderProfile profile = {
+        .protocol = RENDER_PROTOCOL_TEXT, .work_factor = 0, .gamma = 1.0, .dither_enabled = TRUE};
+    GifPlayer *player = gif_player_new(&profile);
+    g_assert_nonnull(player);
+    g_assert_nonnull(player->renderer);
+    g_assert_cmpint(player->renderer->config.profile.work_factor, ==, 1);
+    g_assert_cmpint(profile.work_factor, ==, 0);
+    g_assert_cmpint(chafa_canvas_config_get_dither_mode(player->renderer->canvas_config), ==,
+                    CHAFA_DITHER_MODE_ORDERED);
+    gif_player_destroy(player);
+}
+
 static void test_gif_player_new_renderer_state(void) {
-    GifPlayer *player = gif_player_new(9, FALSE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_AUTO, 9);
     g_assert_nonnull(player);
 
     if (player->renderer) {
@@ -460,7 +471,7 @@ static void test_gif_player_new_renderer_state(void) {
 }
 
 static void test_gif_player_set_renderer_ownership(void) {
-    GifPlayer *player = gif_player_new(9, FALSE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_AUTO, 9);
     g_assert_nonnull(player);
 
     ImageRenderer *renderer = renderer_create();
@@ -475,7 +486,7 @@ static void test_gif_player_set_renderer_ownership(void) {
 }
 
 static void test_gif_player_default_state(void) {
-    GifPlayer *player = gif_player_new(9, FALSE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_AUTO, 9);
     g_assert_nonnull(player);
 
     g_assert_false(gif_player_is_playing(player));
@@ -492,8 +503,7 @@ static void test_gif_player_default_state(void) {
 }
 
 static void test_gif_player_native_animation_pause_and_stop(void) {
-    GifPlayer *player = gif_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                      TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_KITTY, 4);
     g_assert_nonnull(player);
 
     player->is_playing = TRUE;
@@ -576,8 +586,7 @@ static void test_gif_player_native_animation_starts_with_root_frame(void) {
         return;
     }
 
-    GifPlayer *player = gif_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                      TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_KITTY, 4);
     g_assert_nonnull(player);
 
     GdkPixbuf *red = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 1, 1);
@@ -628,8 +637,7 @@ static void test_gif_player_ssh_animation_preloads_before_play(gconstpointer dat
     pixelterm_env_unset_for_test("PIXELTERM_KITTY_SHM");
     pixelterm_env_unset_for_test("TMUX");
     pixelterm_env_unset_for_test("STY");
-    GifPlayer *player = gif_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                      TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_KITTY, 4);
     g_assert_nonnull(player);
     GdkPixbuf *red = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 1, 1);
     GdkPixbuf *blue = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 1, 1);
@@ -705,7 +713,7 @@ static void test_gif_player_ssh_upload_yields(gconstpointer data) {
     pixelterm_env_unset_for_test("STY");
     gboolean scaled = GPOINTER_TO_INT(data);
     gint size = scaled ? 1500 : 512;
-    GifPlayer *player = gif_player_new(4, FALSE, FALSE, TRUE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_KITTY, 4);
     GdkPixbuf *pixel = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, size, size);
     gdk_pixbuf_fill(pixel, 0xff0000ff);
     GdkPixbufSimpleAnim *animation = gdk_pixbuf_simple_anim_new(size, size, 10.0);
@@ -748,8 +756,7 @@ static void test_gif_player_ssh_upload_yields(gconstpointer data) {
 }
 
 static void test_gif_player_native_animation_rejects_geometry_changes(void) {
-    GifPlayer *player = gif_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                      TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_KITTY, 4);
     g_assert_nonnull(player);
     player->kitty_animation_source_width = 320;
     player->kitty_animation_source_height = 240;
@@ -778,8 +785,7 @@ static void test_gif_player_native_animation_hands_complete_loop_to_kitty(void) 
         return;
     }
 
-    GifPlayer *player = gif_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                      TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_KITTY, 4);
     g_assert_nonnull(player);
 
     GdkPixbuf *red = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 1, 1);
@@ -846,8 +852,7 @@ static void test_gif_player_native_animation_waits_when_frame_is_unchanged(void)
         return;
     }
 
-    GifPlayer *player = gif_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                      TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_KITTY, 4);
     g_assert_nonnull(player);
     GdkPixbuf *first = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 1, 1);
     GdkPixbuf *second = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 1, 1);
@@ -895,7 +900,7 @@ static void test_gif_player_native_animation_waits_when_frame_is_unchanged(void)
 }
 
 static void test_gif_player_public_accessors(void) {
-    GifPlayer *player = gif_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     if (!player) {
         g_test_skip("gif player unavailable");
         return;
@@ -909,7 +914,7 @@ static void test_gif_player_public_accessors(void) {
 
     g_assert_false(gif_player_is_loaded_file(player, "image.gif"));
     gif_player_set_color_enhance(player, COLOR_ENHANCE_VIVID);
-    g_assert_cmpint(player->renderer->config.color_enhance, ==, COLOR_ENHANCE_VIVID);
+    g_assert_cmpint(player->renderer->config.profile.color_enhance, ==, COLOR_ENHANCE_VIVID);
     player->filepath = g_strdup("image.gif");
     g_assert_true(gif_player_is_loaded_file(player, "image.gif"));
     g_assert_false(gif_player_is_loaded_file(player, "other.gif"));
@@ -920,7 +925,7 @@ static void test_gif_player_public_accessors(void) {
 }
 
 static void test_gif_player_play_without_load(void) {
-    GifPlayer *player = gif_player_new(9, FALSE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_AUTO, 9);
     g_assert_nonnull(player);
 
     g_assert_cmpint(gif_player_play(player), ==, ERROR_INVALID_IMAGE);
@@ -929,7 +934,7 @@ static void test_gif_player_play_without_load(void) {
 }
 
 static void test_gif_player_pause_stop_without_play(void) {
-    GifPlayer *player = gif_player_new(9, FALSE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_AUTO, 9);
     g_assert_nonnull(player);
 
     g_assert_cmpint(gif_player_pause(player), ==, ERROR_NONE);
@@ -940,8 +945,7 @@ static void test_gif_player_pause_stop_without_play(void) {
 }
 
 static void test_gif_player_stop_resets_iterator_for_replay(void) {
-    GifPlayer *player = gif_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                      TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     g_assert_nonnull(player);
 
     GdkPixbuf *first = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 1, 1);
@@ -971,8 +975,7 @@ static void test_gif_player_stop_resets_iterator_for_replay(void) {
 }
 
 static void test_gif_player_prepare_for_redraw_preserves_iterator(void) {
-    GifPlayer *player = gif_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                      TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     g_assert_nonnull(player);
     GdkPixbuf *first = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 1, 1);
     GdkPixbufSimpleAnim *animation = gdk_pixbuf_simple_anim_new(1, 1, 10.0);
@@ -1008,7 +1011,7 @@ static void refresh_paused_capture(gpointer data) {
 }
 
 static void test_paused_refresh_keeps_iterator_and_timer_stopped(void) {
-    GifPlayer *player = gif_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     GdkPixbuf *pixel = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, 1, 1);
     gdk_pixbuf_fill(pixel, 0xff0000ff);
     GdkPixbufSimpleAnim *animation = gdk_pixbuf_simple_anim_new(1, 1, 10.0);
@@ -1031,8 +1034,7 @@ static void test_paused_refresh_keeps_iterator_and_timer_stopped(void) {
 static void test_gif_player_redraw_and_layout_noops(void) {
     g_assert_cmpint(gif_player_prepare_for_redraw(NULL), ==, ERROR_NONE);
     g_assert_cmpint(gif_player_set_render_area(NULL, 80, 24, 2, 20, 80, 20), ==, ERROR_NONE);
-    GifPlayer *player = gif_player_new(4, TRUE, FALSE, FALSE, FALSE,
-                                      TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     g_assert_cmpint(gif_player_set_render_area(player, 80, 24, 2, 20, 80, 20), ==, ERROR_NONE);
     player->kitty_animation_prepared = TRUE;
     player->kitty_animation_id = 4242;
@@ -1048,7 +1050,7 @@ static void test_gif_player_redraw_and_layout_noops(void) {
 }
 
 static void test_gif_player_load_invalid_path(void) {
-    GifPlayer *player = gif_player_new(9, FALSE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_AUTO, 9);
     g_assert_nonnull(player);
 
     g_assert_cmpint(gif_player_load(player, "/path/does/not/exist.gif"), ==, ERROR_FILE_NOT_FOUND);
@@ -1057,7 +1059,7 @@ static void test_gif_player_load_invalid_path(void) {
 }
 
 static void test_gif_player_present_text_frame_skips_identical_lines(void) {
-    GifPlayer *player = gif_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     if (!player) {
         g_test_skip("gif player unavailable");
         return;
@@ -1087,7 +1089,7 @@ static void test_gif_player_present_text_frame_skips_identical_lines(void) {
 }
 
 static void test_gif_player_layout_change_repaints_cached_text_frame(void) {
-    GifPlayer *player = gif_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     if (!player) {
         g_test_skip("gif player unavailable");
         return;
@@ -1121,7 +1123,7 @@ static GifPlayer *real_ssh_gif_for_test(void) {
     pixelterm_env_set_for_test("SSH_CONNECTION", "host 1 host 2");
     pixelterm_env_unset_for_test("TMUX");
     pixelterm_env_unset_for_test("STY");
-    GifPlayer *player = gif_player_new(4, FALSE, FALSE, TRUE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_KITTY, 4);
     gsize length;
     /* Real GIF: red 100 ms, blue 200 ms, green 300 ms, looping. */
     guchar *bytes = g_base64_decode("R0lGODlhQABAAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAQABAAAAIaQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh1KtKjRo0iTKl3KtKnTp1CjSp1KtarVq1izagUQEAAh+QQBFAABACwAAAAAQABAAIEAAP8AAAAAAAAAAAAIaQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh1KtKjRo0iTKl3KtKnTp1CjSp1KtarVq1izagUQEAAh+QQBHgABACwAAAAAQABAAIEA/wAAAAAAAAAAAAAIaQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh1KtKjRo0iTKl3KtKnTp1CjSp1KtarVq1izagUQEAA7", &length);
@@ -1239,8 +1241,7 @@ static void test_real_gif_resume_software_clock(void) {
     player->kitty_animation_play_started_us = g_get_monotonic_time() - 130000;
     g_free(capture_output(pause_capture, player));
     g_free(capture_output(refresh_paused_capture, player));
-    player->renderer->config.force_kitty = FALSE;
-    player->renderer->config.force_text = TRUE;
+    player->renderer->config.profile.protocol = RENDER_PROTOCOL_TEXT;
     g_free(capture_output(play_capture, player));
     g_assert_cmpint(player->kitty_animation_play_started_us, >, 0);
     player->kitty_animation_play_started_us -= 200000;
@@ -1267,6 +1268,7 @@ static void test_real_gif_upload_trailing_control(void) {
 }
 
 void register_gif_player_tests(void) {
+    g_test_add_func("/gif_player/profile", test_gif_player_profile);
     g_test_add_func("/gif_player/regression/preload_pause_snapshot", test_real_gif_pause_during_preload);
     g_test_add_func("/gif_player/regression/software_resume_clock", test_real_gif_resume_software_clock);
     g_test_add_func("/gif_player/regression/real_paused_refresh", test_real_gif_paused_refresh_submits);

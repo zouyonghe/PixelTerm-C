@@ -76,28 +76,28 @@ static void app_cli_reset_getopt_state(void) {
     optopt = 0;
 }
 
-static gboolean parse_protocol_mode(const char *value, AppProtocolMode *out_mode) {
+static gboolean parse_protocol_mode(const char *value, RenderProtocol *out_mode) {
     if (!value || !out_mode) {
         return FALSE;
     }
     if (g_ascii_strcasecmp(value, "auto") == 0) {
-        *out_mode = APP_PROTOCOL_AUTO;
+        *out_mode = RENDER_PROTOCOL_AUTO;
         return TRUE;
     }
     if (g_ascii_strcasecmp(value, "text") == 0) {
-        *out_mode = APP_PROTOCOL_TEXT;
+        *out_mode = RENDER_PROTOCOL_TEXT;
         return TRUE;
     }
     if (g_ascii_strcasecmp(value, "sixel") == 0) {
-        *out_mode = APP_PROTOCOL_SIXEL;
+        *out_mode = RENDER_PROTOCOL_SIXEL;
         return TRUE;
     }
     if (g_ascii_strcasecmp(value, "kitty") == 0) {
-        *out_mode = APP_PROTOCOL_KITTY;
+        *out_mode = RENDER_PROTOCOL_KITTY;
         return TRUE;
     }
     if (g_ascii_strcasecmp(value, "iterm2") == 0) {
-        *out_mode = APP_PROTOCOL_ITERM2;
+        *out_mode = RENDER_PROTOCOL_ITERM2;
         return TRUE;
     }
     return FALSE;
@@ -330,11 +330,14 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
     gchar *safe_group = sanitize_for_terminal(group);
 
     if (!app_config_read_boolean(key_file, group, "preload", path, &config->preload_enabled) ||
-        !app_config_read_boolean(key_file, group, "dither", path, &config->dither_enabled) ||
-        !app_config_read_boolean(key_file, group, "alt_screen", path, &config->alt_screen_enabled) ||
+        !app_config_read_boolean(key_file, group, "dither", path,
+                                 &config->render_profile.dither_enabled) ||
+        !app_config_read_boolean(key_file, group, "alt_screen", path,
+                                 &config->alt_screen_enabled) ||
         !app_config_read_boolean(key_file, group, "clear_workaround", path,
                                  &config->clear_workaround_enabled) ||
-        !app_config_read_integer(key_file, group, "work_factor", path, 1, 9, &config->work_factor)) {
+        !app_config_read_integer(key_file, group, "work_factor", path, 1, 9,
+                                 &config->render_profile.work_factor)) {
         g_free(safe_path);
         g_free(safe_group);
         return FALSE;
@@ -351,8 +354,7 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
             g_free(safe_group);
             return FALSE;
         }
-        AppProtocolMode mode = APP_PROTOCOL_AUTO;
-        if (!parse_protocol_mode(value, &mode)) {
+        if (!parse_protocol_mode(value, &config->render_profile.protocol)) {
             app_print_config_enum_error("protocol", safe_path, safe_group, value,
                                         "auto, text, sixel, kitty, or iterm2");
             g_free(value);
@@ -360,7 +362,6 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
             g_free(safe_group);
             return FALSE;
         }
-        config->protocol_mode = mode;
         g_free(value);
     }
 
@@ -384,7 +385,7 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
             g_free(safe_group);
             return FALSE;
         }
-        config->text_symbol_mode = mode;
+        config->render_profile.text_symbol_mode = mode;
         g_free(value);
     }
 
@@ -408,7 +409,7 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
             g_free(safe_group);
             return FALSE;
         }
-        config->color_enhance = mode;
+        config->render_profile.color_enhance = mode;
         g_free(value);
     }
 
@@ -432,19 +433,19 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
             g_free(safe_group);
             return FALSE;
         }
-        config->kitty_transfer = mode;
+        config->render_profile.kitty_transfer = mode;
         g_free(value);
     }
 
     if (g_key_file_has_key(key_file, group, "gamma", NULL)) {
-        gdouble gamma = config->gamma;
+        gdouble gamma = config->render_profile.gamma;
         if (!app_config_read_double(key_file, group, "gamma", path, 0.0, 5.0, &gamma)) {
             g_free(safe_path);
             g_free(safe_group);
             return FALSE;
         }
-        config->gamma = gamma;
-        config->gamma_set = TRUE;
+        config->render_profile.gamma = gamma;
+        config->render_profile.gamma_set = TRUE;
     }
 
     g_free(safe_path);
@@ -722,62 +723,14 @@ static void collect_auto_protocol_inputs(TerminalProtocolResolverInput *input) {
     }
 }
 
-static gboolean app_protocol_mode_override(AppProtocolMode mode,
-                                           TerminalResolvedProtocol *out_protocol) {
-    if (!out_protocol) {
-        return FALSE;
-    }
-
-    switch (mode) {
-        case APP_PROTOCOL_TEXT:
-            *out_protocol = TERMINAL_RESOLVED_PROTOCOL_TEXT;
-            return TRUE;
-        case APP_PROTOCOL_SIXEL:
-            *out_protocol = TERMINAL_RESOLVED_PROTOCOL_SIXEL;
-            return TRUE;
-        case APP_PROTOCOL_KITTY:
-            *out_protocol = TERMINAL_RESOLVED_PROTOCOL_KITTY;
-            return TRUE;
-        case APP_PROTOCOL_ITERM2:
-            *out_protocol = TERMINAL_RESOLVED_PROTOCOL_ITERM2;
-            return TRUE;
-        case APP_PROTOCOL_AUTO:
-        default:
-            return FALSE;
-    }
-}
-
-static void app_config_apply_protocol_decision(AppConfig *config,
-                                               TerminalResolvedProtocol protocol) {
-    if (!config) {
-        return;
-    }
-
-    config->force_text = protocol == TERMINAL_RESOLVED_PROTOCOL_TEXT;
-    config->force_sixel = protocol == TERMINAL_RESOLVED_PROTOCOL_SIXEL;
-    config->force_kitty = protocol == TERMINAL_RESOLVED_PROTOCOL_KITTY;
-    config->force_iterm2 = protocol == TERMINAL_RESOLVED_PROTOCOL_ITERM2;
-}
-
 void app_config_init(AppConfig *config) {
     if (!config) {
         return;
     }
     config->preload_enabled = TRUE;
-    config->dither_enabled = FALSE;
     config->alt_screen_enabled = TRUE;
     config->clear_workaround_enabled = FALSE;
-    config->work_factor = 9;
-    config->gamma = 1.0;
-    config->gamma_set = FALSE;
-    config->protocol_mode = APP_PROTOCOL_AUTO;
-    config->force_text = FALSE;
-    config->force_sixel = FALSE;
-    config->force_kitty = FALSE;
-    config->force_iterm2 = FALSE;
-    config->text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
-    config->color_enhance = COLOR_ENHANCE_OFF;
-    config->kitty_transfer = KITTY_TRANSFER_AUTO;
+    config->render_profile = render_profile_default();
 }
 
 ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *config) {
@@ -803,7 +756,7 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                 print_version();
                 return ERROR_VERSION_EXIT;
             case 'D': // -D option for dithering
-                config->dither_enabled = TRUE;
+                config->render_profile.dither_enabled = TRUE;
                 break;
             case 1000: { // --preload
                 gboolean value = TRUE;
@@ -818,7 +771,7 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                 break;
             }
             case 1001: // --dither
-                config->dither_enabled = TRUE;
+                config->render_profile.dither_enabled = TRUE;
                 break;
             case 1002: { // --alt-screen
                 gboolean value = FALSE;
@@ -849,19 +802,17 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                     fprintf(stderr, "Invalid --work-factor value: %ld (expected 1-9)\n", value);
                     return ERROR_INVALID_ARGS;
                 }
-                config->work_factor = (gint)value;
+                config->render_profile.work_factor = (gint)value;
                 break;
             }
             case 1005: { // --protocol
-                AppProtocolMode mode = APP_PROTOCOL_AUTO;
-                if (!parse_protocol_mode(optarg, &mode)) {
+                if (!parse_protocol_mode(optarg, &config->render_profile.protocol)) {
                     gchar *safe_value = sanitize_for_terminal(optarg);
                     fprintf(stderr, "Invalid --protocol value: %s (expected auto, text, sixel, kitty, or iterm2)\n",
                             safe_value);
                     g_free(safe_value);
                     return ERROR_INVALID_ARGS;
                 }
-                config->protocol_mode = mode;
                 break;
             }
             case 1006: { // --gamma
@@ -878,8 +829,8 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                     fprintf(stderr, "Invalid --gamma value: %.2f (expected >0 and <=5)\n", value);
                     return ERROR_INVALID_ARGS;
                 }
-                config->gamma = value;
-                config->gamma_set = TRUE;
+                config->render_profile.gamma = value;
+                config->render_profile.gamma_set = TRUE;
                 break;
             }
             case 1007: // --config
@@ -893,7 +844,7 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                     g_free(safe_value);
                     return ERROR_INVALID_ARGS;
                 }
-                config->text_symbol_mode = mode;
+                config->render_profile.text_symbol_mode = mode;
                 break;
             }
             case 1009: { // --color-enhance
@@ -905,7 +856,7 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                     g_free(safe_value);
                     return ERROR_INVALID_ARGS;
                 }
-                config->color_enhance = mode;
+                config->render_profile.color_enhance = mode;
                 break;
             }
             case 1010: { // --kitty-transfer
@@ -917,7 +868,7 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                     g_free(safe_value);
                     return ERROR_INVALID_ARGS;
                 }
-                config->kitty_transfer = mode;
+                config->render_profile.kitty_transfer = mode;
                 break;
             }
             case '?':
@@ -962,19 +913,12 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
 }
 
 void app_config_resolve_protocol(AppConfig *config) {
-    TerminalProtocolResolverInput input = {0};
-    TerminalResolvedProtocol override_protocol = TERMINAL_RESOLVED_PROTOCOL_TEXT;
-
-    if (!config) {
+    if (!config || config->render_profile.protocol != RENDER_PROTOCOL_AUTO) {
         return;
     }
 
-    if (app_protocol_mode_override(config->protocol_mode, &override_protocol)) {
-        input.has_override = TRUE;
-        input.override_protocol = override_protocol;
-    } else {
-        collect_auto_protocol_inputs(&input);
-    }
-
-    app_config_apply_protocol_decision(config, terminal_protocol_resolve(&input).protocol);
+    TerminalProtocolResolverInput input = {0};
+    collect_auto_protocol_inputs(&input);
+    config->render_profile.protocol =
+        render_protocol_from_terminal(terminal_protocol_resolve(&input).protocol);
 }

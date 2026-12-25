@@ -329,7 +329,7 @@ int main(int argc, char *argv[]) {
     }
 
     app_config_apply_runtime(g_app, &config);
-    error = app_initialize(g_app, g_app->dither_enabled);
+    error = app_initialize(g_app, g_app->render_profile.dither_enabled);
     if (error != ERROR_NONE) {
         fprintf(stderr, "Failed to initialize application: %s\n", error_code_to_string(error));
         app_destroy(g_app);
