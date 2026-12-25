@@ -76,28 +76,28 @@ static void app_cli_reset_getopt_state(void) {
     optopt = 0;
 }
 
-static gboolean parse_protocol_mode(const char *value, AppProtocolMode *out_mode) {
+static gboolean parse_protocol_mode(const char *value, RenderProtocol *out_mode) {
     if (!value || !out_mode) {
         return FALSE;
     }
     if (g_ascii_strcasecmp(value, "auto") == 0) {
-        *out_mode = APP_PROTOCOL_AUTO;
+        *out_mode = RENDER_PROTOCOL_AUTO;
         return TRUE;
     }
     if (g_ascii_strcasecmp(value, "text") == 0) {
-        *out_mode = APP_PROTOCOL_TEXT;
+        *out_mode = RENDER_PROTOCOL_TEXT;
         return TRUE;
     }
     if (g_ascii_strcasecmp(value, "sixel") == 0) {
-        *out_mode = APP_PROTOCOL_SIXEL;
+        *out_mode = RENDER_PROTOCOL_SIXEL;
         return TRUE;
     }
     if (g_ascii_strcasecmp(value, "kitty") == 0) {
-        *out_mode = APP_PROTOCOL_KITTY;
+        *out_mode = RENDER_PROTOCOL_KITTY;
         return TRUE;
     }
     if (g_ascii_strcasecmp(value, "iterm2") == 0) {
-        *out_mode = APP_PROTOCOL_ITERM2;
+        *out_mode = RENDER_PROTOCOL_ITERM2;
         return TRUE;
     }
     return FALSE;
@@ -354,8 +354,7 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
             g_free(safe_group);
             return FALSE;
         }
-        AppProtocolMode mode = APP_PROTOCOL_AUTO;
-        if (!parse_protocol_mode(value, &mode)) {
+        if (!parse_protocol_mode(value, &config->render_profile.protocol)) {
             app_print_config_enum_error("protocol", safe_path, safe_group, value,
                                         "auto, text, sixel, kitty, or iterm2");
             g_free(value);
@@ -363,7 +362,6 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
             g_free(safe_group);
             return FALSE;
         }
-        config->protocol_mode = mode;
         g_free(value);
     }
 
@@ -725,40 +723,6 @@ static void collect_auto_protocol_inputs(TerminalProtocolResolverInput *input) {
     }
 }
 
-static gboolean app_protocol_mode_override(AppProtocolMode mode,
-                                           TerminalResolvedProtocol *out_protocol) {
-    if (!out_protocol) {
-        return FALSE;
-    }
-
-    switch (mode) {
-        case APP_PROTOCOL_TEXT:
-            *out_protocol = TERMINAL_RESOLVED_PROTOCOL_TEXT;
-            return TRUE;
-        case APP_PROTOCOL_SIXEL:
-            *out_protocol = TERMINAL_RESOLVED_PROTOCOL_SIXEL;
-            return TRUE;
-        case APP_PROTOCOL_KITTY:
-            *out_protocol = TERMINAL_RESOLVED_PROTOCOL_KITTY;
-            return TRUE;
-        case APP_PROTOCOL_ITERM2:
-            *out_protocol = TERMINAL_RESOLVED_PROTOCOL_ITERM2;
-            return TRUE;
-        case APP_PROTOCOL_AUTO:
-        default:
-            return FALSE;
-    }
-}
-
-static void app_config_apply_protocol_decision(AppConfig *config,
-                                               TerminalResolvedProtocol protocol) {
-    if (!config) {
-        return;
-    }
-
-    config->render_profile.protocol = render_protocol_from_terminal(protocol);
-}
-
 void app_config_init(AppConfig *config) {
     if (!config) {
         return;
@@ -766,7 +730,6 @@ void app_config_init(AppConfig *config) {
     config->preload_enabled = TRUE;
     config->alt_screen_enabled = TRUE;
     config->clear_workaround_enabled = FALSE;
-    config->protocol_mode = APP_PROTOCOL_AUTO;
     config->render_profile = render_profile_default();
 }
 
@@ -843,15 +806,13 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                 break;
             }
             case 1005: { // --protocol
-                AppProtocolMode mode = APP_PROTOCOL_AUTO;
-                if (!parse_protocol_mode(optarg, &mode)) {
+                if (!parse_protocol_mode(optarg, &config->render_profile.protocol)) {
                     gchar *safe_value = sanitize_for_terminal(optarg);
                     fprintf(stderr, "Invalid --protocol value: %s (expected auto, text, sixel, kitty, or iterm2)\n",
                             safe_value);
                     g_free(safe_value);
                     return ERROR_INVALID_ARGS;
                 }
-                config->protocol_mode = mode;
                 break;
             }
             case 1006: { // --gamma
@@ -952,19 +913,12 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
 }
 
 void app_config_resolve_protocol(AppConfig *config) {
-    TerminalProtocolResolverInput input = {0};
-    TerminalResolvedProtocol override_protocol = TERMINAL_RESOLVED_PROTOCOL_TEXT;
-
-    if (!config) {
+    if (!config || config->render_profile.protocol != RENDER_PROTOCOL_AUTO) {
         return;
     }
 
-    if (app_protocol_mode_override(config->protocol_mode, &override_protocol)) {
-        input.has_override = TRUE;
-        input.override_protocol = override_protocol;
-    } else {
-        collect_auto_protocol_inputs(&input);
-    }
-
-    app_config_apply_protocol_decision(config, terminal_protocol_resolve(&input).protocol);
+    TerminalProtocolResolverInput input = {0};
+    collect_auto_protocol_inputs(&input);
+    config->render_profile.protocol =
+        render_protocol_from_terminal(terminal_protocol_resolve(&input).protocol);
 }

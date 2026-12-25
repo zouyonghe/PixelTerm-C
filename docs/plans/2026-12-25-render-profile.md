@@ -21,15 +21,15 @@
 **Steps:**
 1. Add `RenderProtocol` values for automatic, text, sixel, kitty, and iTerm2 rendering.
 2. Define `RenderProfile` with protocol, text symbol mode, color enhancement, Kitty transfer mode, dithering, work factor, `gamma`, and `gamma_set`. Preserve `gamma_set` so an explicit gamma of 1.0 remains distinguishable from the default.
-3. Replace duplicated four-flag fields in application, renderer, and preloader configuration with one profile field.
-4. Require a profile in production GIF, video, and preloader constructors. Keep legacy argument adapters confined to test fixtures; production code must use the profile directly.
+3. Store CLI and config-file selections directly in `AppConfig.render_profile.protocol`, including `RENDER_PROTOCOL_AUTO`. Probe the terminal only for `AUTO` and store the result in the same field. Remove `AppProtocolMode` and `protocol_mode`.
+4. Require a profile in production GIF, video, and preloader constructors. Test fixtures build profiles from explicit `RenderProtocol` values.
 5. Run `make test EXTRA_CFLAGS=-Werror` and fix only contract-level compile errors.
 6. Commit the contract migration separately.
 
 ### Task 2: Centralize protocol resolution
 
 **Files:**
-- Modify `include/render_profile.h`, `include/terminal_protocol_resolver.h`, and the resolver implementation.
+- Declare `render_protocol_from_terminal()` in `include/render_profile.h` and implement it in `src/terminal_protocol_resolver.c`.
 - Modify `src/renderer.c`, `src/app_cli.c`, and configuration conversion code.
 - Test: terminal protocol resolver tests and renderer configuration tests.
 

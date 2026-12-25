@@ -27,19 +27,10 @@ typedef enum {
     APP_MODE_BOOK_PREVIEW
 } AppMode;
 
-typedef enum {
-    APP_PROTOCOL_AUTO = 0,
-    APP_PROTOCOL_TEXT,
-    APP_PROTOCOL_SIXEL,
-    APP_PROTOCOL_KITTY,
-    APP_PROTOCOL_ITERM2
-} AppProtocolMode;
-
 typedef struct {
     gboolean preload_enabled;
     gboolean alt_screen_enabled;
     gboolean clear_workaround_enabled;
-    AppProtocolMode protocol_mode;
     RenderProfile render_profile;
 } AppConfig;
 

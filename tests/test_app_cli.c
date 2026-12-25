@@ -34,7 +34,7 @@ typedef struct {
 
 typedef struct {
     const gchar *value;
-    AppProtocolMode expected_mode;
+    RenderProtocol expected_mode;
 } ProtocolCase;
 
 typedef struct {
@@ -656,11 +656,9 @@ static void test_cli_protocol_argument_parses_supported_modes(AppCliFixture *fix
     (void)user_data;
 
     static const ProtocolCase cases[] = {
-        {"auto", APP_PROTOCOL_AUTO},
-        {"TEXT", APP_PROTOCOL_TEXT},
-        {"Sixel", APP_PROTOCOL_SIXEL},
-        {"kitty", APP_PROTOCOL_KITTY},
-        {"iTerm2", APP_PROTOCOL_ITERM2},
+        {"auto", RENDER_PROTOCOL_AUTO},     {"TEXT", RENDER_PROTOCOL_TEXT},
+        {"Sixel", RENDER_PROTOCOL_SIXEL},   {"kitty", RENDER_PROTOCOL_KITTY},
+        {"iTerm2", RENDER_PROTOCOL_ITERM2},
     };
 
     for (gsize i = 0; i < G_N_ELEMENTS(cases); i++) {
@@ -677,7 +675,7 @@ static void test_cli_protocol_argument_parses_supported_modes(AppCliFixture *fix
 
         g_assert_cmpint(parse_cli_args(argv, &path, &config), ==, ERROR_NONE);
         g_assert_null(path);
-        g_assert_cmpint(config.protocol_mode, ==, cases[i].expected_mode);
+        g_assert_cmpint(config.render_profile.protocol, ==, cases[i].expected_mode);
         g_free(path);
     }
 }
@@ -879,7 +877,7 @@ static void test_cli_default_config_applies_terminal_specific_precedence(AppCliF
     g_assert_false(config.alt_screen_enabled);
     g_assert_true(config.clear_workaround_enabled);
     g_assert_cmpint(config.render_profile.work_factor, ==, 3);
-    g_assert_cmpint(config.protocol_mode, ==, APP_PROTOCOL_KITTY);
+    g_assert_cmpint(config.render_profile.protocol, ==, RENDER_PROTOCOL_KITTY);
     g_assert_cmpint(config.render_profile.text_symbol_mode, ==, TEXT_SYMBOL_MODE_HALF);
     g_assert_cmpint(config.render_profile.kitty_transfer, ==, KITTY_TRANSFER_SHM);
     g_assert_cmpint(config.render_profile.color_enhance, ==, COLOR_ENHANCE_VIVID);
@@ -1111,7 +1109,7 @@ static void test_cli_default_config_respects_runtime_xdg_after_glib_cache_prime(
     g_assert_false(config.alt_screen_enabled);
     g_assert_true(config.clear_workaround_enabled);
     g_assert_cmpint(config.render_profile.work_factor, ==, 3);
-    g_assert_cmpint(config.protocol_mode, ==, APP_PROTOCOL_KITTY);
+    g_assert_cmpint(config.render_profile.protocol, ==, RENDER_PROTOCOL_KITTY);
     g_assert_cmpint(config.render_profile.text_symbol_mode, ==, TEXT_SYMBOL_MODE_HALF);
     g_assert_cmpint(config.render_profile.kitty_transfer, ==, KITTY_TRANSFER_SHM);
     g_assert_cmpint(config.render_profile.color_enhance, ==, COLOR_ENHANCE_VIVID);
@@ -1179,7 +1177,7 @@ static void test_cli_flags_override_loaded_config_values(AppCliFixture *fixture,
     g_assert_true(config.alt_screen_enabled);
     g_assert_true(config.clear_workaround_enabled);
     g_assert_cmpint(config.render_profile.work_factor, ==, 8);
-    g_assert_cmpint(config.protocol_mode, ==, APP_PROTOCOL_SIXEL);
+    g_assert_cmpint(config.render_profile.protocol, ==, RENDER_PROTOCOL_SIXEL);
     g_assert_cmpint(config.render_profile.text_symbol_mode, ==, TEXT_SYMBOL_MODE_QUARTER);
     g_assert_cmpint(config.render_profile.kitty_transfer, ==, KITTY_TRANSFER_SHM);
     g_assert_cmpint(config.render_profile.color_enhance, ==, COLOR_ENHANCE_VIVID);
@@ -1311,7 +1309,7 @@ static void test_cli_double_dash_preserves_positional_config_like_path(AppCliFix
     g_assert_cmpstr(path, ==, "--config=gallery.txt");
     g_assert_true(config.preload_enabled);
     g_assert_true(config.alt_screen_enabled);
-    g_assert_cmpint(config.protocol_mode, ==, APP_PROTOCOL_AUTO);
+    g_assert_cmpint(config.render_profile.protocol, ==, RENDER_PROTOCOL_AUTO);
     g_free(path);
 }
 
@@ -1632,8 +1630,8 @@ typedef struct {
     const gchar *sixel_response;
     const gchar *version_response;
     const gchar *kitty_response;
-    AppProtocolMode override;
-    AppProtocolMode expected;
+    RenderProtocol override;
+    RenderProtocol expected;
 } SshProtocolCase;
 
 static void test_cli_probe_fixture_rejects_unrecognized_queries(void) {
@@ -1684,22 +1682,15 @@ static void test_cli_protocol_resolution_ssh(AppCliFixture *fixture G_GNUC_UNUSE
 
     AppConfig config;
     app_config_init(&config);
-    config.protocol_mode = test->override;
+    config.render_profile.protocol = test->override;
     app_config_resolve_protocol(&config);
 
-    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_TEXT), ==,
-                    test->expected == APP_PROTOCOL_TEXT);
-    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_SIXEL), ==,
-                    test->expected == APP_PROTOCOL_SIXEL);
-    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_ITERM2), ==,
-                    test->expected == APP_PROTOCOL_ITERM2);
-    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_KITTY), ==,
-                    test->expected == APP_PROTOCOL_KITTY);
-    if (test->override != APP_PROTOCOL_AUTO) {
+    g_assert_cmpint(config.render_profile.protocol, ==, test->expected);
+    if (test->override != RENDER_PROTOCOL_AUTO) {
         g_assert_cmpuint(probe.writes->len, ==, 0);
     } else {
         g_assert_cmpuint(probe.writes->len, >, 0);
-        if (test->kitty_response && test->expected == APP_PROTOCOL_KITTY) {
+        if (test->kitty_response && test->expected == RENDER_PROTOCOL_KITTY) {
             g_assert_nonnull(strstr(probe.writes->str,
                                     "\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\"));
         }
@@ -1714,7 +1705,7 @@ typedef struct {
     const char *version;
     const char *kitty;
     gint delay_ms;
-    AppProtocolMode expected;
+    RenderProtocol expected;
 } ProbeLatencyCase;
 
 static void test_cli_protocol_probe_latency(AppCliFixture *fixture G_GNUC_UNUSED,
@@ -1748,33 +1739,26 @@ static void test_cli_protocol_probe_latency(AppCliFixture *fixture G_GNUC_UNUSED
     AppConfig config;
     app_config_init(&config);
     app_config_resolve_protocol(&config);
-    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_TEXT), ==,
-                    test->expected == APP_PROTOCOL_TEXT);
-    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_SIXEL), ==,
-                    test->expected == APP_PROTOCOL_SIXEL);
-    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_ITERM2), ==,
-                    test->expected == APP_PROTOCOL_ITERM2);
-    g_assert_cmpint((config.render_profile.protocol == RENDER_PROTOCOL_KITTY), ==,
-                    test->expected == APP_PROTOCOL_KITTY);
+    g_assert_cmpint(config.render_profile.protocol, ==, test->expected);
     g_assert_cmpint(probe.now_us, <=, test->ssh_key ? 1500000 : 360000);
     g_string_free(probe.writes, TRUE);
 }
 
 void register_app_cli_tests(void) {
     static const ProbeLatencyCase latency_cases[] = {
-        {"rio_measured_da", "SSH_TTY", "\033[?62;4;6;22c", "\033P>|Rio 0.2.37\033\\", NULL,
-         165, APP_PROTOCOL_SIXEL},
+        {"rio_measured_da", "SSH_TTY", "\033[?62;4;6;22c", "\033P>|Rio 0.2.37\033\\", NULL, 165,
+         RENDER_PROTOCOL_SIXEL},
         {"iterm2_measured_da", "SSH_CONNECTION", "\033[?64;1;2;4;6;17;18;21;22;52c",
-         "\033P>|iTerm2 3.7.7\033\\", NULL, 178, APP_PROTOCOL_SIXEL},
-        {"iterm2_measured_version", "SSH_CLIENT", NULL, "\033P>|iTerm2 3.7.7\033\\", NULL,
-         167, APP_PROTOCOL_ITERM2},
-        {"kitty_delayed_query", "SSH_TTY", NULL, NULL, "\033_Gi=31;OK\033\\",
-         180, APP_PROTOCOL_KITTY},
-        {"local_keeps_short_timeout", NULL, "\033[?62;4;6;22c", NULL, NULL,
-         165, APP_PROTOCOL_TEXT},
-        {"ssh_still_has_deadline", "SSH_TTY", "\033[?62;4;6;22c", NULL, NULL,
-         700, APP_PROTOCOL_TEXT},
-        {"ssh_no_reply_is_bounded", "SSH_TTY", NULL, NULL, NULL, 0, APP_PROTOCOL_TEXT},
+         "\033P>|iTerm2 3.7.7\033\\", NULL, 178, RENDER_PROTOCOL_SIXEL},
+        {"iterm2_measured_version", "SSH_CLIENT", NULL, "\033P>|iTerm2 3.7.7\033\\", NULL, 167,
+         RENDER_PROTOCOL_ITERM2},
+        {"kitty_delayed_query", "SSH_TTY", NULL, NULL, "\033_Gi=31;OK\033\\", 180,
+         RENDER_PROTOCOL_KITTY},
+        {"local_keeps_short_timeout", NULL, "\033[?62;4;6;22c", NULL, NULL, 165,
+         RENDER_PROTOCOL_TEXT},
+        {"ssh_still_has_deadline", "SSH_TTY", "\033[?62;4;6;22c", NULL, NULL, 700,
+         RENDER_PROTOCOL_TEXT},
+        {"ssh_no_reply_is_bounded", "SSH_TTY", NULL, NULL, NULL, 0, RENDER_PROTOCOL_TEXT},
     };
     for (gsize i = 0; i < G_N_ELEMENTS(latency_cases); i++) {
         gchar *path = g_strdup_printf("/app_cli/protocol_latency/%s", latency_cases[i].name);
@@ -1785,26 +1769,31 @@ void register_app_cli_tests(void) {
     g_test_add_func("/app_cli/protocol_resolution/fixture_rejects_unrecognized_queries",
                      test_cli_probe_fixture_rejects_unrecognized_queries);
     static const SshProtocolCase ssh_cases[] = {
-        {"sixel", NULL, "\033[?62;4;22c", NULL, NULL, APP_PROTOCOL_AUTO, APP_PROTOCOL_SIXEL},
+        {"sixel", NULL, "\033[?62;4;22c", NULL, NULL, RENDER_PROTOCOL_AUTO, RENDER_PROTOCOL_SIXEL},
         {"kitty", NULL, "\033[?62;22c", "\033P>|unknown\033\\", "\033_Gi=31;OK\033\\",
-         APP_PROTOCOL_AUTO, APP_PROTOCOL_KITTY},
-        {"iterm2", NULL, "\033[?62;22c", "\033P>|iTerm2 3.5.0\033\\", NULL,
-         APP_PROTOCOL_AUTO, APP_PROTOCOL_ITERM2},
-        {"warp_fallback", "WarpTerminal", NULL, NULL, NULL, APP_PROTOCOL_AUTO, APP_PROTOCOL_KITTY},
+         RENDER_PROTOCOL_AUTO, RENDER_PROTOCOL_KITTY},
+        {"iterm2", NULL, "\033[?62;22c", "\033P>|iTerm2 3.5.0\033\\", NULL, RENDER_PROTOCOL_AUTO,
+         RENDER_PROTOCOL_ITERM2},
+        {"warp_fallback", "WarpTerminal", NULL, NULL, NULL, RENDER_PROTOCOL_AUTO,
+         RENDER_PROTOCOL_KITTY},
         {"warp_positive_query", "WarpTerminal", NULL, NULL, "\033_Gi=31;OK\033\\",
-         APP_PROTOCOL_AUTO, APP_PROTOCOL_KITTY},
-        {"unknown_timeout", NULL, NULL, NULL, NULL, APP_PROTOCOL_AUTO, APP_PROTOCOL_TEXT},
-        {"hint_without_response", "iTerm.app", NULL, NULL, NULL, APP_PROTOCOL_AUTO, APP_PROTOCOL_TEXT},
+         RENDER_PROTOCOL_AUTO, RENDER_PROTOCOL_KITTY},
+        {"unknown_timeout", NULL, NULL, NULL, NULL, RENDER_PROTOCOL_AUTO, RENDER_PROTOCOL_TEXT},
+        {"hint_without_response", "iTerm.app", NULL, NULL, NULL, RENDER_PROTOCOL_AUTO,
+         RENDER_PROTOCOL_TEXT},
         {"kitty_error", NULL, NULL, NULL, "\033_Gi=31;EINVAL:unsupported\033\\",
-         APP_PROTOCOL_AUTO, APP_PROTOCOL_TEXT},
-        {"kitty_wrong_id", NULL, NULL, NULL, "\033_Gi=32;OK\033\\", APP_PROTOCOL_AUTO, APP_PROTOCOL_TEXT},
-        {"kitty_incomplete", NULL, NULL, NULL, "\033_Gi=31;OK", APP_PROTOCOL_AUTO, APP_PROTOCOL_TEXT},
-        {"generic_status", NULL, "\033[?62;22c", "\033[0n", "\033[0n",
-         APP_PROTOCOL_AUTO, APP_PROTOCOL_TEXT},
-        {"override_text", "WarpTerminal", NULL, NULL, NULL, APP_PROTOCOL_TEXT, APP_PROTOCOL_TEXT},
-        {"override_sixel", NULL, NULL, NULL, NULL, APP_PROTOCOL_SIXEL, APP_PROTOCOL_SIXEL},
-        {"override_kitty", NULL, NULL, NULL, NULL, APP_PROTOCOL_KITTY, APP_PROTOCOL_KITTY},
-        {"override_iterm2", NULL, NULL, NULL, NULL, APP_PROTOCOL_ITERM2, APP_PROTOCOL_ITERM2},
+         RENDER_PROTOCOL_AUTO, RENDER_PROTOCOL_TEXT},
+        {"kitty_wrong_id", NULL, NULL, NULL, "\033_Gi=32;OK\033\\", RENDER_PROTOCOL_AUTO,
+         RENDER_PROTOCOL_TEXT},
+        {"kitty_incomplete", NULL, NULL, NULL, "\033_Gi=31;OK", RENDER_PROTOCOL_AUTO,
+         RENDER_PROTOCOL_TEXT},
+        {"generic_status", NULL, "\033[?62;22c", "\033[0n", "\033[0n", RENDER_PROTOCOL_AUTO,
+         RENDER_PROTOCOL_TEXT},
+        {"override_text", "WarpTerminal", NULL, NULL, NULL, RENDER_PROTOCOL_TEXT,
+         RENDER_PROTOCOL_TEXT},
+        {"override_sixel", NULL, NULL, NULL, NULL, RENDER_PROTOCOL_SIXEL, RENDER_PROTOCOL_SIXEL},
+        {"override_kitty", NULL, NULL, NULL, NULL, RENDER_PROTOCOL_KITTY, RENDER_PROTOCOL_KITTY},
+        {"override_iterm2", NULL, NULL, NULL, NULL, RENDER_PROTOCOL_ITERM2, RENDER_PROTOCOL_ITERM2},
     };
     for (gsize i = 0; i < G_N_ELEMENTS(ssh_cases); i++) {
         gchar *path = g_strdup_printf("/app_cli/protocol_resolution/ssh/%s", ssh_cases[i].name);
