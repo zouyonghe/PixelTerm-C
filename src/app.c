@@ -1,6 +1,7 @@
 #include "app.h"
 
 #include "input_dispatch_core.h"
+#include "media_playback.h"
 #include "preload_control.h"
 #include "text_utils.h"
 #include "ui_render_utils.h"
@@ -155,19 +156,10 @@ void app_destroy(PixelTermApp *app) {
     // Stop and destroy preloader
     app_preloader_reset(app);
 
-    // Stop and destroy GIF player
-    if (app->gif_player) {
-        gif_player_stop(app->gif_player);
-        gif_player_destroy(app->gif_player);
-        app->gif_player = NULL;
-    }
-
-    // Stop and destroy video player
-    if (app->video_player) {
-        video_player_stop(app->video_player);
-        video_player_destroy(app->video_player);
-        app->video_player = NULL;
-    }
+    media_playback_teardown(media_playback_for_gif(app->gif_player));
+    app->gif_player = NULL;
+    media_playback_teardown(media_playback_for_video(app->video_player));
+    app->video_player = NULL;
 
     app_close_book(app);
 

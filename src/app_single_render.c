@@ -1,5 +1,6 @@
 #include "app.h"
 #include "app_media_session.h"
+#include "media_playback.h"
 #include "renderer.h"
 #include "preloader.h"
 #include "media_utils.h"
@@ -616,11 +617,12 @@ static ErrorCode app_render_video_frame(PixelTermApp *app, const gchar *filepath
     }
     if (!app->video_player)
         return ERROR_INVALID_IMAGE;
+    MediaPlayback playback = media_playback_for_video(app->video_player);
     ErrorCode play_result =
         app->preserve_media_pause_on_redraw
             ? APP_SINGLE_RENDER_CALL(video_player_refresh_paused_frame,
-                                     video_player_refresh_paused_frame, app->video_player)
-            : APP_SINGLE_RENDER_CALL(video_player_play, video_player_play, app->video_player);
+                                     playback.vtable->refresh_paused_frame, playback.player)
+            : APP_SINGLE_RENDER_CALL(video_player_play, playback.vtable->play, playback.player);
     app->needs_redraw = play_result != ERROR_NONE;
     if (play_result != ERROR_NONE && play_result != ERROR_OUTPUT_IO)
         fprintf(stderr, "Video playback failed: %s\n", error_code_to_string(play_result));
@@ -775,11 +777,12 @@ static ErrorCode app_render_image_frame(PixelTermApp *app, const gchar *filepath
                                         const FrameLayout *layout, FrameSource source,
                                         CachedImageData *image) {
     if (source == FRAME_ANIMATION && !app->info_visible && !app->help_visible) {
+        MediaPlayback playback = media_playback_for_gif(app->gif_player);
         ErrorCode play_result =
             app->preserve_media_pause_on_redraw
                 ? APP_SINGLE_RENDER_CALL(gif_player_refresh_paused_frame,
-                                         gif_player_refresh_paused_frame, app->gif_player)
-                : APP_SINGLE_RENDER_CALL(gif_player_play, gif_player_play, app->gif_player);
+                                         playback.vtable->refresh_paused_frame, playback.player)
+                : APP_SINGLE_RENDER_CALL(gif_player_play, playback.vtable->play, playback.player);
         if (play_result == ERROR_OUTPUT_IO) {
             return play_result;
         }
