@@ -13,7 +13,7 @@ The installer downloads a prebuilt binary. Install compatible shared libraries s
 | macOS · Apple Silicon | Homebrew | Libraries under `/opt/homebrew` |
 | macOS · Intel | MacPorts | Libraries under `/opt/local/lib` |
 | Linux · amd64 | Arch Linux | Check library versions on other distributions. |
-| Linux · arm64 | Arch Linux ARM | The v1.8.17 binary omits MuPDF. Video playback is available. |
+| Linux · arm64 | Arch Linux ARM | The v1.9.0 binary omits MuPDF. Video playback is available. |
 
 ### Intel Macs and Homebrew
 
@@ -21,6 +21,7 @@ The Intel release pipeline switched to MacPorts after a Python 3.15 link conflic
 
 - **v1.8.15** · The Intel binary uses Homebrew under `/usr/local`.
 - **v1.8.16 / v1.8.17** · The published Intel assets use `/opt/local/lib`. The original v1.8.17 Intel binary lacks book support. Installing MuPDF alone cannot enable it. Build from source with MuPDF to read PDF, EPUB or CBZ files.
+- **v1.9.0+** · The published Intel assets use `/opt/local/lib` and include MuPDF book support.
 
 [Homebrew support tiers](https://docs.brew.sh/Support-Tiers) · [Build log](https://github.com/zouyonghe/PixelTerm-C/actions/runs/50630702888)
 
@@ -39,7 +40,7 @@ Choose one of the following commands.
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 
 # Specific release (example)
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.8.17
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.0
 
 # Custom destination
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"

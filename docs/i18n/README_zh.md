@@ -4,7 +4,7 @@
 
 **在终端里浏览图片、播放视频、阅读电子书。**
 
-![Version](https://img.shields.io/badge/Version-v1.8.17-blue)
+![Version](https://img.shields.io/badge/Version-v1.9.0-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![许可证](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](../../LICENSE)
 

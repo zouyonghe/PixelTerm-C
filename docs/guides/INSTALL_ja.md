@@ -13,7 +13,7 @@
 | macOS · Apple Silicon | Homebrew | ライブラリの場所： `/opt/homebrew` |
 | macOS · Intel | MacPorts | ライブラリの場所： `/opt/local/lib` |
 | Linux · amd64 | Arch Linux | 他のディストリビューションではライブラリのバージョンを確認してください。 |
-| Linux · arm64 | Arch Linux ARM | v1.8.17 は MuPDF 非対応です。動画は再生できます。 |
+| Linux · arm64 | Arch Linux ARM | v1.9.0 は MuPDF 非対応です。動画は再生できます。 |
 
 ### Intel Mac と Homebrew
 
@@ -21,6 +21,7 @@ Intel 向けのビルド環境で、Homebrew が Python 3.15 のリンクを作�
 
 - **v1.8.15** · Intel 版は `/usr/local` の Homebrew ライブラリを使います。
 - **v1.8.16 / v1.8.17** · Intel 版は `/opt/local/lib` を使います。最初に公開された v1.8.17 の Intel 版には閲覧機能が含まれず、MuPDF を追加するだけでは有効になりません。PDF、EPUB、CBZ を読むには MuPDF を用意してソースからビルドしてください。
+- **v1.9.0+** · Intel 版は `/opt/local/lib` を使い、MuPDF による電子書籍閲覧に対応しています。
 
 [Homebrew のサポート区分](https://docs.brew.sh/Support-Tiers) · [ビルドログ](https://github.com/zouyonghe/PixelTerm-C/actions/runs/50630702888)
 
@@ -39,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 
 # バージョン指定の例
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.8.17
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.0
 
 # インストール先の指定
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"

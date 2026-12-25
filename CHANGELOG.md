@@ -1,5 +1,12 @@
 # Changelog
 
+- v1.9.0: Asynchronous preview grids, faster rendering and playback, mouse navigation updates, and core architecture refactoring.
+    - **Preview & Video Performance**: Render visible image and video grid thumbnails asynchronously in a bounded worker pool, drop stale queued previews on page, zoom, resize, or layout changes, scale video thumbnails directly during FFmpeg RGBA conversion, park idle video decoders, and reuse video frames and output buffers.
+    - **Rendering & Event Loop**: Bound JPEG decoding to display size, fuse fixed-point gamma/vivid color passes, specialize RGBA alpha copies, share cached render buffers with O(1) LRU relinking, stream Kitty graphics payloads, reuse terminal metrics and file probes, and wake the idle event loop on events and deadlines instead of polling.
+    - **Mouse Controls**: Navigate to the previous image or book page with right click (respecting single- and double-page spreads), reset single-image zoom and pan to original size with middle click, and zoom single images with the scroll wheel.
+    - **Architecture & Reliability**: Consolidate rendering settings into `RenderProfile`, separate internal headers from public includes, index file collections with owning pointer arrays, unify preview layout and playback controls, route UI rendering through `TerminalSink` and mode behavior through `AppModeVTable`, propagate input dispatch errors directly to the event loop, use `sigaction` for signals, serialize MuPDF stderr suppression, and tighten compiler/formatting checks.
+    - **Packaging & Docs**: Build Intel macOS releases with MacPorts (`/opt/local/lib`) with verified MuPDF book support (Linux ARM64 prebuilt binaries continue to omit MuPDF), and refresh localized English, Chinese, and Japanese README, control, usage, protocol, and installation guides.
+
 - v1.8.17: Reduce repeated directory scans and keep the current view intact when navigation fails.
     - **File manager**: Reuse subdirectory media summaries between redraws. Refresh the listing to pick up external changes.
     - **Navigation**: Preserve selection and overlays when switching views fails, and avoid unnecessary image preloads when leaving the preview grid for the file manager.

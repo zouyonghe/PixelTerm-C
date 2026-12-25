@@ -13,7 +13,7 @@
 | macOS · Apple Silicon | Homebrew | 库路径为 `/opt/homebrew` |
 | macOS · Intel | MacPorts | 库路径为 `/opt/local/lib` |
 | Linux · amd64 | Arch Linux | 其他发行版请核对库版本。 |
-| Linux · arm64 | Arch Linux ARM | v1.8.17 预编译版未启用 MuPDF，仍支持视频播放。 |
+| Linux · arm64 | Arch Linux ARM | v1.9.0 预编译版未启用 MuPDF，仍支持视频播放。 |
 
 ### Intel Mac 与 Homebrew
 
@@ -21,6 +21,7 @@ Intel 构建机上，Homebrew 安装 Python 3.15 时与预装的 Python 发生�
 
 - **v1.8.15** · Intel 版使用 `/usr/local` 下的 Homebrew 库。
 - **v1.8.16 / v1.8.17** · 已发布的 Intel 版使用 `/opt/local/lib`。v1.8.17 最初发布的 Intel 版未编入阅读功能，单独安装 MuPDF 无法启用。要阅读 PDF、EPUB 或 CBZ，请安装 MuPDF 并从源码构建。
+- **v1.9.0+** · 已发布的 Intel 版使用 `/opt/local/lib`，并包含 MuPDF 电子书阅读支持。
 
 [Homebrew 支持政策](https://docs.brew.sh/Support-Tiers) · [构建日志](https://github.com/zouyonghe/PixelTerm-C/actions/runs/50630702888)
 
@@ -39,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 
 # 指定版本（示例）
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.8.17
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.0
 
 # 自定义目录
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"
