@@ -93,7 +93,7 @@ Displays multiple media thumbnails in a grid.
 | ←/→ | Previous/Next page |
 | ↑/↓ | Previous/Next page (single page: 1; double page: 2) |
 | h/j/k/l | Vim-style navigation (left/down/up/right) |
-| PgUp/PgDn | Previous/Next page |
+| PgUp/PgDn | Jump backward/forward 10 page turns (single page: 10; double page: 20) |
 | P | Jump to page (type digits, Enter to jump, P/ESC to cancel) |
 | T | Toggle table of contents |
 | Enter | Switch to Book Preview |

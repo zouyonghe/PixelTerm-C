@@ -73,7 +73,7 @@ pixelterm -- --config=gallery.txt
 ## 补充说明
 
 - 不传 `PATH` 直接运行 `pixelterm` 时，会在当前目录启动文件管理器。
-- 遇到 `--` 后将停止解析命令行选项，其后的内容一律视为 `PATH`。
+- 遇到 `--` 后将停止解析命令行选项，并将紧随其后的单个参数作为 `PATH`；多余参数会直接报错。
 - 程序会先加载配置文件再解析命令行参数，因此显式传入的 CLI 参数优先级更高。
 - `--preload` 和 `--alt-screen` 支持 `true/false`、`yes/no`、`on/off`、`1/0` 等布尔写法。
 - `--text-symbols` 仅作用于文本渲染，无论是显式指定 `--protocol text`，还是 `auto` 自动回退到文本模式都会生效。
