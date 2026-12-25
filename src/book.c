@@ -48,7 +48,10 @@ typedef struct {
     int saved_fd;
     int null_fd;
     gboolean active;
+    gboolean mutex_locked;
 } StderrSilencer;
+
+static GMutex book_stderr_mutex;
 
 static void book_mupdf_warn(void *user, const char *message) {
     (void)user;
@@ -72,20 +75,30 @@ static void book_stderr_silencer_begin(StderrSilencer *silencer) {
     silencer->active = FALSE;
     silencer->saved_fd = -1;
     silencer->null_fd = -1;
+    silencer->mutex_locked = FALSE;
+
+    g_mutex_lock(&book_stderr_mutex);
+    silencer->mutex_locked = TRUE;
 
     fflush(stderr);
     int saved = dup(STDERR_FILENO);
     if (saved < 0) {
+        g_mutex_unlock(&book_stderr_mutex);
+        silencer->mutex_locked = FALSE;
         return;
     }
     int null_fd = open("/dev/null", O_WRONLY);
     if (null_fd < 0) {
         close(saved);
+        g_mutex_unlock(&book_stderr_mutex);
+        silencer->mutex_locked = FALSE;
         return;
     }
     if (dup2(null_fd, STDERR_FILENO) < 0) {
         close(saved);
         close(null_fd);
+        g_mutex_unlock(&book_stderr_mutex);
+        silencer->mutex_locked = FALSE;
         return;
     }
 
@@ -105,6 +118,10 @@ static void book_stderr_silencer_end(StderrSilencer *silencer) {
     silencer->saved_fd = -1;
     silencer->null_fd = -1;
     silencer->active = FALSE;
+    if (silencer->mutex_locked) {
+        g_mutex_unlock(&book_stderr_mutex);
+        silencer->mutex_locked = FALSE;
+    }
 }
 
 static void book_set_error(ErrorCode *out_error, ErrorCode value) {
