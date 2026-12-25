@@ -28,7 +28,8 @@ typedef struct {
 
 MediaPlayback media_playback_for_gif(GifPlayer *player);
 MediaPlayback media_playback_for_video(VideoPlayer *player);
-/* Owner only: stop and destroy even on stop failure. Invalidates all views. */
+/* Owner only: stop and release the player once (destroy stops internally). Invalidates all views.
+ */
 void media_playback_teardown(MediaPlayback playback);
 
 #endif

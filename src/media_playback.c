@@ -106,8 +106,8 @@ MediaPlayback media_playback_for_video(VideoPlayer *player) {
 }
 
 void media_playback_teardown(MediaPlayback playback) {
-    if (!playback.player)
+    if (!playback.player || !playback.vtable || !playback.vtable->destroy) {
         return;
-    playback.vtable->stop(playback.player);
+    }
     playback.vtable->destroy(playback.player);
 }

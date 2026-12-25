@@ -322,6 +322,11 @@ static void test_media_playback_capabilities(void) {
     g_assert_false(video.vtable->has_ended(video.player));
     g_assert_cmpint(gif.vtable->seek(gif.player, 1000), ==, ERROR_INVALID_ARGS);
     g_assert_cmpint(gif.vtable->cycle_protocol(gif.player, NULL), ==, ERROR_INVALID_ARGS);
+    if (!app.video_player->renderer) {
+        destroy_test_players(&app);
+        g_test_skip("video player renderer unavailable");
+        return;
+    }
     gboolean redraw = FALSE;
     g_assert_cmpint(video.vtable->cycle_protocol(video.player, &redraw), ==, ERROR_NONE);
     g_assert_true(redraw);
