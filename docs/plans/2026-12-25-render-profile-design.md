@@ -16,7 +16,8 @@ renderer, preloader, GIF player, and video player.
   `ImagePreloader`.
 - Change internal constructors and initialization functions to accept a
   `const RenderProfile *` or `RenderProfile` according to existing project
-  ownership conventions. Only test fixtures may adapt the four old flags.
+  ownership conventions. Test fixtures use explicit `RenderProtocol` values;
+  production code has no legacy constructor adapters.
 - Centralize protocol-to-renderer behavior in one helper used by renderer
   configuration and the single-image rendering path.
 - Keep book/preview special cases explicit by constructing a profile with the

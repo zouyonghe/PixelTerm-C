@@ -225,8 +225,6 @@ ErrorCode app_initialize(PixelTermApp *app, gboolean dither_enabled) {
         app->gif_player = NULL;
         return ERROR_MEMORY_ALLOC;
     }
-    gif_player_set_color_enhance(app->gif_player, app->render_profile.color_enhance);
-    video_player_set_color_enhance(app->video_player, app->render_profile.color_enhance);
 
     return ERROR_NONE;
 }

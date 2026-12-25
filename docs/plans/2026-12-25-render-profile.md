@@ -13,7 +13,8 @@
 ### Task 1: Add the profile contract
 
 **Files:**
-- Create or modify the existing shared configuration header beside `terminal_protocol_resolver.h`.
+- Create or modify `include/render_profile.h`, the shared configuration header that owns
+  `RenderProtocol` and `render_protocol_from_terminal()`.
 - Modify `include/app_state.h`, `include/renderer.h`, `include/preloader.h`, `include/gif_player.h`, and `include/video_player.h`.
 - Test: existing renderer/config tests; add focused protocol-profile assertions if the current test layout has a suitable config test.
 
@@ -28,12 +29,12 @@
 ### Task 2: Centralize protocol resolution
 
 **Files:**
-- Modify `include/terminal_protocol_resolver.h` and its implementation.
+- Modify `include/render_profile.h`, `include/terminal_protocol_resolver.h`, and the resolver implementation.
 - Modify `src/renderer.c`, `src/app_cli.c`, and configuration conversion code.
 - Test: terminal protocol resolver tests and renderer configuration tests.
 
 **Steps:**
-1. Add one helper converting the existing resolved terminal protocol to `RenderProtocol`.
+1. Add one helper converting the existing resolved terminal protocol to `RenderProfile.protocol`.
 2. Replace both renderer protocol-priority decision blocks with the helper/profile field.
 3. Preserve automatic detection and explicit text/sixel/kitty/iTerm2 behavior exactly.
 4. Add or update tests for automatic selection and each explicit protocol.

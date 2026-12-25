@@ -505,13 +505,9 @@ static ErrorCode app_file_manager_open_image(PixelTermApp *app, const char *path
     if (kind == MEDIA_KIND_ANIMATED_IMAGE && gif) {
         app->gif_player = gif_player_new(&app->render_profile);
         if (!app->gif_player) error = ERROR_MEMORY_ALLOC;
-        else
-            gif_player_set_color_enhance(app->gif_player, app->render_profile.color_enhance);
     } else if (kind == MEDIA_KIND_VIDEO && video) {
         app->video_player = video_player_new(&app->render_profile);
         if (!app->video_player) error = ERROR_MEMORY_ALLOC;
-        else
-            video_player_set_color_enhance(app->video_player, app->render_profile.color_enhance);
     }
     if (error == ERROR_NONE) error = app_transition_mode(app, APP_MODE_SINGLE);
     if (error == ERROR_NONE) error = app_render_current_image(app);

@@ -576,6 +576,22 @@ static gboolean protocol_cycle_needs_redraw(const ImageRenderer *renderer) {
     return was_text || config->profile.protocol == RENDER_PROTOCOL_KITTY;
 }
 
+static RenderProtocol video_player_next_protocol(RenderProtocol protocol) {
+    switch (protocol) {
+    case RENDER_PROTOCOL_TEXT:
+        return RENDER_PROTOCOL_SIXEL;
+    case RENDER_PROTOCOL_SIXEL:
+        return RENDER_PROTOCOL_ITERM2;
+    case RENDER_PROTOCOL_ITERM2:
+        return RENDER_PROTOCOL_KITTY;
+    case RENDER_PROTOCOL_KITTY:
+        return RENDER_PROTOCOL_TEXT;
+    case RENDER_PROTOCOL_AUTO:
+    default:
+        return RENDER_PROTOCOL_SIXEL;
+    }
+}
+
 gboolean video_player_protocol_cycle_needs_redraw(VideoPlayer *player) {
     if (!player) return FALSE;
     g_mutex_lock(&player->render_mutex);
@@ -619,11 +635,7 @@ ErrorCode video_player_cycle_protocol_checked(VideoPlayer *player, gboolean *nee
         return ERROR_OUTPUT_IO;
     }
 
-    renderer->config.profile.protocol = protocol == RENDER_PROTOCOL_TEXT    ? RENDER_PROTOCOL_SIXEL
-                                        : protocol == RENDER_PROTOCOL_SIXEL ? RENDER_PROTOCOL_ITERM2
-                                        : protocol == RENDER_PROTOCOL_ITERM2 ? RENDER_PROTOCOL_KITTY
-                                        : protocol == RENDER_PROTOCOL_KITTY ? RENDER_PROTOCOL_TEXT
-                                                                            : RENDER_PROTOCOL_SIXEL;
+    renderer->config.profile.protocol = video_player_next_protocol(protocol);
 
     renderer_update_terminal_size(renderer);
     g_mutex_lock(&player->state_mutex);
