@@ -571,16 +571,25 @@ void video_player_set_color_enhance(VideoPlayer *player, ColorEnhanceMode color_
     }
 
     g_mutex_lock(&player->render_mutex);
+    if (player->color_enhance == color_enhance &&
+        (!player->renderer || player->renderer->config.profile.color_enhance == color_enhance)) {
+        g_mutex_unlock(&player->render_mutex);
+        return;
+    }
     player->color_enhance = color_enhance;
     if (player->renderer) {
         player->renderer->config.profile.color_enhance = color_enhance;
     }
-    g_mutex_unlock(&player->render_mutex);
-
     /* Notify render workers to refresh their private renderer configuration. */
     g_mutex_lock(&player->state_mutex);
+    video_player_generation_bump(player);
     player->render_layout_generation++;
     g_mutex_unlock(&player->state_mutex);
+    g_mutex_unlock(&player->render_mutex);
+
+    g_mutex_lock(&player->queue_mutex);
+    g_cond_broadcast(&player->frame_queue_has_space);
+    g_mutex_unlock(&player->queue_mutex);
 }
 
 static gboolean protocol_cycle_needs_redraw(const ImageRenderer *renderer) {
@@ -822,7 +831,14 @@ static void video_player_start_worker(VideoPlayer *player) {
     }
 }
 
-static RendererConfig video_player_render_worker_config(VideoPlayer *player) {
+typedef struct {
+    guint generation;
+    gboolean valid;
+    gint cols, rows;
+} VideoRenderLayout;
+
+static RendererConfig video_player_render_worker_config_snapshot(VideoPlayer *player,
+                                                                 VideoRenderLayout *layout) {
     RendererConfig config = {.max_width = 80,
                              .max_height = 24,
                              .preserve_aspect_ratio = TRUE,
@@ -854,8 +870,20 @@ static RendererConfig video_player_render_worker_config(VideoPlayer *player) {
     } else {
         config.profile.color_enhance = player->color_enhance;
     }
+    if (layout) {
+        g_mutex_lock(&player->state_mutex);
+        layout->generation = player->render_layout_generation;
+        layout->valid = player->render_layout_valid;
+        layout->cols = player->render_max_width;
+        layout->rows = player->render_max_height;
+        g_mutex_unlock(&player->state_mutex);
+    }
     g_mutex_unlock(&player->render_mutex);
     return config;
+}
+
+static RendererConfig video_player_render_worker_config(VideoPlayer *player) {
+    return video_player_render_worker_config_snapshot(player, NULL);
 }
 
 static KittyGraphicsFrame *video_player_render_direct_kitty_frame(ImageRenderer *renderer,
@@ -1004,37 +1032,20 @@ static void video_player_render_worker_refresh_layout(VideoPlayer *player,
         return;
     }
 
-    guint current_generation = 0;
-    gint max_width = 0;
-    gint max_height = 0;
-    gboolean layout_valid = FALSE;
-    RendererConfig config = video_player_render_worker_config(player);
+    VideoRenderLayout layout;
+    RendererConfig config = video_player_render_worker_config_snapshot(player, &layout);
 
-    g_mutex_lock(&player->state_mutex);
-    current_generation = player->render_layout_generation;
-    if (*layout_generation_inout != current_generation) {
-        max_width = player->render_max_width;
-        max_height = player->render_max_height;
-        layout_valid = player->render_layout_valid;
-    }
-    g_mutex_unlock(&player->state_mutex);
-
-    if (*layout_generation_inout == current_generation) {
+    if (*layout_generation_inout == layout.generation) {
         return;
     }
 
     renderer->config = config;
     if (renderer_update_terminal_size(renderer) != ERROR_NONE) return;
 
-    if (layout_valid) {
-        renderer->config.max_width = max_width;
-        renderer->config.max_height = max_height;
-    } else {
-        renderer->config.max_width = config.max_width;
-        renderer->config.max_height = config.max_height;
-    }
+    renderer->config.max_width = layout.valid ? layout.cols : config.max_width;
+    renderer->config.max_height = layout.valid ? layout.rows : config.max_height;
 
-    *layout_generation_inout = current_generation;
+    *layout_generation_inout = layout.generation;
 }
 
 static void video_player_request_worker_stop(VideoPlayer *player) {
@@ -1166,6 +1177,45 @@ static gboolean video_player_tick(gpointer user_data) {
     return G_SOURCE_REMOVE;
 }
 
+static gboolean video_player_fit_pixels(gint *width, gint *height, gint64 max_width,
+                                        gint64 max_height) {
+    if (max_width <= 0 || max_height <= 0 || (*width <= max_width && *height <= max_height))
+        return FALSE;
+    double scale = MIN((double)max_width / *width, (double)max_height / *height);
+    *width = MAX(1, (gint)(*width * scale + 0.5));
+    *height = MAX(1, (gint)(*height * scale + 0.5));
+    return TRUE;
+}
+
+static gboolean video_player_vivid_target_size(VideoPlayer *player, gint *width, gint *height) {
+    VideoRenderLayout layout;
+    RendererConfig config = video_player_render_worker_config_snapshot(player, &layout);
+    /* Kitty SHM bypasses color adjustment. Leave that transfer path untouched. */
+    if (!layout.valid || config.profile.color_enhance != COLOR_ENHANCE_VIVID ||
+        (config.profile.protocol == RENDER_PROTOCOL_KITTY && player->kitty_shm_enabled))
+        return FALSE;
+
+    gint cw, ch;
+    gdouble ratio;
+    get_terminal_cell_metrics(&cw, &ch, &ratio);
+    gint cols = layout.cols, rows = layout.rows;
+    gint w = *width, h = *height;
+    if (!video_player_fit_pixels(&w, &h, (gint64)cols * cw, (gint64)rows * ch))
+        return FALSE;
+
+    /* Rounding to whole pixels can change the canvas by one terminal cell. */
+    if (config.preserve_aspect_ratio && (gint64)w * *height != (gint64)h * *width) {
+        gint scaled_cols = cols, scaled_rows = rows;
+        chafa_calc_canvas_geometry(*width, *height, &cols, &rows, ratio, TRUE, FALSE);
+        chafa_calc_canvas_geometry(w, h, &scaled_cols, &scaled_rows, ratio, TRUE, FALSE);
+        if (cols != scaled_cols || rows != scaled_rows)
+            return FALSE;
+    }
+    *width = w;
+    *height = h;
+    return TRUE;
+}
+
 static gpointer video_player_worker_thread(gpointer user_data) {
     VideoPlayer *player = (VideoPlayer *)user_data;
     if (!player) {
@@ -1174,6 +1224,9 @@ static gpointer video_player_worker_thread(gpointer user_data) {
 
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(player->source_pixel_format);
     gboolean known_opaque = desc && !(desc->flags & (AV_PIX_FMT_FLAG_ALPHA | AV_PIX_FMT_FLAG_PAL));
+    struct SwsContext *vivid_sws_context = NULL;
+    gint vivid_width = 0;
+    gint vivid_height = 0;
 
     for (;;) {
         if (video_player_should_stop(player)) {
@@ -1281,24 +1334,53 @@ static gpointer video_player_worker_thread(gpointer user_data) {
             continue;
         }
 
+        /* A resize or color change during conversion invalidates this frame. */
+        guint generation = video_player_generation_get(player);
+        gint output_width = player->video_width;
+        gint output_height = player->video_height;
+        gboolean scale_for_vivid =
+            known_opaque && video_player_vivid_target_size(player, &output_width, &output_height);
+        struct SwsContext *conversion_context = player->sws_context;
+        if (scale_for_vivid &&
+            (!vivid_sws_context || vivid_width != output_width || vivid_height != output_height)) {
+            const AVCodecContext *codec = player->codec_context;
+            sws_freeContext(vivid_sws_context);
+            vivid_sws_context = NULL;
+            if (codec->width == player->video_width && codec->height == player->video_height &&
+                codec->pix_fmt == player->source_pixel_format) {
+                vivid_sws_context =
+                    video_player_create_sws_context(codec, output_width, output_height);
+            }
+            vivid_width = output_width;
+            vivid_height = output_height;
+        }
+        if (scale_for_vivid && vivid_sws_context) {
+            conversion_context = vivid_sws_context;
+        } else {
+            output_width = player->video_width;
+            output_height = player->video_height;
+            scale_for_vivid = FALSE;
+        }
+
+        gint output_rowstride =
+            scale_for_vivid ? output_width * 4 : player->rgba_frame->linesize[0];
         gsize buffer_size = 0;
-        if (!video_player_rgba_layout_within_limits(player->video_width,
-                                                    player->video_height,
-                                                    player->rgba_frame->linesize[0],
+        if (!video_player_rgba_layout_within_limits(output_width, output_height, output_rowstride,
                                                     &buffer_size)) {
-            video_player_debug_log(player,
-                                   "worker-drop-bad-layout",
-                                   pts_ms,
-                                   player->video_width,
-                                   player->video_height,
-                                   player->rgba_frame->linesize[0]);
+            video_player_debug_log(player, "worker-drop-bad-layout", pts_ms, output_width,
+                                   output_height, output_rowstride);
             continue;
         }
-        /* A worker only accepts the stream's original layout. Spares never cross loads. */
+        /* Spares stay local to this stream; oversized buffers can serve smaller layouts. */
         DecodedFrame *decoded = NULL;
         g_mutex_lock(&player->queue_mutex);
         for (guint i = 0; !decoded && i < G_N_ELEMENTS(player->spare_frames); i++) {
-            decoded = g_steal_pointer(&player->spare_frames[i]);
+            DecodedFrame *spare = g_steal_pointer(&player->spare_frames[i]);
+            if (spare && spare->pixels && spare->buffer_size >= buffer_size) {
+                decoded = spare;
+            } else {
+                decoded_frame_destroy(spare);
+            }
         }
         g_mutex_unlock(&player->queue_mutex);
         if (!decoded) {
@@ -1309,28 +1391,31 @@ static gpointer video_player_worker_thread(gpointer user_data) {
                 decoded_frame_destroy(decoded);
                 continue;
             }
+            decoded->buffer_size = buffer_size;
         }
         /* Keep the seek-preview AVFrame independent of the queue-owned destination. */
         guint8 *dst[4] = {decoded->pixels};
+        gint dst_stride[4] = {output_rowstride};
         AVFrame *src = player->decode_frame;
         gint64 convert_start_us = g_get_monotonic_time();
-        gint rows = sws_scale(player->sws_context, (const guint8 * const *)src->data,
-                              src->linesize, 0, src->height, dst, player->rgba_frame->linesize);
+        gint rows = sws_scale(conversion_context, (const guint8 *const *)src->data, src->linesize,
+                              0, src->height, dst, dst_stride);
         video_player_debug_log(player, "worker-convert-time", pts_ms,
                                g_get_monotonic_time() - convert_start_us, 0, 0);
-        if (rows != player->video_height) {
+        if (rows != output_height) {
             decoded_frame_destroy(decoded);
             continue;
         }
         decoded->known_opaque = known_opaque;
-        decoded->width = player->video_width;
-        decoded->height = player->video_height;
-        decoded->rowstride = player->rgba_frame->linesize[0];
+        decoded->width = output_width;
+        decoded->height = output_height;
+        decoded->rowstride = output_rowstride;
         decoded->pts_ms = pts_ms;
-        decoded->generation = video_player_generation_get(player);
+        decoded->generation = generation;
         video_player_decode_queue_push(player, decoded);
     }
 
+    sws_freeContext(vivid_sws_context);
     return NULL;
 }
 
@@ -2283,11 +2368,7 @@ ErrorCode video_player_get_first_frame_at_scale(const gchar *filepath, gint max_
     }
 
     gint out_w = video_w, out_h = video_h;
-    if (max_width > 0 && max_height > 0 && (video_w > max_width || video_h > max_height)) {
-        double scale = MIN((double)max_width / video_w, (double)max_height / video_h);
-        out_w = MAX(1, (gint)(video_w * scale + 0.5));
-        out_h = MAX(1, (gint)(video_h * scale + 0.5));
-    }
+    video_player_fit_pixels(&out_w, &out_h, max_width, max_height);
 
     decode_frame = av_frame_alloc();
     rgba_frame = av_frame_alloc();
