@@ -446,6 +446,19 @@ static void test_renderer_validate_pixel_data_accepts_extra_channels(void) {
     g_assert_cmpuint(buffer_size, ==, 5);
 }
 
+static void test_renderer_color_enhance_preserves_extra_channels_and_padding(void) {
+    const guint8 pixels[] = {32, 96, 160, 17, 231, 0, 0, 0};
+    guint8 *adjusted =
+        renderer_color_enhance_copy_for_test(pixels, 1, 1, 8, 5, COLOR_ENHANCE_VIVID);
+    g_assert_nonnull(adjusted);
+    g_assert_cmpuint(adjusted[3], ==, 17);
+    g_assert_cmpuint(adjusted[4], ==, 231);
+    g_assert_cmpuint(adjusted[5], ==, 0);
+    g_assert_cmpuint(adjusted[6], ==, 0);
+    g_assert_cmpuint(adjusted[7], ==, 0);
+    g_free(adjusted);
+}
+
 static void test_renderer_validate_pixel_data_rejects_large_geometry(void) {
     gsize buffer_size = 0;
 
@@ -598,6 +611,8 @@ void register_renderer_tests(void) {
                     test_renderer_validate_pixel_data_rejects_unsupported_channels);
     g_test_add_func("/renderer/validate_pixel_data/accepts_extra_channels",
                     test_renderer_validate_pixel_data_accepts_extra_channels);
+    g_test_add_func("/renderer/color_enhance/preserves_extra_channels_and_padding",
+                    test_renderer_color_enhance_preserves_extra_channels_and_padding);
     g_test_add_func("/renderer/validate_pixel_data/rejects_large_geometry",
                     test_renderer_validate_pixel_data_rejects_large_geometry);
 }

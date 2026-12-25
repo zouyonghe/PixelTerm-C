@@ -205,8 +205,10 @@ static guint8 *renderer_apply_adjustments_copy(const guint8 *pixel_data,
             dst_px[0] = r8;
             dst_px[1] = g8;
             dst_px[2] = b8;
-            for (gint c = 3; c < n_channels; c++) {
-                dst_px[c] = src_px[c];
+            if (n_channels == 4) {
+                dst_px[3] = src_px[3];
+            } else if (n_channels > 4) {
+                memcpy(dst_px + 3, src_px + 3, (gsize)(n_channels - 3));
             }
         }
         if (trailing_pad > 0) {
