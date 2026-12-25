@@ -24,20 +24,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-format
 
-      - name: Check changed C files
+      - name: Check formatting of changed C lines
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          files=$(git diff --name-only --diff-filter=ACMR "$BASE_SHA" "$GITHUB_SHA" -- '*.c' '*.h')
-          if [ -z "$files" ]; then
-            echo "No changed C or header files"
-            exit 0
+          base=$(git merge-base "$BASE_SHA" HEAD)
+          set +e
+          output=$(git clang-format --diff "$base" HEAD --extensions c,h)
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -ne 0 ]; then
+            echo "Formatting issues detected in changed C/header lines. Run 'git clang-format $base' to fix."
+            exit "$status"
           fi
-          while IFS= read -r file; do
-            clang-format --dry-run --Werror "$file"
-          done <<EOF
-          $files
-          EOF
 
   cppcheck:
     runs-on: ubuntu-24.04
