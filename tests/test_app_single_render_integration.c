@@ -34,6 +34,7 @@ typedef struct {
     gint video_play_calls;
     ErrorCode video_play_result;
     gint renderer_render_file_calls;
+    gint renderer_render_data_calls;
     gint sync_end_calls;
     gint renderer_destroy_calls;
     gboolean fail_decode;
@@ -94,6 +95,9 @@ static ImageRenderer *test_renderer_create(void);
 static void test_renderer_destroy(ImageRenderer *renderer);
 static ErrorCode test_renderer_initialize(ImageRenderer *renderer, const RendererConfig *config);
 static GString *test_renderer_render_image_file(ImageRenderer *renderer, const char *filepath);
+static GString *test_renderer_render_image_data(ImageRenderer *renderer, const guint8 *pixel_data,
+                                                gint width, gint height, gint rowstride,
+                                                gint n_channels);
 static void test_renderer_get_rendered_dimensions(ImageRenderer *renderer, gint *width, gint *height);
 static gboolean test_ui_begin_sync_update(void);
 static void test_ui_end_sync_update(void);
@@ -125,6 +129,7 @@ static const AppSingleRenderTestHooks k_app_single_render_test_hooks = {
     .renderer_destroy = test_renderer_destroy,
     .renderer_initialize = test_renderer_initialize,
     .renderer_render_image_file = test_renderer_render_image_file,
+    .renderer_render_image_data = test_renderer_render_image_data,
     .renderer_get_rendered_dimensions = test_renderer_get_rendered_dimensions,
     .ui_begin_sync_update = test_ui_begin_sync_update,
     .ui_end_sync_update = test_ui_end_sync_update,
@@ -573,14 +578,22 @@ static void test_decode_failure_ends_frame(gconstpointer data) {
     PixelTermApp app = {0};
     app_single_render_reset_stubs();
     g_assert_true(init_render_test_app(&app));
-    app.current_index = 2;
     gboolean zoom = GPOINTER_TO_INT(data);
+    if (zoom) {
+        app.image_files =
+            g_list_append(app.image_files, g_strdup("tests/fixtures/terminal-startup.png"));
+        app.current_index = app.total_images;
+        app.total_images++;
+    } else {
+        app.current_index = 2;
+    }
     app.image_zoom = zoom ? 2.0 : 1.0;
     g_app_single_render_stub_state.fail_decode = TRUE;
     g_assert_cmpint(app_render_current_image(&app), ==, ERROR_INVALID_IMAGE);
     g_assert_cmpint(g_app_single_render_stub_state.sync_end_calls, ==, 1);
     g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, zoom ? 0 : 1);
-    g_assert_cmpint(g_app_single_render_stub_state.renderer_destroy_calls, ==, zoom ? 0 : 1);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_render_data_calls, ==, zoom ? 1 : 0);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_destroy_calls, ==, 1);
     destroy_render_test_app(&app);
 }
 
@@ -1250,7 +1263,8 @@ static MediaKind test_media_classify(const char *path) {
     if (g_strcmp0(path, "anim.gif") == 0) {
         return MEDIA_KIND_ANIMATED_IMAGE;
     }
-    if (g_strcmp0(path, "still.png") == 0) {
+    if (g_strcmp0(path, "still.png") == 0 ||
+        g_strcmp0(path, "tests/fixtures/terminal-startup.png") == 0) {
         return MEDIA_KIND_IMAGE;
     }
     return MEDIA_KIND_UNKNOWN;
@@ -1346,6 +1360,21 @@ static GString *test_renderer_render_image_file(ImageRenderer *renderer, const c
     (void)renderer;
     (void)filepath;
     g_app_single_render_stub_state.renderer_render_file_calls++;
+    if (g_app_single_render_stub_state.fail_decode)
+        return NULL;
+    return g_string_new("");
+}
+
+static GString *test_renderer_render_image_data(ImageRenderer *renderer, const guint8 *pixel_data,
+                                                gint width, gint height, gint rowstride,
+                                                gint n_channels) {
+    (void)renderer;
+    (void)pixel_data;
+    (void)width;
+    (void)height;
+    (void)rowstride;
+    (void)n_channels;
+    g_app_single_render_stub_state.renderer_render_data_calls++;
     if (g_app_single_render_stub_state.fail_decode)
         return NULL;
     return g_string_new("");

@@ -748,10 +748,10 @@ static ErrorCode app_render_still(PixelTermApp *app, const gchar *filepath,
     PreloadFileSignature before =
         cacheable ? preload_file_signature(filepath) : (PreloadFileSignature){0};
     if (zoom) {
-        image->rendered = renderer_render_image_data(
-            renderer, gdk_pixbuf_get_pixels(zoom), gdk_pixbuf_get_width(zoom),
-            gdk_pixbuf_get_height(zoom), gdk_pixbuf_get_rowstride(zoom),
-            gdk_pixbuf_get_n_channels(zoom));
+        image->rendered = APP_SINGLE_RENDER_CALL(
+            renderer_render_image_data, renderer_render_image_data, renderer,
+            gdk_pixbuf_get_pixels(zoom), gdk_pixbuf_get_width(zoom), gdk_pixbuf_get_height(zoom),
+            gdk_pixbuf_get_rowstride(zoom), gdk_pixbuf_get_n_channels(zoom));
     } else {
         image->rendered = APP_SINGLE_RENDER_CALL(renderer_render_image_file,
                                                  renderer_render_image_file, renderer, filepath);
