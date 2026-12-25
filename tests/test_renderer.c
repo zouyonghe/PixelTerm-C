@@ -501,7 +501,12 @@ static void test_terminal_refresh_invalidates_on_cell_change(void) {
     GString *cached = g_string_new("old output");
     renderer_cache_add(renderer, "image", cached);
     g_assert_cmpint(renderer_update_terminal_size(renderer), ==, ERROR_NONE);
-    gboolean retained = renderer_cache_get(renderer, "image") != NULL;
+    GString *retained_entry = renderer_cache_get(renderer, "image");
+    gboolean retained = retained_entry != NULL;
+    if (retained_entry) {
+        g_assert_cmpstr(retained_entry->str, ==, "old output");
+        g_string_free(retained_entry, TRUE);
+    }
     size.ws_xpixel *= 2;
     size.ws_ypixel *= 2;
     g_assert_cmpint(ioctl(slave, TIOCSWINSZ, &size), ==, 0);
