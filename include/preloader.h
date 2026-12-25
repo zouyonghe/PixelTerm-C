@@ -51,7 +51,8 @@ typedef struct {
     gint max_cache_size;
     gsize max_cache_bytes;
     PreloadTask *active_task; /* Protected by mutex; owned by the worker. */
-    
+    gint wakeup_fd;           /* Nonblocking event-loop pipe; -1 when notifications are unused. */
+
     // Terminal dimensions for rendering
     gint term_width;
     gint term_height;
@@ -104,6 +105,7 @@ ErrorCode preloader_initialize(ImagePreloader *preloader, const RenderProfile *p
  *         worker thread cannot be started.
  */
 ErrorCode preloader_start(ImagePreloader *preloader);
+void preloader_set_wakeup_fd(ImagePreloader *preloader, gint fd);
 /**
  * @brief Stops the preloader's worker thread and clears its task queue.
  * 

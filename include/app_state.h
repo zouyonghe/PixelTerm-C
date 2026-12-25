@@ -101,6 +101,7 @@ typedef struct {
 
     // Preloading
     ImagePreloader *preloader;
+    gint event_wakeup_fd;  // Reactor write descriptor; 0 until the event loop starts.
 
     // Animation support
     GifPlayer *gif_player;

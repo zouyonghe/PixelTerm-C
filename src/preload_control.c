@@ -30,6 +30,8 @@ ErrorCode app_preloader_enable(PixelTermApp *app, gboolean queue_tasks) {
         created = TRUE;
     }
 
+    if (app->event_wakeup_fd > 0)
+        preloader_set_wakeup_fd(app->preloader, app->event_wakeup_fd);
     preloader_update_terminal_size(app->preloader, app->term_width, app->term_height);
 
     if (created) {
