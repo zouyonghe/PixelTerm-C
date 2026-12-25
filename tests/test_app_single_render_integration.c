@@ -143,7 +143,7 @@ static void destroy_render_test_app(PixelTermApp *app) {
         return;
     }
 
-    g_list_free_full(app->image_files, g_free);
+    g_clear_pointer(&app->image_files, g_ptr_array_unref);
     app->image_files = NULL;
     app->total_images = 0;
     app->current_index = 0;
@@ -174,10 +174,11 @@ static gboolean init_render_test_app(PixelTermApp *app) {
         return FALSE;
     }
 
-    app->image_files = g_list_append(app->image_files, g_strdup("clip.mp4"));
-    app->image_files = g_list_append(app->image_files, g_strdup("anim.gif"));
-    app->image_files = g_list_append(app->image_files, g_strdup("still.png"));
-    app->total_images = g_list_length(app->image_files);
+    app->image_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app->image_files, g_strdup("clip.mp4"));
+    g_ptr_array_add(app->image_files, g_strdup("anim.gif"));
+    g_ptr_array_add(app->image_files, g_strdup("still.png"));
+    app->total_images = app->image_files->len;
     app->current_index = 0;
     app->mode = APP_MODE_SINGLE;
     app->term_width = 120;
@@ -1115,10 +1116,10 @@ void register_app_single_render_integration_tests(void) {
 }
 
 const gchar *app_get_current_filepath(const PixelTermApp *app) {
-    if (!app) {
+    if (!app || !app->image_files || (guint)app->current_index >= app->image_files->len) {
         return NULL;
     }
-    return g_list_nth_data(app->image_files, app->current_index);
+    return g_ptr_array_index(app->image_files, app->current_index);
 }
 
 gint app_get_current_index(const PixelTermApp *app) {

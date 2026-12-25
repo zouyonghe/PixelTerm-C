@@ -3,7 +3,7 @@
 
 #include <glib.h>
 
-/* Compare filename basenames in AaBb order. */
+/* Compare GPtrArray path slots by basename in AaBb order. */
 gint compare_path_basenames_aabb(gconstpointer a, gconstpointer b);
 
 /**
