@@ -6,6 +6,7 @@
 #endif
 
 #include "input_dispatch_delete_internal.h"
+#include "input_dispatch_helpers.h"
 #include "app_preview_render_internal.h"
 
 #include <errno.h>
@@ -17,15 +18,10 @@
 #include "text_utils.h"
 #include "terminal_output.h"
 
-static ErrorCode record_dispatch_error(PixelTermApp *app, ErrorCode result) {
-    if (result == ERROR_OUTPUT_IO) app->last_error = result;
-    return result;
-}
-
 static void enter_file_manager_or_refresh(PixelTermApp *app) {
-    ErrorCode result = record_dispatch_error(app, app_enter_file_manager(app));
+    ErrorCode result = input_dispatch_record_output_error(app, app_enter_file_manager(app));
     if (result == ERROR_OUTPUT_IO) return;
-    record_dispatch_error(app, result == ERROR_NONE ? app_render_file_manager(app)
+    input_dispatch_record_output_error(app, result == ERROR_NONE ? app_render_file_manager(app)
                                                    : app_refresh_display(app));
 }
 
@@ -163,7 +159,7 @@ static ErrorCode app_show_delete_prompt(PixelTermApp *app) {
                                    row, row, col, message);
     gboolean submitted = terminal_output_write(prompt, strlen(prompt));
     g_free(prompt);
-    return record_dispatch_error(app, submitted ? ERROR_NONE : ERROR_OUTPUT_IO);
+    return input_dispatch_record_output_error(app, submitted ? ERROR_NONE : ERROR_OUTPUT_IO);
 }
 
 static ErrorCode app_clear_delete_prompt(PixelTermApp *app) {
@@ -174,7 +170,7 @@ static ErrorCode app_clear_delete_prompt(PixelTermApp *app) {
     gint row = delete_prompt_row(app);
     char prompt[32];
     gint length = g_snprintf(prompt, sizeof(prompt), "\033[%d;1H\033[2K", row);
-    return record_dispatch_error(app, terminal_output_write(prompt, length)
+    return input_dispatch_record_output_error(app, terminal_output_write(prompt, length)
                                       ? ERROR_NONE : ERROR_OUTPUT_IO);
 }
 
@@ -191,7 +187,7 @@ static void handle_delete_current_in_preview(PixelTermApp *app) {
     guint recovery_count = app->delete_recovery_paths ? app->delete_recovery_paths->len : 0;
     if (app_has_images(app)) {
         app->current_index = app->preview.selected;
-        if (record_dispatch_error(app, app_delete_current_image(app, &fs_error)) == ERROR_OUTPUT_IO) return;
+        if (input_dispatch_record_output_error(app, app_delete_current_image(app, &fs_error)) == ERROR_OUTPUT_IO) return;
     }
 
     if (app_has_images(app)) {
@@ -199,10 +195,10 @@ static void handle_delete_current_in_preview(PixelTermApp *app) {
         if (app->current_index >= app->total_images) app->current_index = app->total_images - 1;
         app->preview.selected = app->current_index;
         app->needs_screen_clear = TRUE;
-        if (record_dispatch_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) return;
+        if (input_dispatch_record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) return;
         app_show_delete_error(app, fs_error, recovery_count);
     } else {
-        if (record_dispatch_error(app, app_transition_mode(app, APP_MODE_SINGLE)) != ERROR_NONE) return;
+        if (input_dispatch_record_output_error(app, app_transition_mode(app, APP_MODE_SINGLE)) != ERROR_NONE) return;
         app->needs_screen_clear = TRUE;
         enter_file_manager_or_refresh(app);
     }
@@ -268,10 +264,10 @@ static void delete_current_image_and_refresh(PixelTermApp *app) {
 
     gint fs_error;
     guint recovery_count = app->delete_recovery_paths ? app->delete_recovery_paths->len : 0;
-    ErrorCode err = record_dispatch_error(app, app_delete_current_image(app, &fs_error));
+    ErrorCode err = input_dispatch_record_output_error(app, app_delete_current_image(app, &fs_error));
     if (err == ERROR_OUTPUT_IO) return;
     if (err != ERROR_NONE) {
-        if (record_dispatch_error(app, app_render_by_mode(app)) == ERROR_OUTPUT_IO) return;
+        if (input_dispatch_record_output_error(app, app_render_by_mode(app)) == ERROR_OUTPUT_IO) return;
         app_show_delete_error(app, fs_error, recovery_count);
         return;
     }
@@ -282,5 +278,5 @@ static void delete_current_image_and_refresh(PixelTermApp *app) {
         return;
     }
 
-    record_dispatch_error(app, app_render_by_mode(app));
+    input_dispatch_record_output_error(app, app_render_by_mode(app));
 }
