@@ -244,7 +244,7 @@ void input_dispatch_scroll_video_seek(PixelTermApp *app, gint direction) {
 void input_dispatch_handle_key_press_single(PixelTermApp *app,
                                             InputHandler *input_handler,
                                             const InputEvent *event) {
-    switch (event->key_code) {
+    switch ((gint)event->key_code) {
         case (KeyCode)' ':
             input_dispatch_key_modes_toggle_video_playback(app);
             break;
