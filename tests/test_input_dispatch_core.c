@@ -170,6 +170,49 @@ static void test_info_key_opens_info_overlay_for_video(void) {
     g_assert_cmpint(g_input_dispatch_stub_state.display_image_info_calls, ==, 1);
 }
 
+static void test_help_restores_contents_focus(gconstpointer mode) {
+    BookToc toc = {0};
+    PixelTermApp app = {.mode = GPOINTER_TO_INT(mode),
+                        .running = TRUE,
+                        .book = {.toc = &toc, .toc_visible = TRUE, .toc_selected = 3}};
+    InputHandler handler = {0};
+    InputEvent help = make_key_event((KeyCode)'?');
+    InputEvent escape = make_key_event(KEY_ESCAPE);
+    InputEvent down = make_key_event(KEY_DOWN);
+    input_dispatch_test_reset_stubs();
+    input_dispatch_core_handle_event(&app, &handler, &help);
+    g_assert_true(app.help_visible);
+    input_dispatch_core_handle_event(&app, &handler, &escape);
+    g_assert_false(app.help_visible);
+    g_assert_true(app.book.toc_visible);
+    g_assert_cmpint(app.book.toc_selected, ==, 3);
+    g_assert_cmpint(g_input_dispatch_stub_state.book_toc_render_calls, ==, 1);
+    input_dispatch_core_handle_event(&app, NULL, &down);
+    g_assert_cmpint(app.book.toc_selected, ==, 4);
+    input_dispatch_core_handle_event(&app, &handler, &escape);
+    g_assert_false(app.book.toc_visible);
+    g_assert_true(app.running);
+    g_assert_false(handler.should_exit);
+    input_dispatch_core_handle_event(&app, &handler, &escape);
+    g_assert_true(handler.should_exit);
+}
+
+static void test_jump_consumes_help_and_escape(void) {
+    PixelTermApp app = {.mode = APP_MODE_BOOK, .running = TRUE, .book.jump_active = TRUE};
+    InputHandler handler = {0};
+    InputEvent help = make_key_event((KeyCode)'?');
+    InputEvent escape = make_key_event(KEY_ESCAPE);
+    input_dispatch_test_reset_stubs();
+    input_dispatch_core_handle_event(&app, &handler, &help);
+    g_assert_false(app.help_visible);
+    g_assert_true(app.book.jump_active);
+    input_dispatch_core_handle_event(&app, &handler, &escape);
+    g_assert_false(app.book.jump_active);
+    g_assert_false(handler.should_exit);
+    input_dispatch_core_handle_event(&app, &handler, &help);
+    g_assert_true(app.help_visible);
+}
+
 static void test_question_key_opens_help_overlay(void) {
     PixelTermApp app = {0};
     InputHandler input_handler = {0};
@@ -301,6 +344,52 @@ static void test_pause_video_for_resize_keeps_playing_state_across_repeated_resi
     g_mutex_clear(&player.state_mutex);
 }
 
+static void test_mode_vtable_render_and_resize(gconstpointer data) {
+    AppMode mode = GPOINTER_TO_INT(data);
+    PixelTermApp app = {.mode = mode};
+    input_dispatch_test_reset_stubs();
+
+    ErrorCode render_result = input_dispatch_core_render_mode(&app);
+    switch (mode) {
+    case APP_MODE_SINGLE:
+        g_assert_cmpint(render_result, ==, ERROR_INVALID_IMAGE);
+        g_assert_cmpint(app.term_width, >, 0);
+        g_assert_cmpint(app.term_height, >, 0);
+        break;
+    case APP_MODE_PREVIEW:
+        g_assert_cmpint(g_input_dispatch_stub_state.preview_render_calls, ==, 1);
+        break;
+    case APP_MODE_FILE_MANAGER:
+        g_assert_cmpint(g_input_dispatch_stub_state.file_manager_render_calls, ==, 1);
+        break;
+    case APP_MODE_BOOK:
+        g_assert_cmpint(g_input_dispatch_stub_state.book_page_render_calls, ==, 1);
+        break;
+    case APP_MODE_BOOK_PREVIEW:
+        g_assert_cmpint(g_input_dispatch_stub_state.book_preview_render_calls, ==, 1);
+        break;
+    }
+
+    input_dispatch_test_reset_stubs();
+    ErrorCode resize_result = input_dispatch_core_resize_mode(&app);
+    switch (mode) {
+    case APP_MODE_SINGLE:
+        g_assert_cmpint(resize_result, ==, ERROR_INVALID_IMAGE);
+        break;
+    case APP_MODE_PREVIEW:
+        g_assert_cmpint(g_input_dispatch_stub_state.preview_render_calls, ==, 1);
+        break;
+    case APP_MODE_FILE_MANAGER:
+        g_assert_cmpint(g_input_dispatch_stub_state.file_manager_render_calls, ==, 1);
+        break;
+    case APP_MODE_BOOK:
+        g_assert_cmpint(g_input_dispatch_stub_state.book_page_render_calls, ==, 1);
+        break;
+    case APP_MODE_BOOK_PREVIEW:
+        g_assert_cmpint(g_input_dispatch_stub_state.book_preview_render_calls, ==, 1);
+        break;
+    }
+}
 
 static void test_toc_double_click_entry_failure_aborts_render(gconstpointer data) {
     ErrorCode result = GPOINTER_TO_INT(data);
@@ -309,8 +398,8 @@ static void test_toc_double_click_entry_failure_aborts_render(gconstpointer data
     InputEvent event = make_mouse_event(INPUT_MOUSE_DOUBLE_CLICK, MOUSE_BUTTON_LEFT);
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.enter_book_page_result = result;
-    input_dispatch_core_handle_event(&app, &handler, &event);
-    g_assert_cmpint(app.last_error, ==, result == ERROR_OUTPUT_IO ? result : ERROR_NONE);
+    g_assert_cmpint(input_dispatch_core_handle_event(&app, &handler, &event), ==,
+                    result == ERROR_OUTPUT_IO ? ERROR_OUTPUT_IO : ERROR_NONE);
     g_assert_true(app.book.toc_visible);
     g_assert_cmpint(app.book.page, ==, 4);
     g_assert_cmpint(g_input_dispatch_stub_state.book_toc_render_calls, ==, result != ERROR_OUTPUT_IO);
@@ -361,19 +450,33 @@ static void test_common_key_render_error(gconstpointer data) {
     g_input_dispatch_stub_state.render_by_mode_result = ERROR_OUTPUT_IO;
     g_input_dispatch_stub_state.display_help_result = ERROR_OUTPUT_IO;
     g_input_dispatch_stub_state.display_image_info_result = ERROR_OUTPUT_IO;
-    input_dispatch_core_handle_event(&app, &handler, &event);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
+    g_assert_cmpint(input_dispatch_core_handle_event(&app, &handler, &event), ==, ERROR_OUTPUT_IO);
     if (key == 'I') {
         g_assert_cmpint(g_input_dispatch_stub_state.display_image_info_calls, ==, 1);
     }
     if (key == 'x') g_assert_cmpint(g_input_dispatch_stub_state.display_help_calls, ==, 1);
 
-    /* Successful redraws must not erase an earlier failure. */
+    /* The next event reports its own redraw result. */
     input_dispatch_test_reset_stubs();
     event = make_key_event((KeyCode)'d');
     app.help_visible = FALSE;
-    input_dispatch_core_handle_event(&app, &handler, &event);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
+    g_assert_cmpint(input_dispatch_core_handle_event(&app, &handler, &event), ==, ERROR_NONE);
+    g_assert_cmpint(g_input_dispatch_stub_state.render_by_mode_calls, ==, 1);
+}
+
+static void test_output_failure_does_not_leak_to_next_event(void) {
+    PixelTermApp app = {.mode = APP_MODE_SINGLE};
+    InputHandler handler = {0};
+    InputEvent event = make_key_event((KeyCode)'i');
+    input_dispatch_test_reset_stubs();
+    g_input_dispatch_stub_state.display_image_info_result = ERROR_OUTPUT_IO;
+    g_assert_cmpint(input_dispatch_core_handle_event(&app, &handler, &event), ==, ERROR_OUTPUT_IO);
+    g_assert_false(app.info_visible);
+
+    g_input_dispatch_stub_state.display_image_info_result = ERROR_NONE;
+    g_assert_cmpint(input_dispatch_core_handle_event(&app, &handler, &event), ==, ERROR_NONE);
+    g_assert_true(app.info_visible);
+    g_assert_cmpint(g_input_dispatch_stub_state.display_image_info_calls, ==, 2);
 }
 
 static void test_preview_key_output_errors(gconstpointer data) {
@@ -387,8 +490,7 @@ static void test_preview_key_output_errors(gconstpointer data) {
     g_input_dispatch_stub_state.refresh_display_result = ERROR_OUTPUT_IO;
     g_input_dispatch_stub_state.enter_file_manager_result = ERROR_OUTPUT_IO;
     g_input_dispatch_stub_state.preview_zoom_result = ERROR_OUTPUT_IO;
-    input_dispatch_core_handle_event(&app, NULL, &event);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
+    g_assert_cmpint(input_dispatch_core_handle_event(&app, NULL, &event), ==, ERROR_OUTPUT_IO);
     if (path == 0) g_assert_cmpint(g_input_dispatch_stub_state.preview_render_calls, ==, 1);
     if (path == 1) g_assert_cmpint(g_input_dispatch_stub_state.preview_selection_render_calls, ==, 1);
     if (path == 2) g_assert_cmpint(g_input_dispatch_stub_state.refresh_display_calls, ==, 1);
@@ -415,7 +517,8 @@ static void test_single_entry_recovery(gconstpointer data) {
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.enter_file_manager_result = result;
     g_input_dispatch_stub_state.enter_file_manager_renders_before_error = TRUE;
-    input_dispatch_core_handle_event(&app, NULL, &event);
+    g_assert_cmpint(input_dispatch_core_handle_event(&app, NULL, &event), ==,
+                    result == ERROR_OUTPUT_IO ? ERROR_OUTPUT_IO : ERROR_NONE);
 
     g_assert_cmpint(g_input_dispatch_stub_state.file_manager_render_calls, ==, 1);
     g_assert_cmpint(app.mode, ==, APP_MODE_SINGLE);
@@ -423,8 +526,8 @@ static void test_single_entry_recovery(gconstpointer data) {
     g_assert_true(app.info_visible);
     g_assert_true(app.needs_screen_clear);
     g_assert_false(app.suppress_full_clear);
-    g_assert_cmpint(g_input_dispatch_stub_state.refresh_display_calls, ==, result != ERROR_OUTPUT_IO);
-    g_assert_cmpint(app.last_error, ==, result == ERROR_OUTPUT_IO ? ERROR_OUTPUT_IO : ERROR_NONE);
+    g_assert_cmpint(g_input_dispatch_stub_state.refresh_display_calls, ==,
+                    result != ERROR_OUTPUT_IO);
 }
 
 static void test_preview_entry_recovery(gconstpointer data) {
@@ -442,7 +545,8 @@ static void test_preview_entry_recovery(gconstpointer data) {
     g_input_dispatch_stub_state.enter_file_manager_renders_before_error = TRUE;
     g_input_dispatch_stub_state.preview_render_result = render_fails ? ERROR_OUTPUT_IO : ERROR_NONE;
 
-    input_dispatch_core_handle_event(&app, NULL, &event);
+    g_assert_cmpint(input_dispatch_core_handle_event(&app, NULL, &event), ==,
+                    render_fails ? ERROR_OUTPUT_IO : ERROR_NONE);
 
     g_assert_cmpint(g_input_dispatch_stub_state.last_enter_file_manager_index, ==, 5);
     g_assert_cmpint(g_input_dispatch_stub_state.file_manager_render_calls, ==, 1);
@@ -456,7 +560,6 @@ static void test_preview_entry_recovery(gconstpointer data) {
     g_assert_true(g_input_dispatch_stub_state.preview_render_needs_screen_clear);
     g_assert_false(g_input_dispatch_stub_state.preview_render_suppress_full_clear);
     g_assert_cmpint(g_input_dispatch_stub_state.exit_preview_calls, ==, 0);
-    g_assert_cmpint(app.last_error, ==, render_fails ? ERROR_OUTPUT_IO : ERROR_NONE);
 }
 
 static void test_preview_entry_render_output_failure(void) {
@@ -468,9 +571,8 @@ static void test_preview_entry_render_output_failure(void) {
     g_input_dispatch_stub_state.enter_file_manager_renders_before_error = TRUE;
     g_input_dispatch_stub_state.file_manager_render_result = ERROR_OUTPUT_IO;
 
-    input_dispatch_core_handle_event(&app, NULL, &event);
+    g_assert_cmpint(input_dispatch_core_handle_event(&app, NULL, &event), ==, ERROR_OUTPUT_IO);
 
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     g_assert_cmpint(app.mode, ==, APP_MODE_PREVIEW);
     g_assert_cmpint(app.current_index, ==, 2);
     g_assert_cmpint(g_input_dispatch_stub_state.enter_file_manager_calls, ==, 1);
@@ -499,11 +601,10 @@ static void test_preview_navigation_queue(gconstpointer data) {
     g_input_dispatch_stub_state.preview_selection_render_result = rendered;
     g_assert_cmpint(input_unget_event(&handler, &queued), ==, ERROR_NONE);
 
-    input_dispatch_core_handle_event(&app, &handler, &event);
+    g_assert_cmpint(input_dispatch_core_handle_event(&app, &handler, &event), ==, rendered);
 
     g_assert_cmpint(g_input_dispatch_stub_state.preview_render_calls, ==, grid ? 1 : 0);
     g_assert_cmpint(g_input_dispatch_stub_state.preview_selection_render_calls, ==, grid ? 0 : 1);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     g_assert_true(handler.has_pending_event);
     g_assert_cmpint(handler.has_pending_byte, ==, failure);
     InputEvent remaining = {0};
@@ -513,6 +614,8 @@ static void test_preview_navigation_queue(gconstpointer data) {
 }
 
 void register_input_dispatch_core_tests(void) {
+    g_test_add_func("/input_dispatch_core/errors/retry_after_output_failure",
+                    test_output_failure_does_not_leak_to_next_event);
     static const gchar *keys[] = {"left", "right", "up", "down", "page_up", "page_down"};
     static const gchar *results[] = {"failure", "sticky_success", "non_io_error"};
     for (guint result = 0; result < G_N_ELEMENTS(results); result++) {
@@ -562,6 +665,11 @@ void register_input_dispatch_core_tests(void) {
                     test_info_key_opens_info_overlay_when_ui_text_hidden);
     g_test_add_func("/input_dispatch_core/info_key/opens_info_overlay_for_video",
                     test_info_key_opens_info_overlay_for_video);
+    g_test_add_data_func("/input_dispatch_core/overlay/book", GINT_TO_POINTER(APP_MODE_BOOK),
+                         test_help_restores_contents_focus);
+    g_test_add_data_func("/input_dispatch_core/overlay/book_preview",
+                         GINT_TO_POINTER(APP_MODE_BOOK_PREVIEW), test_help_restores_contents_focus);
+    g_test_add_func("/input_dispatch_core/overlay/jump", test_jump_consumes_help_and_escape);
     g_test_add_func("/input_dispatch_core/help_key/question_opens_help_overlay",
                     test_question_key_opens_help_overlay);
     g_test_add_func("/input_dispatch_core/help_key/any_key_closes_without_mode_action",
@@ -574,4 +682,16 @@ void register_input_dispatch_core_tests(void) {
                     test_pause_video_for_resize_does_not_record_paused_video);
     g_test_add_func("/input_dispatch_core/resize/pause_video_keeps_playing_state_across_repeated_resize_events",
                     test_pause_video_for_resize_keeps_playing_state_across_repeated_resize_events);
+    g_test_add_data_func("/input_dispatch_core/mode/single", GINT_TO_POINTER(APP_MODE_SINGLE),
+                         test_mode_vtable_render_and_resize);
+    g_test_add_data_func("/input_dispatch_core/mode/preview", GINT_TO_POINTER(APP_MODE_PREVIEW),
+                         test_mode_vtable_render_and_resize);
+    g_test_add_data_func("/input_dispatch_core/mode/file_manager",
+                         GINT_TO_POINTER(APP_MODE_FILE_MANAGER),
+                         test_mode_vtable_render_and_resize);
+    g_test_add_data_func("/input_dispatch_core/mode/book", GINT_TO_POINTER(APP_MODE_BOOK),
+                         test_mode_vtable_render_and_resize);
+    g_test_add_data_func("/input_dispatch_core/mode/book_preview",
+                         GINT_TO_POINTER(APP_MODE_BOOK_PREVIEW),
+                         test_mode_vtable_render_and_resize);
 }

@@ -97,36 +97,38 @@ static void lifecycle_async_render(PixelTermApp *app) {
         }
     }
 }
-static void lifecycle_dispatch(PixelTermApp *app) {
+static ErrorCode lifecycle_dispatch(PixelTermApp *app) {
     if (dispatch_output_error) {
-        app->last_error = ERROR_OUTPUT_IO;
         if (++error_dispatches > 1) app->running = FALSE;
-        return;
+        return ERROR_OUTPUT_IO;
     }
     if (gate_test) {
         if (inject_stage) {
             if (inject_stage == 1 && !recovery_injected) recovery_injected = recovery_blocked = TRUE;
             else if (recovery_blocked) premature_dispatches++;
-            return;
+            return ERROR_NONE;
         }
         if (gate_attempts < 3) premature_dispatches++;
         app->running = FALSE;
     }
+    return ERROR_NONE;
 }
 static void lifecycle_animation(PixelTermApp *app) {
-    if (dispatch_output_error && app->last_error != ERROR_NONE) premature_dispatches++;
+    if (dispatch_output_error)
+        premature_dispatches++;
     if (gate_test && inject_stage == 2 && !recovery_injected) {
         recovery_injected = recovery_blocked = TRUE;
     } else if (gate_test && inject_stage) {
         if (recovery_blocked) premature_dispatches++;
     } else if (!inject_stage) lifecycle_dispatch(app);
 }
-static void lifecycle_event(PixelTermApp *app, InputHandler *input, const InputEvent *event) {
+static ErrorCode lifecycle_event(PixelTermApp *app, InputHandler *input, const InputEvent *event) {
     (void)input; (void)event;
     if (gate_test && (inject_stage == 1 || inject_stage == 3)) {
         if (recovery_blocked) premature_dispatches++;
         app->running = FALSE;
     }
+    return ERROR_NONE;
 }
 static ErrorCode lifecycle_get_event(InputHandler *handler, InputEvent *event) {
     if (blocked_escape) {
@@ -660,7 +662,29 @@ static void test_raw_setup_failure_restores_stdout(void) {
     g_assert_cmpint(result, ==, ERROR_TERMINAL_SIZE);
 }
 
+static void test_loop_deadlines(void) {
+    PixelTermApp app = {0};
+    InputHandler input = {0};
+    const gint64 now = G_TIME_SPAN_SECOND;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, -1);
+    app.async.image_pending = TRUE;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, -1);
+    app.delete_pending = TRUE;
+    app.delete_deadline_us = now + 20000;
+    app.input.preview_click.pending = TRUE;
+    app.input.preview_click.pending_time = now - INPUT_DOUBLE_CLICK_THRESHOLD_US + 4000;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, 5);
+    app.input.file_manager_click.pending = TRUE;
+    app.input.file_manager_click.pending_time = now - INPUT_DOUBLE_CLICK_THRESHOLD_US + 1000;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, 2);
+    app.input.single_click.pending = TRUE;
+    app.input.single_click.pending_time = now - INPUT_DOUBLE_CLICK_THRESHOLD_US - 1;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, 0);
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, TRUE, now + 100000, 0, now), ==, 100);
+}
+
 void register_main_lifecycle_tests(void) {
+    g_test_add_func("/main/loop/deadlines", test_loop_deadlines);
     g_test_add_func("/main/output/unknown_then_escape_exits", test_main_blocked_unknown_then_escape);
     g_test_add_func("/main/output/navigation_then_escape_exits", test_main_blocked_navigation_then_escape);
     g_test_add_func("/main/output/pending_chunk_escape_exits", test_main_blocked_output_escape);

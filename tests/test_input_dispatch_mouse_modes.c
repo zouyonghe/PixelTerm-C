@@ -55,8 +55,8 @@ static void test_preview_render_failure_preserves_navigation(void) {
     app.return_to_mode = RETURN_MODE_PREVIEW_VIRTUAL;
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.preview_render_result = ERROR_OUTPUT_IO;
-    input_dispatch_handle_mouse_double_click_single(&app, &event);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
+    g_assert_cmpint(input_dispatch_handle_mouse_double_click_single(&app, &event), ==,
+                    ERROR_OUTPUT_IO);
     g_assert_cmpint(app.mode, ==, APP_MODE_SINGLE);
     g_assert_cmpint(app.return_to_mode, ==, RETURN_MODE_PREVIEW_VIRTUAL);
     g_assert_cmpint(g_input_dispatch_stub_state.preview_render_calls, ==, 1);
