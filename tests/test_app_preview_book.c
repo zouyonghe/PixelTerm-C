@@ -1,13 +1,11 @@
 #include <errno.h>
 #include <glib.h>
-
 #include <string.h>
 
 #include "app.h"
 #include "grid_render.h"
-#include "ui_render_utils.h"
 #include "terminal_output.h"
-#include "test_output_stream.h"
+#include "ui_render_utils.h"
 
 /* Exercise TOC frame ownership with the same output sink as book pages. */
 #include "../src/app_book_toc.c"
@@ -237,17 +235,6 @@ static void test_book_page_help_overlay_forces_text_rendering(void) {
 
 gint app_preview_bottom_reserved_lines(const PixelTermApp *app) {
     (void)app;
-    return 0;
-}
-
-gint app_preview_compute_vertical_offset(const PixelTermApp *app,
-                                         const PreviewLayout *layout,
-                                         gint start_row,
-                                         gint end_row) {
-    (void)app;
-    (void)layout;
-    (void)start_row;
-    (void)end_row;
     return 0;
 }
 
@@ -497,25 +484,15 @@ void ui_clear_single_view_lines(const PixelTermApp *app) {
     (void)app;
 }
 
-gboolean app_grid_get_cell_origin(const PreviewLayout *layout, gint index,
-                                  gint total_items, gint start_row, gint vertical_offset,
-                                  gint *cell_x, gint *cell_y) {
-    (void)layout;
-    (void)start_row;
-    (void)vertical_offset;
-    *cell_x = *cell_y = 1;
-    return index >= 0 && index < total_items;
-}
-
 void app_grid_clear_cell_border(const PreviewLayout *layout, gint cell_x, gint cell_y) {
     (void)layout;
-    printf("\033[%d;%dHclear-border", cell_y, cell_x);
+    terminal_output_printf("\033[%d;%dHclear-border", cell_y, cell_x);
 }
 
 void app_grid_draw_cell_border(const PreviewLayout *layout, gint cell_x, gint cell_y,
                                const char *border_style) {
     (void)layout;
-    printf("\033[%d;%dH%sdraw-border", cell_y, cell_x, border_style);
+    terminal_output_printf("\033[%d;%dH%sdraw-border", cell_y, cell_x, border_style);
 }
 
 typedef struct {
@@ -556,13 +533,7 @@ static void test_book_preview_output(gconstpointer data) {
     g_book_preview_stub_state.renderer_fail = renderer_fail;
     BookOutput sink = {.fail = !success && !renderer_fail, .attempted = g_string_new(NULL),
                        .delivered = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, book_output_write);
-    g_assert_nonnull(stream);
-    char buffer[65536];
-    g_assert_cmpint(setvbuf(stream, buffer, _IOFBF, sizeof(buffer)), ==, 0);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = book_output_write});
     if (pending) terminal_output_defer("pending-book", TERMINAL_OUTPUT_RESTORE);
     ErrorCode result = selection ? app_render_book_preview_selection_change(&app, 0)
                                  : app_render_book_preview(&app);
@@ -570,8 +541,7 @@ static void test_book_preview_output(gconstpointer data) {
     g_string_truncate(sink.delivered, 0);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, success ? ERROR_NONE : renderer_fail ? ERROR_INVALID_IMAGE : ERROR_OUTPUT_IO);
     g_assert_true(recovered);
     g_assert_cmpstr(sink.delivered->str, ==, success || renderer_fail ? "" : pending ? "\033\\pending-book" : "\033\\");
@@ -616,13 +586,7 @@ static void test_book_output_backoff_and_prompt_failure(gconstpointer data) {
     app.book.jump_active = TRUE;
     BookOutput sink = {.fail = TRUE, .attempted = g_string_new(NULL),
                        .delivered = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, book_output_write);
-    g_assert_nonnull(stream);
-    char buffer[65536];
-    g_assert_cmpint(setvbuf(stream, buffer, _IOFBF, sizeof(buffer)), ==, 0);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = book_output_write});
     if (backoff) {
         terminal_output_defer("pending-book", TERMINAL_OUTPUT_RESTORE);
         g_assert_false(terminal_output_flush());
@@ -641,8 +605,7 @@ static void test_book_output_backoff_and_prompt_failure(gconstpointer data) {
      * this integration checks error flags and retained recovery controls. */
     sink.fail = FALSE;
     g_assert_true(terminal_output_flush());
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpstr(sink.delivered->str, ==, backoff ? "\033\\pending-book" : "\033\\");
     g_string_free(sink.attempted, TRUE);
     g_string_free(sink.delivered, TRUE);
@@ -693,13 +656,7 @@ static void test_book_page_frame_failure(gconstpointer data) {
     g_book_preview_stub_state.double_page = scenario & 4;
     PageOutput sink = {.successful_writes = stage == 0 ? 0 : 1,
                        .delivered = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, page_output_write);
-    g_assert_nonnull(stream);
-    char buffer[65536];
-    g_assert_cmpint(setvbuf(stream, buffer, _IOFBF, sizeof(buffer)), ==, 0);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = page_output_write});
     ErrorCode result = is_toc ? app_render_book_toc(&app) : app_render_book_page(&app);
     gint writes_at_return = sink.writes;
     gchar *delivered_at_return = g_strdup(sink.delivered->str);
@@ -724,16 +681,63 @@ static void test_book_page_frame_failure(gconstpointer data) {
     if (is_toc) g_assert_cmpint(app.book.toc_scroll, ==, 19);
     g_assert_cmpint(g_book_preview_stub_state.full_clears, ==, full_clears + 1);
     g_assert_false(app.needs_screen_clear);
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_free(delivered_at_return);
     g_string_free(sink.delivered, TRUE);
     app.book.toc = NULL;
     cleanup_book_preview_app(&app);
 }
 
+static void test_book_preview_viewport_boundary(void) {
+    PixelTermApp app;
+    gboolean hit, redraw;
+    init_book_preview_app(&app, 9, 40, 80, 63);
+    app.book.preview_selected = 5;
+    g_assert_cmpint(app_book_preview_move_selection(&app, 1, 0), ==, ERROR_NONE);
+    g_assert_cmpint(app.book.preview_selected, ==, 7);
+    g_assert_cmpint(app.book.preview_scroll, ==, 3);
+    app_handle_mouse_click_book_preview(&app, 41, 32, &redraw, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_book_preview(&app, 1, 32, &redraw, &hit);
+    g_assert_true(hit);
+    g_assert_true(redraw);
+    g_assert_cmpint(app.book.preview_selected, ==, 8);
+    app.term_width = 1;
+    app.book.preview_zoom = 0;
+    g_assert_cmpint(app_book_preview_change_zoom(&app, 0), ==, ERROR_NONE);
+    g_assert_cmpint(app.book.preview_zoom, ==, 1);
+    cleanup_book_preview_app(&app);
+}
+
+static void test_book_preview_hit_bounds(void) {
+    PixelTermApp app;
+    gboolean hit;
+    init_book_preview_app(&app, 3, 20, 41, 30);
+    app_handle_mouse_click_book_preview(&app, 0, 6, NULL, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_book_preview(&app, 21, 4, NULL, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_book_preview(&app, 21, 5, NULL, &hit);
+    g_assert_true(hit);
+    g_assert_cmpint(app.book.preview_selected, ==, 1);
+    app_handle_mouse_click_book_preview(&app, 41, 5, NULL, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_book_preview(&app, 21, 16, NULL, &hit);
+    g_assert_false(hit);
+    app.term_width = 1;
+    app_handle_mouse_click_book_preview(&app, 1, 15, NULL, &hit);
+    g_assert_true(hit);
+    cleanup_book_preview_app(&app);
+    init_book_preview_app(&app, 0, 20, 41, 30);
+    app_handle_mouse_click_book_preview(&app, 1, 15, NULL, &hit);
+    g_assert_false(hit);
+    cleanup_book_preview_app(&app);
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
+    g_test_add_func("/app_book_preview/hit_bounds", test_book_preview_hit_bounds);
+    g_test_add_func("/app_book_preview/viewport_boundary", test_book_preview_viewport_boundary);
     g_test_add_data_func("/app_book_toc/output/begin_failure", GINT_TO_POINTER(8), test_book_page_frame_failure);
     g_test_add_data_func("/app_book_toc/output/clear_failure", GINT_TO_POINTER(9), test_book_page_frame_failure);
     g_test_add_data_func("/app_book_toc/output/final_failure", GINT_TO_POINTER(11), test_book_page_frame_failure);

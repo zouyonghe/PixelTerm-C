@@ -241,7 +241,6 @@ void cleanup_string(gchar **str);
  */
 void cleanup_gstring(GString **str);
 
-
 // Terminal utilities
 /**
  * @brief Retrieves the current dimensions of the terminal in characters.

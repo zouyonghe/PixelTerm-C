@@ -400,10 +400,11 @@ ErrorCode app_render_book_toc(PixelTermApp *app) {
     const char *header_title = "Table of Contents";
     gint title_len = (gint)strlen(header_title);
     gint title_pad = (cols > title_len) ? (cols - title_len) / 2 : 0;
-    printf("\033[1;1H\033[2K");
-    for (gint i = 0; i < title_pad; i++) putchar(' ');
-    printf("%s", header_title);
-    printf("\033[2;1H\033[2K");
+    terminal_output_printf("\033[1;1H\033[2K");
+    for (gint i = 0; i < title_pad; i++)
+        terminal_output_putc(' ');
+    terminal_output_printf("%s", header_title);
+    terminal_output_printf("\033[2;1H\033[2K");
 
     gchar *base = app->book.path ? g_path_get_basename(app->book.path) : g_strdup("");
     if (base && base[0]) {
@@ -416,16 +417,17 @@ ErrorCode app_render_book_toc(PixelTermApp *app) {
     gchar *display_name = truncate_utf8_for_display(safe_name, cols > 8 ? cols - 8 : cols);
     gint name_len = utf8_display_width(display_name);
     gint name_pad = (cols > name_len) ? (cols - name_len) / 2 : 0;
-    printf("\033[3;1H\033[2K");
-    for (gint i = 0; i < name_pad; i++) putchar(' ');
-    printf("%s", display_name);
-    printf("\033[4;1H\033[2K");
+    terminal_output_printf("\033[3;1H\033[2K");
+    for (gint i = 0; i < name_pad; i++)
+        terminal_output_putc(' ');
+    terminal_output_printf("%s", display_name);
+    terminal_output_printf("\033[4;1H\033[2K");
     g_free(display_name);
     g_free(safe_name);
     g_free(base);
 
     for (gint row = list_top_row; row <= list_bottom_row; row++) {
-        printf("\033[%d;1H\033[2K", row);
+        terminal_output_printf("\033[%d;1H\033[2K", row);
     }
 
     gint total_entries = app->book.toc->count;
@@ -437,9 +439,10 @@ ErrorCode app_render_book_toc(PixelTermApp *app) {
             gint target_row = list_top_row + (content_rows / 2);
             if (target_row < 1) target_row = 1;
             if (target_row > rows) target_row = rows;
-            printf("\033[%d;1H\033[2K", target_row);
-            for (gint i = 0; i < center_pad; i++) putchar(' ');
-            printf("\033[33m%s\033[0m", empty_msg);
+            terminal_output_printf("\033[%d;1H\033[2K", target_row);
+            for (gint i = 0; i < center_pad; i++)
+                terminal_output_putc(' ');
+            terminal_output_printf("\033[33m%s\033[0m", empty_msg);
         }
     } else {
         gint page_digits = 1;
@@ -508,22 +511,25 @@ ErrorCode app_render_book_toc(PixelTermApp *app) {
                 gchar *display_title = truncate_utf8_for_display(safe_title, title_max);
                 gint title_len = utf8_display_width(display_title);
 
-                printf("\033[%d;1H", display_row);
-                for (gint i = 0; i < line_pad; i++) putchar(' ');
+                terminal_output_printf("\033[%d;1H", display_row);
+                for (gint i = 0; i < line_pad; i++)
+                    terminal_output_putc(' ');
                 if (is_selected) {
-                    printf("\033[47;30m");
+                    terminal_output_printf("\033[47;30m");
                 }
-                printf("  ");
-                for (gint i = 0; i < indent; i++) putchar(' ');
-                printf("%s", display_title);
+                terminal_output_printf("  ");
+                for (gint i = 0; i < indent; i++)
+                    terminal_output_putc(' ');
+                terminal_output_printf("%s", display_title);
 
                 gint fill = line_content_width - (prefix_width + indent + title_len + gap_width + page_width);
                 if (fill < 0) fill = 0;
-                for (gint i = 0; i < gap_width + fill; i++) putchar(' ');
-                printf("%*d", page_width, item->page + 1);
+                for (gint i = 0; i < gap_width + fill; i++)
+                    terminal_output_putc(' ');
+                terminal_output_printf("%*d", page_width, item->page + 1);
 
                 if (is_selected) {
-                    printf("\033[0m");
+                    terminal_output_printf("\033[0m");
                 }
 
                 g_free(display_title);
@@ -535,7 +541,7 @@ ErrorCode app_render_book_toc(PixelTermApp *app) {
     }
 
     for (gint y = MAX(1, rows - 3); y <= rows - 1; y++) {
-        printf("\033[%d;1H\033[2K", y);
+        terminal_output_printf("\033[%d;1H\033[2K", y);
     }
 
     if (footer_lines > 0) {

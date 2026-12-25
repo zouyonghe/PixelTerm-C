@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <gio/gio.h>
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <stdio.h>
@@ -11,8 +12,7 @@
 #include "app_single_render_test_internal.h"
 #include "input_dispatch_test_support.h"
 #include "render_profile_fixture.h"
-#include "terminal_output.h"
-#include "test_output_stream.h"
+#include "test_output.h"
 #include "ui_render_utils.h"
 
 /* Exercise runtime control flow with the real renderer and existing test hooks. */
@@ -34,6 +34,10 @@ typedef struct {
     gint video_play_calls;
     ErrorCode video_play_result;
     gint renderer_render_file_calls;
+    gint renderer_render_data_calls;
+    gint sync_end_calls;
+    gint renderer_destroy_calls;
+    gboolean fail_decode;
     ErrorCode video_load_result;
     gboolean last_force_text;
     gboolean last_force_kitty;
@@ -45,35 +49,6 @@ typedef struct {
 } AppSingleRenderStubState;
 
 static AppSingleRenderStubState g_app_single_render_stub_state;
-
-typedef void (*RenderCaptureFunc)(gpointer user_data);
-
-static gchar *capture_render_output(RenderCaptureFunc render_func, gpointer user_data) {
-    gchar *template = g_strdup_printf("%s/pixelterm-single-render-XXXXXX", g_get_tmp_dir());
-    int fd = g_mkstemp(template);
-    g_assert_cmpint(fd, >=, 0);
-
-    int saved_stdout = dup(STDOUT_FILENO);
-    g_assert_cmpint(saved_stdout, >=, 0);
-
-    fflush(stdout);
-    g_assert_cmpint(dup2(fd, STDOUT_FILENO), >=, 0);
-    close(fd);
-
-    render_func(user_data);
-
-    fflush(stdout);
-    g_assert_cmpint(dup2(saved_stdout, STDOUT_FILENO), >=, 0);
-    close(saved_stdout);
-
-    gchar *output = NULL;
-    GError *error = NULL;
-    g_assert_true(g_file_get_contents(template, &output, NULL, &error));
-    g_assert_no_error(error);
-    g_remove(template);
-    g_free(template);
-    return output;
-}
 
 static void render_current_image_capture(gpointer user_data) {
     PixelTermApp *app = (PixelTermApp *)user_data;
@@ -91,6 +66,9 @@ static ImageRenderer *test_renderer_create(void);
 static void test_renderer_destroy(ImageRenderer *renderer);
 static ErrorCode test_renderer_initialize(ImageRenderer *renderer, const RendererConfig *config);
 static GString *test_renderer_render_image_file(ImageRenderer *renderer, const char *filepath);
+static GString *test_renderer_render_image_data(ImageRenderer *renderer, const guint8 *pixel_data,
+                                                gint width, gint height, gint rowstride,
+                                                gint n_channels);
 static void test_renderer_get_rendered_dimensions(ImageRenderer *renderer, gint *width, gint *height);
 static gboolean test_ui_begin_sync_update(void);
 static void test_ui_end_sync_update(void);
@@ -122,6 +100,7 @@ static const AppSingleRenderTestHooks k_app_single_render_test_hooks = {
     .renderer_destroy = test_renderer_destroy,
     .renderer_initialize = test_renderer_initialize,
     .renderer_render_image_file = test_renderer_render_image_file,
+    .renderer_render_image_data = test_renderer_render_image_data,
     .renderer_get_rendered_dimensions = test_renderer_get_rendered_dimensions,
     .ui_begin_sync_update = test_ui_begin_sync_update,
     .ui_end_sync_update = test_ui_end_sync_update,
@@ -144,7 +123,7 @@ static void destroy_render_test_app(PixelTermApp *app) {
         return;
     }
 
-    g_list_free_full(app->image_files, g_free);
+    g_clear_pointer(&app->image_files, g_ptr_array_unref);
     app->image_files = NULL;
     app->total_images = 0;
     app->current_index = 0;
@@ -175,10 +154,11 @@ static gboolean init_render_test_app(PixelTermApp *app) {
         return FALSE;
     }
 
-    app->image_files = g_list_append(app->image_files, g_strdup("clip.mp4"));
-    app->image_files = g_list_append(app->image_files, g_strdup("anim.gif"));
-    app->image_files = g_list_append(app->image_files, g_strdup("still.png"));
-    app->total_images = g_list_length(app->image_files);
+    app->image_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app->image_files, g_strdup("clip.mp4"));
+    g_ptr_array_add(app->image_files, g_strdup("anim.gif"));
+    g_ptr_array_add(app->image_files, g_strdup("still.png"));
+    app->total_images = app->image_files->len;
     app->current_index = 0;
     app->mode = APP_MODE_SINGLE;
     app->term_width = 120;
@@ -321,7 +301,7 @@ static void test_single_view_visible_shell_preserves_current_layout_contract(voi
     app.current_index = 2;
     app.ui_text_hidden = FALSE;
 
-    gchar *output = capture_render_output(render_current_image_capture, &app);
+    gchar *output = capture_output(render_current_image_capture, &app);
 
     g_assert_nonnull(g_strstr_len(output, -1, "\033[1;1H\033[2K"));
     g_assert_nonnull(g_strstr_len(output, -1, "Image View"));
@@ -349,7 +329,7 @@ static void test_info_overlay_renders_even_when_ui_text_is_hidden(void) {
     app.info_visible = TRUE;
     app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
 
-    gchar *output = capture_render_output(render_current_image_capture, &app);
+    gchar *output = capture_output(render_current_image_capture, &app);
     g_assert_nonnull(g_strstr_len(output, -1, "File Info"));
     g_free(output);
 
@@ -409,7 +389,7 @@ static void test_help_overlay_rerenders_during_single_view_redraw(void) {
     app.current_index = 2;
     app.help_visible = TRUE;
 
-    gchar *output = capture_render_output(render_current_image_capture, &app);
+    gchar *output = capture_output(render_current_image_capture, &app);
 
     g_assert_nonnull(g_strstr_len(output, -1, "Image View Help"));
     g_assert_true(app.help_visible);
@@ -472,7 +452,7 @@ static void test_help_overlay_pauses_video_and_skips_playback(void) {
     app.video_player->is_playing = TRUE;
     app.video_player->has_video = TRUE;
 
-    gchar *output = capture_render_output(render_current_image_capture, &app);
+    gchar *output = capture_output(render_current_image_capture, &app);
 
     g_assert_false(app.video_player->is_playing);
     g_assert_cmpint(g_app_single_render_stub_state.video_play_calls, ==, 0);
@@ -495,7 +475,7 @@ static void test_info_overlay_pauses_video_and_renders_panel(void) {
     app.video_player->is_playing = TRUE;
     app.video_player->has_video = TRUE;
 
-    gchar *output = capture_render_output(render_current_image_capture, &app);
+    gchar *output = capture_output(render_current_image_capture, &app);
 
     g_assert_false(app.video_player->is_playing);
     g_assert_cmpint(g_app_single_render_stub_state.video_play_calls, ==, 0);
@@ -518,7 +498,7 @@ static void test_info_overlay_does_not_render_when_terminal_too_short(void) {
     app.term_width = 80;
     app.term_height = 9;
 
-    gchar *output = capture_render_output(render_current_image_capture, &app);
+    gchar *output = capture_output(render_current_image_capture, &app);
 
     g_assert_null(g_strstr_len(output, -1, "File Info"));
 
@@ -539,7 +519,7 @@ static void test_info_overlay_uses_full_terminal_height_for_fit(void) {
     app.term_width = 80;
     app.term_height = 12;
 
-    gchar *output = capture_render_output(render_current_image_capture, &app);
+    gchar *output = capture_output(render_current_image_capture, &app);
 
     g_assert_nonnull(g_strstr_len(output, -1, "File Info"));
 
@@ -563,6 +543,83 @@ static void test_info_overlay_pauses_animated_gif_updates(void) {
     g_assert_false(app.gif_player->is_playing);
     g_assert_cmpint(g_app_single_render_stub_state.gif_play_calls, ==, 0);
 
+    destroy_render_test_app(&app);
+}
+
+static void test_decode_failure_ends_frame(gconstpointer data) {
+    PixelTermApp app = {0};
+    app_single_render_reset_stubs();
+    g_assert_true(init_render_test_app(&app));
+    gboolean zoom = GPOINTER_TO_INT(data);
+    if (zoom) {
+        g_ptr_array_add(app.image_files, g_strdup("tests/fixtures/terminal-startup.png"));
+        app.current_index = app.total_images;
+        app.total_images++;
+    } else {
+        app.current_index = 2;
+    }
+    app.image_zoom = zoom ? 2.0 : 1.0;
+    g_app_single_render_stub_state.fail_decode = TRUE;
+    g_assert_cmpint(app_render_current_image(&app), ==, ERROR_INVALID_IMAGE);
+    g_assert_cmpint(g_app_single_render_stub_state.sync_end_calls, ==, 1);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, zoom ? 0 : 1);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_render_data_calls, ==, zoom ? 1 : 0);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_destroy_calls, ==, 1);
+    destroy_render_test_app(&app);
+}
+
+static void test_still_frame_output_across_cache_zoom_and_help(void) {
+    PixelTermApp app = {0};
+    app_single_render_reset_stubs();
+    g_assert_true(init_render_test_app(&app));
+    g_ptr_array_add(app.image_files, g_strdup("tests/fixtures/terminal-startup.png"));
+    app.current_index = app.total_images;
+    app.total_images++;
+    app.term_width = 48;
+    app.term_height = 18;
+    app.render_profile = fixture_render_profile(RENDER_PROTOCOL_TEXT, 1);
+    app.preloader = preloader_create();
+    g_assert_nonnull(app.preloader);
+    app.preload_enabled = TRUE;
+    AppSingleRenderTestHooks hooks = {.get_terminal_cell_geometry = test_get_terminal_cell_geometry,
+                                      .ui_begin_sync_update = test_ui_begin_sync_update,
+                                      .ui_end_sync_update = test_ui_end_sync_update,
+                                      .ui_clear_screen_for_refresh =
+                                          test_ui_clear_screen_for_refresh};
+    app_single_render_set_test_hooks(&hooks);
+
+    /* Keep the one-time GIO debug message out of the captured frame. */
+    g_vfs_get_default();
+    gchar *plain = capture_output(render_current_image_capture, &app);
+    g_assert_cmpstr(plain, !=, "");
+    hooks.renderer_render_image_file = test_renderer_render_image_file;
+    app.async.render_request = TRUE;
+    gchar *cached = capture_output(render_current_image_capture, &app);
+    g_assert_cmpstr(cached, ==, plain);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, 0);
+
+    app.image_zoom = 2.0;
+    app.image_pan_x = 10000;
+    gchar *zoom = capture_output(render_current_image_capture, &app);
+    g_assert_cmpstr(zoom, !=, "");
+    g_assert_cmpstr(zoom, !=, plain);
+    g_assert_cmpfloat(app.image_pan_x, <, 10000);
+    app.help_visible = TRUE;
+    gchar *help = capture_output(render_current_image_capture, &app);
+    g_assert_true(g_str_has_prefix(help, zoom));
+    g_assert_nonnull(strstr(help, "Image View Help"));
+    app.help_visible = FALSE;
+    app.image_zoom = 1.0;
+    gchar *restored = capture_output(render_current_image_capture, &app);
+    g_assert_cmpstr(restored, ==, plain);
+    g_assert_cmpfloat(app.image_pan_x, ==, 0.0);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, 0);
+    g_assert_cmpint(g_app_single_render_stub_state.sync_end_calls, ==, 5);
+    g_free(restored);
+    g_free(help);
+    g_free(zoom);
+    g_free(cached);
+    g_free(plain);
     destroy_render_test_app(&app);
 }
 
@@ -628,17 +685,14 @@ static void test_still_output_failure(gconstpointer data) {
     app.ui_text_hidden = FALSE;
     g_app_single_render_stub_state.output_failure_stage = stage;
     StillOutput sink = {.fail = stage == 3, .bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, still_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = still_output_write});
     ErrorCode result = app_render_current_image(&app);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
+    g_assert_cmpint(g_app_single_render_stub_state.sync_end_calls, ==, stage == 1 ? 0 : 1);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_destroy_calls, ==, stage == 3 ? 1 : 0);
     g_assert_true(app.needs_redraw);
     g_assert_true(app.needs_screen_clear);
     g_assert_false(app.suppress_full_clear);
@@ -658,16 +712,11 @@ static void test_failed_help_clear_keeps_previous_state(void) {
     PixelTermApp app = {.render_profile = {.protocol = RENDER_PROTOCOL_KITTY},
                         .suppress_full_clear = TRUE};
     StillOutput sink = {.fail = TRUE, .bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, still_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = still_output_write});
     ErrorCode result = runtime_display_help(&app);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_false(app.help_visible);
     g_assert_true(app.needs_redraw);
@@ -691,19 +740,14 @@ static void test_single_frame_retains_sync_end(gconstpointer data) {
     app_single_render_set_test_hooks(&hooks);
     StillOutput sink = {.fail = TRUE, .bytes = g_string_new(NULL),
                         .allowed_writes = clear_failure ? 1 : 0};
-    FILE *stream = test_output_stream(&sink, still_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = still_output_write});
     ErrorCode result = app_render_current_image(&app);
     gint writes_at_return = sink.writes;
     gchar *delivered_at_return = g_strdup(sink.bytes->str);
     g_string_truncate(sink.bytes, 0);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(app.needs_screen_clear);
     g_assert_cmpint(writes_at_return, ==, clear_failure ? 3 : 2);
@@ -748,15 +792,10 @@ static void test_failed_help_redraw_restores_visibility(gconstpointer data) {
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.render_by_mode_payload = help_redraw_payload;
     HelpRedrawOutput sink = {.attempted = g_string_new(NULL), .accepted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, help_redraw_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = help_redraw_output_write});
     ErrorCode result = runtime_display_help(&app);
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_cmpint(app.help_visible, ==, was_visible);
     g_assert_true(app.info_visible);
@@ -779,16 +818,11 @@ static void test_help_overlay_output_failure_rolls_back(gconstpointer data) {
     PixelTermApp app = {.mode = GPOINTER_TO_INT(data), .term_width = 80, .term_height = 24};
     input_dispatch_test_reset_stubs();
     StillOutput sink = {.fail = TRUE, .bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, still_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = still_output_write});
     ErrorCode result = runtime_display_help(&app);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_false(app.help_visible);
     g_assert_true(app.needs_redraw);
@@ -810,16 +844,11 @@ static void test_gif_cleanup_failure_aborts_redraw(gconstpointer data) {
     app.gif_player->kitty_animation_prepared = TRUE;
     app.gif_player->kitty_animation_id = 42;
     StillOutput sink = {.fail = TRUE, .bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, still_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = still_output_write});
     ErrorCode result = app_render_current_image(&app);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_cmpint(g_app_single_render_stub_state.gif_play_calls, ==, 0);
     g_assert_true(recovered);
@@ -894,11 +923,7 @@ static void test_failed_async_frame_retries_after_recovery(gconstpointer data) {
     app.async.image_index = 2;
     app.async.image_path = g_strdup("still.png");
     StillOutput sink = {.fail = TRUE, .bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, still_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = still_output_write});
     runtime_process_async_render(&app);
     gboolean pending_after_failure = app.async.image_pending;
     gboolean redraw_after_failure = app.needs_redraw;
@@ -909,9 +934,10 @@ static void test_failed_async_frame_retries_after_recovery(gconstpointer data) {
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
     runtime_process_async_render(&app);
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_true(pending_after_failure);
+    g_assert_cmpint(g_app_single_render_stub_state.sync_end_calls, ==, 2);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_destroy_calls, ==, evict ? 1 : 0);
     g_assert_true(redraw_after_failure);
     g_assert_true(clear_after_failure);
     g_assert_false(suppress_after_failure);
@@ -965,16 +991,11 @@ static void test_single_help_has_one_submission(void) {
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.render_by_mode_outputs_help = TRUE;
     HelpSubmissionSink sink = {0};
-    FILE *stream = test_output_stream(&sink, help_submission_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = help_submission_write});
     ErrorCode result = runtime_display_help(&app);
     /* Recover only if the regression submitted a second overlay. */
     if (result != ERROR_NONE) g_assert_true(terminal_output_flush());
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_NONE);
     g_assert_true(app.help_visible);
     g_assert_cmpint(sink.writes, ==, 1);
@@ -987,13 +1008,13 @@ static void test_resize_preserves_paused_media(gconstpointer data) {
     g_assert_true(init_render_test_app(&app));
     app_single_render_reset_stubs();
     app.current_index = GPOINTER_TO_INT(data);
-    g_free(capture_render_output(render_current_image_capture, &app));
+    g_free(capture_output(render_current_image_capture, &app));
     if (app.current_index == 0) video_player_pause(app.video_player);
     else g_assert_cmpint(gif_player_pause(app.gif_player), ==, ERROR_NONE);
     app.preserve_media_pause_on_redraw = TRUE;
     app.term_width = 80;
     app.term_height = 24;
-    g_free(capture_render_output(render_current_image_capture, &app));
+    g_free(capture_output(render_current_image_capture, &app));
     g_assert_cmpint(g_app_single_render_stub_state.video_play_calls, ==, app.current_index == 0 ? 1 : 0);
     g_assert_cmpint(g_app_single_render_stub_state.gif_play_calls, ==, app.current_index == 1 ? 1 : 0);
     g_assert_false(app.video_player->is_playing);
@@ -1006,7 +1027,7 @@ static void test_resize_resumes_playing_media(gconstpointer data) {
     g_assert_true(init_render_test_app(&app));
     app_single_render_reset_stubs();
     app.current_index = GPOINTER_TO_INT(data);
-    g_free(capture_render_output(render_current_image_capture, &app));
+    g_free(capture_output(render_current_image_capture, &app));
     g_assert_cmpint(app.video_player->is_playing, ==, app.current_index == 0);
     g_assert_cmpint(app.gif_player->is_playing, ==, app.current_index == 1);
 
@@ -1018,7 +1039,7 @@ static void test_resize_resumes_playing_media(gconstpointer data) {
     app.preserve_media_pause_on_redraw = FALSE;
     app.term_width = 80;
     app.term_height = 24;
-    g_free(capture_render_output(render_current_image_capture, &app));
+    g_free(capture_output(render_current_image_capture, &app));
     g_assert_cmpint(g_app_single_render_stub_state.video_play_calls, ==, app.current_index == 0 ? 2 : 0);
     g_assert_cmpint(g_app_single_render_stub_state.gif_play_calls, ==, app.current_index == 1 ? 2 : 0);
     g_assert_cmpint(app.video_player->is_playing, ==, app.current_index == 0);
@@ -1148,15 +1169,21 @@ void register_app_single_render_integration_tests(void) {
                     test_info_overlay_uses_full_terminal_height_for_fit);
     g_test_add_func("/app_single_render/info_overlay/pauses_animated_gif_updates",
                     test_info_overlay_pauses_animated_gif_updates);
+    g_test_add_data_func("/app_single_render/output/zoom_decode_failure", GINT_TO_POINTER(TRUE),
+                         test_decode_failure_ends_frame);
+    g_test_add_data_func("/app_single_render/output/file_decode_failure", NULL,
+                         test_decode_failure_ends_frame);
+    g_test_add_func("/app_single_render/output/cache_zoom_help",
+                    test_still_frame_output_across_cache_zoom_and_help);
     g_test_add_func("/app_single_render/info_overlay/bypasses_preloader_cache",
                     test_info_overlay_bypasses_preloader_cache);
 }
 
 const gchar *app_get_current_filepath(const PixelTermApp *app) {
-    if (!app) {
+    if (!app || !app->image_files || (guint)app->current_index >= app->image_files->len) {
         return NULL;
     }
-    return g_list_nth_data(app->image_files, app->current_index);
+    return g_ptr_array_index(app->image_files, app->current_index);
 }
 
 gint app_get_current_index(const PixelTermApp *app) {
@@ -1203,7 +1230,8 @@ static MediaKind test_media_classify(const char *path) {
     if (g_strcmp0(path, "anim.gif") == 0) {
         return MEDIA_KIND_ANIMATED_IMAGE;
     }
-    if (g_strcmp0(path, "still.png") == 0) {
+    if (g_strcmp0(path, "still.png") == 0 ||
+        g_strcmp0(path, "tests/fixtures/terminal-startup.png") == 0) {
         return MEDIA_KIND_IMAGE;
     }
     return MEDIA_KIND_UNKNOWN;
@@ -1274,6 +1302,7 @@ static ImageRenderer *test_renderer_create(void) {
 }
 
 static void test_renderer_destroy(ImageRenderer *renderer) {
+    g_app_single_render_stub_state.renderer_destroy_calls++;
     g_free(renderer);
 }
 
@@ -1298,6 +1327,23 @@ static GString *test_renderer_render_image_file(ImageRenderer *renderer, const c
     (void)renderer;
     (void)filepath;
     g_app_single_render_stub_state.renderer_render_file_calls++;
+    if (g_app_single_render_stub_state.fail_decode)
+        return NULL;
+    return g_string_new("");
+}
+
+static GString *test_renderer_render_image_data(ImageRenderer *renderer, const guint8 *pixel_data,
+                                                gint width, gint height, gint rowstride,
+                                                gint n_channels) {
+    (void)renderer;
+    (void)pixel_data;
+    (void)width;
+    (void)height;
+    (void)rowstride;
+    (void)n_channels;
+    g_app_single_render_stub_state.renderer_render_data_calls++;
+    if (g_app_single_render_stub_state.fail_decode)
+        return NULL;
     return g_string_new("");
 }
 
@@ -1315,6 +1361,7 @@ static gboolean test_ui_begin_sync_update(void) {
 }
 
 static void test_ui_end_sync_update(void) {
+    g_app_single_render_stub_state.sync_end_calls++;
 }
 
 static void test_ui_clear_screen_for_refresh(const PixelTermApp *app) {

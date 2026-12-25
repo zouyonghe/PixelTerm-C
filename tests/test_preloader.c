@@ -1,6 +1,7 @@
+#include <fcntl.h>
 #include <glib.h>
 #include <glib/gstdio.h>
-#include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 #include <utime.h>
 
@@ -492,6 +493,48 @@ static void test_preloader_has_pending_task_rejects_null_inputs(void) {
     preloader_destroy(preloader);
 }
 
+static void test_preloader_queue_clear_wakes_waiter(void) {
+    gint descriptors[2];
+    g_assert_cmpint(pipe(descriptors), ==, 0);
+    gint flags = fcntl(descriptors[0], F_GETFL);
+    g_assert_cmpint(fcntl(descriptors[0], F_SETFL, flags | O_NONBLOCK), ==, 0);
+    ImagePreloader *preloader = preloader_create();
+    g_assert_nonnull(preloader);
+    preloader_set_wakeup_fd(preloader, descriptors[1]);
+    g_assert_cmpint(preloader_add_task(preloader, "queued.png", 0, 10, 5), ==, ERROR_NONE);
+    g_assert_cmpint(preloader_clear_queue(preloader), ==, ERROR_NONE);
+    char byte;
+    g_assert_cmpint(read(descriptors[0], &byte, 1), ==, 1);
+    g_mutex_lock(&preloader->mutex);
+    g_assert_cmpuint(g_queue_get_length(preloader->task_queue), ==, 0);
+    g_mutex_unlock(&preloader->mutex);
+    g_assert_false(preloader_has_pending_task(preloader, "queued.png", 10, 5));
+    preloader_destroy(preloader);
+    close(descriptors[0]);
+    close(descriptors[1]);
+}
+
+static void test_preloader_completion_wakes_waiter(void) {
+    gint descriptors[2];
+    g_assert_cmpint(pipe(descriptors), ==, 0);
+    gint flags = fcntl(descriptors[0], F_GETFL);
+    g_assert_cmpint(fcntl(descriptors[0], F_SETFL, flags | O_NONBLOCK), ==, 0);
+    ImagePreloader *preloader = preloader_create();
+    g_assert_nonnull(preloader);
+    preloader_set_wakeup_fd(preloader, descriptors[1]);
+    g_assert_cmpint(preloader_add_task(preloader, "tests/fixtures/terminal-startup.png", 0, 10, 5),
+                    ==, ERROR_NONE);
+    g_assert_cmpint(preloader_start(preloader), ==, ERROR_NONE);
+    struct pollfd wakeup = {.fd = descriptors[0], .events = POLLIN};
+    g_assert_cmpint(poll(&wakeup, 1, 5000), ==, 1);
+    g_assert_true(wakeup.revents & POLLIN);
+    g_assert_false(
+        preloader_has_pending_task(preloader, "tests/fixtures/terminal-startup.png", 10, 5));
+    preloader_destroy(preloader);
+    close(descriptors[0]);
+    close(descriptors[1]);
+}
+
 static void test_cache_byte_budget(void) {
     ImagePreloader *p = preloader_create();
     GString *text = g_string_new("small");
@@ -577,6 +620,8 @@ void register_preloader_tests(void) {
     g_test_add_func("/preloader/cache/byte_budget", test_cache_byte_budget);
     g_test_add_func("/preloader/has_pending_task/rejects_null_inputs",
                     test_preloader_has_pending_task_rejects_null_inputs);
+    g_test_add_func("/preloader/queue_clear/wakes_waiter", test_preloader_queue_clear_wakes_waiter);
+    g_test_add_func("/preloader/completion/wakes_waiter", test_preloader_completion_wakes_waiter);
     g_test_add_func("/preloader/get_cached_image/caller_owned_copy",
                     test_preloader_get_cached_image_returns_caller_owned_copy);
     g_test_add_func("/preloader/get_cached_image/miss_returns_null",

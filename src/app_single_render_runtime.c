@@ -1,9 +1,10 @@
 #include "app.h"
-#include "renderer.h"
-#include "preloader.h"
-#include "text_utils.h"
-#include "preload_control.h"
 #include "app_single_render_internal.h"
+#include "input_dispatch_core.h"
+#include "preload_control.h"
+#include "preloader.h"
+#include "renderer.h"
+#include "text_utils.h"
 #include "ui_render_utils.h"
 
 ErrorCode app_display_image_info(PixelTermApp *app) {
@@ -61,29 +62,7 @@ ErrorCode app_refresh_display(PixelTermApp *app) {
 
     get_terminal_size(&app->term_width, &app->term_height);
 
-    if (app_is_book_preview_mode(app)) {
-        return app_render_book_preview(app);
-    }
-    if (app_is_book_mode(app)) {
-        return app_render_book_page(app);
-    }
-    if (app_is_preview_mode(app)) {
-        return app_render_preview_grid(app);
-    }
-    if (app_is_file_manager_mode(app)) {
-        return app_render_file_manager(app);
-    }
-
-    app_preloader_update_terminal(app);
-
-    if (app->gif_player) {
-        gif_player_update_terminal_size(app->gif_player);
-    }
-    if (app->video_player) {
-        video_player_update_terminal_size(app->video_player);
-    }
-
-    return app_render_current_image(app);
+    return input_dispatch_core_resize_mode(app);
 }
 
 void app_process_async_render(PixelTermApp *app) {

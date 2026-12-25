@@ -33,9 +33,10 @@ original stdout on exit. Application callers still need to propagate failures.
   Outer user-original settings override a pending probe app-raw snapshot.
 - Media stop and render-area clearing return submission failures. Callers must
   stop before rendering, changing protocol or resuming playback on failure.
-  Void input-dispatch paths must record failures in `app->last_error` for the main
-  loop and stop follow-up rendering or playback. Each caller must implement this
-  check; the output owner cannot infer application-level error state.
+  Input dispatch functions return their `ErrorCode`; ordinary navigation and
+  validation errors remain recoverable in the event loop, while output and
+  fatal errors stop follow-up rendering or playback. Each caller must implement
+  this check; the output owner cannot infer application-level error state.
   GIF timers wait during recovery backoff; failed frame submissions stop playback
   and report the error instead of scheduling another frame.
   Native GIF pause transfers its idempotent STOP to retained restoration so

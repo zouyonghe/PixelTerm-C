@@ -1,7 +1,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <glib.h>
-#include <poll.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -11,7 +10,6 @@
 #include "render_profile_fixture.h"
 #include "terminal_output.h"
 #include "terminal_probe.h"
-#include "test_output_stream.h"
 
 static gint startup_failure_stage;
 static gboolean resize_test;
@@ -28,17 +26,6 @@ static guint initialize_calls;
 static guint raw_mode_calls;
 static gboolean dispatch_output_error;
 static guint error_dispatches;
-static gboolean wait_test;
-static guint wait_iterations;
-static int observed_timeout;
-static int lifecycle_poll(struct pollfd *fds, nfds_t count, int timeout) {
-    if (!wait_test) return poll(fds, count, timeout);
-    g_assert_cmpuint(count, >=, 1);
-    g_assert_cmpint(fds[0].fd, ==, STDIN_FILENO);
-    g_assert_true((fds[0].events & POLLIN) != 0);
-    observed_timeout = timeout;
-    return 0;
-}
 static ErrorCode lifecycle_initialize(InputHandler *handler) {
     initialize_calls++;
     return input_handler_initialize(handler);
@@ -81,7 +68,6 @@ static gint64 lifecycle_monotonic_time(void) {
     return persistent_block ? blocked_clock : g_get_monotonic_time();
 }
 static gboolean lifecycle_has_pending(InputHandler *handler) {
-    if (wait_test) return FALSE;
     if (blocked_escape && gate_attempts >= 2) return TRUE;
     if (!gate_test) return input_has_pending_input(handler);
     return (inject_stage == 1 && recovery_injected) || (inject_stage == 3 && async_completed);
@@ -111,37 +97,38 @@ static void lifecycle_async_render(PixelTermApp *app) {
         }
     }
 }
-static void lifecycle_dispatch(PixelTermApp *app) {
-    if (wait_test && ++wait_iterations >= 2) app->running = FALSE;
+static ErrorCode lifecycle_dispatch(PixelTermApp *app) {
     if (dispatch_output_error) {
-        app->last_error = ERROR_OUTPUT_IO;
         if (++error_dispatches > 1) app->running = FALSE;
-        return;
+        return ERROR_OUTPUT_IO;
     }
     if (gate_test) {
         if (inject_stage) {
             if (inject_stage == 1 && !recovery_injected) recovery_injected = recovery_blocked = TRUE;
             else if (recovery_blocked) premature_dispatches++;
-            return;
+            return ERROR_NONE;
         }
         if (gate_attempts < 3) premature_dispatches++;
         app->running = FALSE;
     }
+    return ERROR_NONE;
 }
 static void lifecycle_animation(PixelTermApp *app) {
-    if (dispatch_output_error && app->last_error != ERROR_NONE) premature_dispatches++;
+    if (dispatch_output_error)
+        premature_dispatches++;
     if (gate_test && inject_stage == 2 && !recovery_injected) {
         recovery_injected = recovery_blocked = TRUE;
     } else if (gate_test && inject_stage) {
         if (recovery_blocked) premature_dispatches++;
-    } else if (!inject_stage && !wait_test) lifecycle_dispatch(app);
+    } else if (!inject_stage) lifecycle_dispatch(app);
 }
-static void lifecycle_event(PixelTermApp *app, InputHandler *input, const InputEvent *event) {
+static ErrorCode lifecycle_event(PixelTermApp *app, InputHandler *input, const InputEvent *event) {
     (void)input; (void)event;
     if (gate_test && (inject_stage == 1 || inject_stage == 3)) {
         if (recovery_blocked) premature_dispatches++;
         app->running = FALSE;
     }
+    return ERROR_NONE;
 }
 static ErrorCode lifecycle_get_event(InputHandler *handler, InputEvent *event) {
     if (blocked_escape) {
@@ -170,10 +157,8 @@ static ErrorCode lifecycle_get_event(InputHandler *handler, InputEvent *event) {
 #define video_player_play lifecycle_play
 #define gif_player_pause lifecycle_gif_pause
 
-#define poll lifecycle_poll
 #define main pixelterm_main_for_lifecycle_test
 #include "../src/main.c"
-#undef poll
 #undef main
 #undef app_render_by_mode
 #undef app_process_async_render
@@ -402,7 +387,6 @@ static void test_main_persistent_output_block(gconstpointer terminate) {
     g_terminate_requested = g_last_signal = 0;
 }
 
-#if defined(__GLIBC__) || defined(__APPLE__)
 typedef struct {
     gboolean writable;
     gboolean unsafe_output;
@@ -422,16 +406,12 @@ static ssize_t lifecycle_write(void *data, const char *bytes, size_t length) {
 static void test_pending_framing_blocks_startup_and_cleanup(gconstpointer data) {
     gboolean cleanup = GPOINTER_TO_INT(data);
     LifecycleOutput sink = {.output = g_string_new(NULL)};
-    FILE *capture = test_output_stream(&sink, lifecycle_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
     int saved_input = dup(STDIN_FILENO);
     FILE *input = fopen("/dev/null", "r");
     g_assert_cmpint(saved_input, >=, 0);
     g_assert_nonnull(input);
     g_assert_cmpint(dup2(fileno(input), STDIN_FILENO), >=, 0);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = lifecycle_write});
     terminal_output_defer_recovery();
     render_calls = 0;
     initialize_calls = raw_mode_calls = 0;
@@ -445,8 +425,7 @@ static void test_pending_framing_blocks_startup_and_cleanup(gconstpointer data) 
     }
     sink.writable = TRUE;
     gboolean recovered = terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(dup2(saved_input, STDIN_FILENO), >=, 0);
     close(saved_input);
     fclose(input);
@@ -466,16 +445,11 @@ static void test_startup_failure_unwinds_controls(gconstpointer data) {
     TerminalProbeTransportHooks hooks = {.tcsetattr_fn = cleanup_setattr};
     terminal_probe_set_transport_hooks_for_test(&hooks, &terminal);
     LifecycleOutput sink = {.output = g_string_new(NULL), .writable = TRUE, .fail_once = TRUE};
-    FILE *capture = test_output_stream(&sink, lifecycle_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = lifecycle_write});
     PixelTermApp app = {0};
     ErrorCode result = run_application(&app, TRUE);
     gboolean recovered = terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     terminal_probe_reset_transport_hooks_for_test();
     gint stage = startup_failure_stage;
     startup_failure_stage = 0;
@@ -491,15 +465,10 @@ static void test_startup_failure_unwinds_controls(gconstpointer data) {
 
 static void test_cleanup_preserves_clear_failure(void) {
     LifecycleOutput sink = {.output = g_string_new(NULL), .writable = TRUE, .fail_once = TRUE};
-    FILE *capture = test_output_stream(&sink, lifecycle_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = lifecycle_write});
     ErrorCode result = run_application_cleanup(input_handler_create());
     gboolean recovered = terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(recovered);
     g_string_free(sink.output, TRUE);
@@ -507,22 +476,16 @@ static void test_cleanup_preserves_clear_failure(void) {
 
 static void test_raw_setup_failure_preserves_shell_output(void) {
     LifecycleOutput sink = {.output = g_string_new(NULL), .writable = TRUE};
-    FILE *capture = test_output_stream(&sink, lifecycle_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = lifecycle_write});
     PixelTermApp app = {0};
     startup_failure_stage = 3;
     ErrorCode result = run_application(&app, TRUE);
     startup_failure_stage = 0;
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_TERMINAL_SIZE);
     g_assert_cmpuint(sink.output->len, ==, 0);
     g_string_free(sink.output, TRUE);
 }
-#endif
 
 static void test_resize_render_failure_does_not_resume(gconstpointer data) {
     PixelTermApp app = {.running = TRUE};
@@ -563,7 +526,8 @@ static void test_resize_render_failure_does_not_resume(gconstpointer data) {
 static void test_repeated_resize_preserves_playback_intent(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
     PixelTermApp app = {.running = TRUE, .mode = APP_MODE_SINGLE};
-    app.image_files = g_list_append(NULL, g_strdup(mode < 2 ? "clip.mp4" : "anim.gif"));
+    app.image_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.image_files, g_strdup(mode < 2 ? "clip.mp4" : "anim.gif"));
     app.total_images = 1;
     resize_expected_pause = mode % 2 == 0;
     if (mode < 2) {
@@ -595,7 +559,7 @@ static void test_repeated_resize_preserves_playback_intent(gconstpointer data) {
     g_assert_false(app.preserve_media_pause_on_redraw);
     if (app.video_player) video_player_destroy(app.video_player);
     if (app.gif_player) gif_player_destroy(app.gif_player);
-    g_list_free_full(app.image_files, g_free);
+    g_clear_pointer(&app.image_files, g_ptr_array_unref);
 }
 
 static void test_already_raw_retries_pending_probe_restore(void) {
@@ -698,76 +662,29 @@ static void test_raw_setup_failure_restores_stdout(void) {
     g_assert_cmpint(result, ==, ERROR_TERMINAL_SIZE);
 }
 
-static void test_main_event_wait(gconstpointer data) {
-    PixelTermApp app = {.running = TRUE};
-    int mode = GPOINTER_TO_INT(data);
-    FILE *saved = stdout, *capture = tmpfile();
-    g_assert_nonnull(capture);
-    stdout = capture;
-    render_result = ERROR_NONE;
-    g_terminate_requested = 0;
-    wait_iterations = 0;
-    observed_timeout = -2;
-    wait_test = TRUE;
-    app.async.image_pending = mode == 1;
-    app.delete_pending = mode == 2;
-    app.delete_deadline_us = g_get_monotonic_time() + 75000;
-    app.input.single_click.pending = mode == 2;
-    app.input.single_click.pending_time = g_get_monotonic_time() - INPUT_DOUBLE_CLICK_THRESHOLD_US + 45000;
-    ErrorCode result = run_application(&app, FALSE);
-    wait_test = FALSE;
-    stdout = saved;
-    fclose(capture);
-    g_assert_cmpint(result, ==, ERROR_NONE);
-    g_assert_cmpuint(wait_iterations, ==, 2);
-    if (!mode) g_assert_true(observed_timeout == -1 || observed_timeout >= 100);
-    else if (mode == 1) g_assert_true(observed_timeout >= 0 && observed_timeout <= 10);
-    else {
-        g_assert_cmpint(observed_timeout, >=, 0);
-        g_assert_cmpint(observed_timeout, <=, 46);
-    }
-}
-
-static void test_signal_wakes_main_poll(void) {
-    int pipefd[2];
-    g_assert_cmpint(pipe(pipefd), ==, 0);
-    g_assert_cmpint(fcntl(pipefd[0], F_SETFL, O_NONBLOCK), ==, 0);
-    g_assert_cmpint(fcntl(pipefd[1], F_SETFL, O_NONBLOCK), ==, 0);
-    int saved_wake_fd = g_signal_wake_fd;
-    int saved_read_fd = g_signal_read_fd;
-    g_signal_wake_fd = pipefd[1];
-    g_signal_read_fd = pipefd[0];
-    g_terminate_requested = 0;
-
-    InputHandler handler = {0};
-    signal_handler(SIGWINCH);
-    g_assert_false(g_terminate_requested);
-    gint64 start_us = g_get_monotonic_time();
-    main_wait_for_activity(&handler, start_us + 2 * G_TIME_SPAN_SECOND, FALSE);
-    gint64 elapsed_us = g_get_monotonic_time() - start_us;
-    g_assert_cmpint(elapsed_us, <, 500000);
-    unsigned char byte = 0;
-    errno = 0;
-    g_assert_cmpint(read(pipefd[0], &byte, 1), ==, -1);
-    g_assert_cmpint(errno, ==, EAGAIN);
-
-    signal_handler(SIGTERM);
-    g_assert_cmpint(g_last_signal, ==, SIGTERM);
-    g_assert_true(g_terminate_requested);
-    g_assert_cmpint(read(pipefd[0], &byte, 1), ==, 1);
-
-    g_signal_wake_fd = saved_wake_fd;
-    g_signal_read_fd = saved_read_fd;
-    close(pipefd[1]);
-    close(pipefd[0]);
-    g_terminate_requested = g_last_signal = 0;
+static void test_loop_deadlines(void) {
+    PixelTermApp app = {0};
+    InputHandler input = {0};
+    const gint64 now = G_TIME_SPAN_SECOND;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, -1);
+    app.async.image_pending = TRUE;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, -1);
+    app.delete_pending = TRUE;
+    app.delete_deadline_us = now + 20000;
+    app.input.preview_click.pending = TRUE;
+    app.input.preview_click.pending_time = now - INPUT_DOUBLE_CLICK_THRESHOLD_US + 4000;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, 5);
+    app.input.file_manager_click.pending = TRUE;
+    app.input.file_manager_click.pending_time = now - INPUT_DOUBLE_CLICK_THRESHOLD_US + 1000;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, 2);
+    app.input.single_click.pending = TRUE;
+    app.input.single_click.pending_time = now - INPUT_DOUBLE_CLICK_THRESHOLD_US - 1;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, 0);
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, TRUE, now + 100000, 0, now), ==, 100);
 }
 
 void register_main_lifecycle_tests(void) {
-    g_test_add_func("/main/wait/signal_wakes_poll", test_signal_wakes_main_poll);
-    g_test_add_data_func("/main/wait/idle", NULL, test_main_event_wait);
-    g_test_add_data_func("/main/wait/async", GINT_TO_POINTER(1), test_main_event_wait);
-    g_test_add_data_func("/main/wait/earliest_deadline", GINT_TO_POINTER(2), test_main_event_wait);
+    g_test_add_func("/main/loop/deadlines", test_loop_deadlines);
     g_test_add_func("/main/output/unknown_then_escape_exits", test_main_blocked_unknown_then_escape);
     g_test_add_func("/main/output/navigation_then_escape_exits", test_main_blocked_navigation_then_escape);
     g_test_add_func("/main/output/pending_chunk_escape_exits", test_main_blocked_output_escape);
@@ -777,15 +694,15 @@ void register_main_lifecycle_tests(void) {
     g_test_add_data_func("/main/output/persistent_block_times_out", NULL, test_main_persistent_output_block);
     g_test_add_data_func("/main/output/persistent_block_signal_exits", GINT_TO_POINTER(1), test_main_persistent_output_block);
     g_test_add_func("/main/startup/already_raw_retries_restore", test_already_raw_retries_pending_probe_restore);
-    g_test_add_func("/main/output/dispatch_error_reaches_application", test_dispatch_output_error_reaches_application);
-#if defined(__GLIBC__) || defined(__APPLE__)
+    g_test_add_func("/main/output/dispatch_error_reaches_application",
+                    test_dispatch_output_error_reaches_application);
     g_test_add_func("/main/startup/raw_setup_failure_preserves_shell", test_raw_setup_failure_preserves_shell_output);
     g_test_add_data_func("/main/startup/raw_failure_unwinds", GINT_TO_POINTER(1), test_startup_failure_unwinds_controls);
     g_test_add_data_func("/main/startup/mouse_failure_unwinds", GINT_TO_POINTER(2), test_startup_failure_unwinds_controls);
     g_test_add_func("/main/cleanup/preserves_clear_failure", test_cleanup_preserves_clear_failure);
     g_test_add_data_func("/main/output/blocks_startup", NULL, test_pending_framing_blocks_startup_and_cleanup);
-    g_test_add_data_func("/main/output/blocks_cleanup", GINT_TO_POINTER(1), test_pending_framing_blocks_startup_and_cleanup);
-#endif
+    g_test_add_data_func("/main/output/blocks_cleanup", GINT_TO_POINTER(1),
+                         test_pending_framing_blocks_startup_and_cleanup);
     g_test_add_data_func("/main/resize/paused_video_stays_paused", GINT_TO_POINTER(0), test_repeated_resize_preserves_playback_intent);
     g_test_add_data_func("/main/resize/playing_video_resumes", GINT_TO_POINTER(1), test_repeated_resize_preserves_playback_intent);
     g_test_add_data_func("/main/resize/paused_gif_stays_paused", GINT_TO_POINTER(2), test_repeated_resize_preserves_playback_intent);
