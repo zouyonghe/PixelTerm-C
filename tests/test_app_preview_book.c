@@ -303,9 +303,12 @@ ErrorCode renderer_initialize(ImageRenderer *renderer, const RendererConfig *con
     renderer->config = *config;
     g_book_preview_stub_state.renderer_initialize_calls++;
     g_book_preview_stub_state.last_force_text = (config->profile.protocol == RENDER_PROTOCOL_TEXT);
-    g_book_preview_stub_state.last_force_sixel = (config->profile.protocol == RENDER_PROTOCOL_SIXEL);
-    g_book_preview_stub_state.last_force_kitty = (config->profile.protocol == RENDER_PROTOCOL_KITTY);
-    g_book_preview_stub_state.last_force_iterm2 = (config->profile.protocol == RENDER_PROTOCOL_ITERM2);
+    g_book_preview_stub_state.last_force_sixel =
+        (config->profile.protocol == RENDER_PROTOCOL_SIXEL);
+    g_book_preview_stub_state.last_force_kitty =
+        (config->profile.protocol == RENDER_PROTOCOL_KITTY);
+    g_book_preview_stub_state.last_force_iterm2 =
+        (config->profile.protocol == RENDER_PROTOCOL_ITERM2);
     return ERROR_NONE;
 }
 
@@ -397,12 +400,13 @@ RendererConfig app_renderer_config_from_app(const PixelTermApp *app, gint max_wi
     RendererConfig config = {0};
     config.max_width = max_width;
     config.max_height = max_height;
-    config.profile = app ? app->render_profile : (RenderProfile){
-        .protocol = RENDER_PROTOCOL_AUTO,
-        .text_symbol_mode = TEXT_SYMBOL_MODE_AUTO,
-        .gamma = 1.0,
-        .color_enhance = COLOR_ENHANCE_OFF,
-    };
+    config.profile = app ? app->render_profile
+                         : (RenderProfile){
+                               .protocol = RENDER_PROTOCOL_AUTO,
+                               .text_symbol_mode = TEXT_SYMBOL_MODE_AUTO,
+                               .gamma = 1.0,
+                               .color_enhance = COLOR_ENHANCE_OFF,
+                           };
     return config;
 }
 
@@ -436,7 +440,8 @@ void ui_end_sync_update(void) {
 }
 
 gboolean ui_clear_kitty_images(const PixelTermApp *app) {
-    if (g_book_preview_stub_state.real_frame_controls && (app->render_profile.protocol == RENDER_PROTOCOL_KITTY)) {
+    if (g_book_preview_stub_state.real_frame_controls &&
+        (app->render_profile.protocol == RENDER_PROTOCOL_KITTY)) {
         const char command[] = "\033_Ga=d,q=2\033\\";
         return terminal_output_write(command, sizeof(command) - 1);
     }

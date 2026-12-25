@@ -7,10 +7,10 @@
 
 #include "app.h"
 #include "app_media_session.h"
-#include "media_utils.h"
-
 #include "browser.h"
+#include "media_utils.h"
 #include "preload_control.h"
+#include "render_profile_fixture.h"
 #include "terminal_output.h"
 #include "test_output_stream.h"
 
@@ -43,12 +43,12 @@ MediaKind media_classify(const char *path) {
            is_video_file(path) ? MEDIA_KIND_VIDEO : MEDIA_KIND_IMAGE;
 }
 
-GifPlayer *(gif_player_new)(const RenderProfile *profile) {
+GifPlayer *gif_player_new(const RenderProfile *profile) {
     (void)profile;
     return g_new0(GifPlayer, 1);
 }
 
-VideoPlayer *(video_player_new)(const RenderProfile *profile) {
+VideoPlayer *video_player_new(const RenderProfile *profile) {
     (void)profile;
     return g_new0(VideoPlayer, 1);
 }
@@ -1452,17 +1452,16 @@ static void test_candidate_player_transaction(gconstpointer data) {
     gboolean video = scenario & 1, success = scenario & 2;
     gchar *dir = create_temp_dir();
     gchar *path = write_file_in_dir(dir, video ? "candidate.mp4" : "candidate.gif", k_png_data, sizeof(k_png_data));
-    PixelTermApp app = {.render_profile = {.protocol = RENDER_PROTOCOL_TEXT,
-                                           .work_factor = 1,
-                                           .gamma = 1.0}};
+    PixelTermApp app = {
+        .render_profile = {.protocol = RENDER_PROTOCOL_TEXT, .work_factor = 1, .gamma = 1.0}};
     init_file_manager_app(&app, dir, 24);
     app.file_manager.entries = g_list_append(NULL, g_strdup(path));
     app.file_manager.entries_count = 1;
     app.image_files = g_list_append(NULL, g_strdup(video ? "old.mp4" : "old.gif"));
     app.total_images = 1;
     app.current_directory = g_strdup("/old");
-    app.gif_player = gif_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
-    app.video_player = video_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    app.gif_player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 1);
+    app.video_player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(app.gif_player);
     g_assert_nonnull(app.video_player);
     app.gif_player->filepath = g_strdup("old.gif");

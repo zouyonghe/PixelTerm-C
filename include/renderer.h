@@ -9,12 +9,12 @@ typedef struct {
     gint max_width;
     gint max_height;
     gboolean preserve_aspect_ratio;
-    gboolean dither;
     ChafaColorSpace color_space;
     RenderProfile profile;
-    
+
     // Advanced quality settings
-    ChafaDitherMode dither_mode;
+    ChafaDitherMode
+        dither_mode; /* Optional override for enabled dithering; NONE selects ordered. */
     ChafaColorExtractor color_extractor;
     ChafaOptimizations optimizations;
 } RendererConfig;
@@ -48,10 +48,10 @@ typedef struct {
 ImageRenderer* renderer_create(void);
 /**
  * @brief Destroys an `ImageRenderer` instance and frees all associated resources.
- * 
+ *
  * This includes unreferencing Chafa objects and
  * clearing and destroying the internal cache.
- * 
+ *
  * @param renderer A pointer to the `ImageRenderer` instance to destroy.
  */
 void renderer_destroy(ImageRenderer *renderer);

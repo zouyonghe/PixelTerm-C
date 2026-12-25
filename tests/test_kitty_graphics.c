@@ -1,15 +1,16 @@
-#include "renderer_test_internal.h"
+#include <fcntl.h>
 #include <glib.h>
 #include <string.h>
-
-#include "kitty_graphics.h"
-#include "terminal_output.h"
-#include "process_env.h"
-#include "terminal_probe.h"
-#include "input.h"
-#include "video_player_test_internal.h"
 #include <unistd.h>
-#include <fcntl.h>
+
+#include "input.h"
+#include "kitty_graphics.h"
+#include "process_env.h"
+#include "render_profile_fixture.h"
+#include "renderer_test_internal.h"
+#include "terminal_output.h"
+#include "terminal_probe.h"
+#include "video_player_test_internal.h"
 
 typedef struct {
     gchar reply[256];
@@ -194,8 +195,7 @@ static void test_kitty_shm_playback_skips_direct_allocation(void) {
     terminal_probe_set_transport_hooks_for_test(&allocation_hooks, &terminal);
     pixelterm_env_unset_for_test("TMUX");
     pixelterm_env_unset_for_test("STY");
-    VideoPlayer *player = video_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                           TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     player->kitty_shm_enabled = TRUE;
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
@@ -262,13 +262,12 @@ static void test_kitty_player_uses_and_releases_terminal_reservation(gconstpoint
     terminal_probe_set_transport_hooks_for_test(&allocation_hooks, &terminal);
     pixelterm_env_unset_for_test("TMUX");
     pixelterm_env_unset_for_test("STY");
-    VideoPlayer *player = video_player_new(4, FALSE, FALSE, TRUE, FALSE,
-                                           TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     g_assert_cmpuint(player->kitty_direct_image_id, ==, 0);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     if (GPOINTER_TO_INT(data)) {
-        player->renderer->config.profile.protocol = (FALSE) ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_AUTO;
+        player->renderer->config.profile.protocol = RENDER_PROTOCOL_AUTO;
         ChafaCanvasConfig *canvas_config = chafa_canvas_config_copy(player->renderer->canvas_config);
         chafa_canvas_config_set_pixel_mode(canvas_config, CHAFA_PIXEL_MODE_KITTY);
         renderer_set_canvas_config_for_test(player->renderer, canvas_config);

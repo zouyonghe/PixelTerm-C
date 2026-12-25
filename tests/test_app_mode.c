@@ -1,6 +1,7 @@
 #include <glib.h>
 
 #include "app.h"
+#include "render_profile_fixture.h"
 
 static void test_transition_null_app(void) {
     g_assert_cmpint(app_transition_mode(NULL, APP_MODE_SINGLE), ==, ERROR_MEMORY_ALLOC);
@@ -91,8 +92,8 @@ static void test_transition_to_non_single_stops_media(void) {
     PixelTermApp app = {0};
     app.mode = APP_MODE_SINGLE;
 
-    app.gif_player = gif_player_new(4, FALSE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
-    app.video_player = video_player_new(4, FALSE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    app.gif_player = fixture_gif_player_new(RENDER_PROTOCOL_AUTO, 4);
+    app.video_player = fixture_video_player_new(RENDER_PROTOCOL_AUTO, 4, KITTY_TRANSFER_AUTO);
     if (!app.gif_player || !app.video_player) {
         if (app.gif_player) {
             gif_player_destroy(app.gif_player);

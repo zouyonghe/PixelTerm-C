@@ -1,15 +1,15 @@
+#include <errno.h>
 #include <glib.h>
 #include <glib/gstdio.h>
-
 #include <unistd.h>
 
 #include "input_dispatch_key_modes_internal.h"
 #include "input_dispatch_test_support.h"
+#include "render_profile_fixture.h"
 #include "terminal_output.h"
 #include "test_output_stream.h"
-#include "video_player_test_internal.h"
 #include "ui_render_utils.h"
-#include <errno.h>
+#include "video_player_test_internal.h"
 
 static gint scale_render_calls;
 static ErrorCode scale_render_result;
@@ -326,7 +326,7 @@ static void test_input_persistent_read_error_requests_exit(void) {
 }
 
 static void test_video_wheel_and_arrow_share_seek(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     PixelTermApp app = make_single_app(player);
@@ -387,7 +387,7 @@ static void test_video_wheel_and_arrow_share_seek(void) {
 }
 
 static void test_video_progress_optional_outputs(void) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     player->last_presented_pts_ms = 1250;
@@ -401,7 +401,7 @@ static void test_video_progress_optional_outputs(void) {
 }
 
 static void test_video_progress_visible_while_paused(gconstpointer data) {
-    VideoPlayer *player = video_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     const gchar *path = write_seek_preview_video_fixture();
     g_assert_cmpint(video_player_load(player, path), ==, ERROR_NONE);
@@ -708,8 +708,7 @@ static ssize_t failed_protocol_clear(void *data, const char *bytes, size_t lengt
 }
 
 static void test_protocol_clear_failure_after_stop_stays_stopped(void) {
-    VideoPlayer *player = video_player_new(1, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     PixelTermApp app = make_single_app(player);
     app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
@@ -732,10 +731,14 @@ static void test_protocol_clear_failure_after_stop_stays_stopped(void) {
     g_usleep(160000); /* Protocol keys share a debounce across dispatch calls. */
     input_dispatch_handle_key_press_single(&app, NULL, &event);
     gboolean playing = video_player_is_playing(player);
-    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_TEXT), ==, force_text);
-    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_SIXEL), ==, force_sixel);
-    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_KITTY), ==, force_kitty);
-    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_ITERM2), ==, force_iterm2);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_TEXT), ==,
+                    force_text);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_SIXEL), ==,
+                    force_sixel);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_KITTY), ==,
+                    force_kitty);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_ITERM2), ==,
+                    force_iterm2);
     g_assert_cmpint(chafa_canvas_config_get_pixel_mode(player->renderer->canvas_config), ==, pixel_mode);
     stdout = recovery;
     gboolean recovered = terminal_output_flush();
@@ -754,8 +757,7 @@ static void test_protocol_clear_failure_after_stop_stays_stopped(void) {
 }
 
 static void test_video_scale_render_failure_stays_stopped(void) {
-    VideoPlayer *player = video_player_new(1, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     PixelTermApp app = make_single_app(player);
     app.video_scale = 1.0;
@@ -776,8 +778,7 @@ static void test_video_scale_render_failure_stays_stopped(void) {
 }
 
 static void test_video_scale_stop_failure_aborts_redraw(void) {
-    VideoPlayer *player = video_player_new(1, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     PixelTermApp app = make_single_app(player);
     app.video_scale = 1.0;
@@ -811,8 +812,7 @@ static void test_video_scale_stop_failure_aborts_redraw(void) {
 }
 
 static void test_video_fps_output_failure_is_recorded(void) {
-    VideoPlayer *player = video_player_new(1, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     PixelTermApp app = make_single_app(player);
     app.show_fps = TRUE;
@@ -841,8 +841,7 @@ static void test_video_fps_output_failure_is_recorded(void) {
 }
 
 static void test_protocol_redraw_failure_stays_stopped(void) {
-    VideoPlayer *player = video_player_new(1, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     PixelTermApp app = make_single_app(player);
     player->is_playing = TRUE;
@@ -873,16 +872,19 @@ static void test_protocol_redraw_failure_stays_stopped(void) {
     fclose(recovery);
     g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     g_assert_false(video_player_is_playing(player));
-    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_TEXT), ==, force_text);
-    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_SIXEL), ==, force_sixel);
-    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_KITTY), ==, force_kitty);
-    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_ITERM2), ==, force_iterm2);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_TEXT), ==,
+                    force_text);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_SIXEL), ==,
+                    force_sixel);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_KITTY), ==,
+                    force_kitty);
+    g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_ITERM2), ==,
+                    force_iterm2);
     video_player_destroy(player);
 }
 
 static void test_protocol_resume_validation_is_nonfatal(void) {
-    VideoPlayer *player = video_player_new(1, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     PixelTermApp app = make_single_app(player);
     player->is_playing = TRUE;
@@ -898,8 +900,7 @@ static void test_protocol_resume_validation_is_nonfatal(void) {
 }
 
 static void test_protocol_resume_output_failure_is_recorded(void) {
-    VideoPlayer *player = video_player_new(1, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     PixelTermApp app = make_single_app(player);
     player->is_playing = TRUE;
@@ -934,8 +935,7 @@ static void test_preview_entry_and_render_errors(gconstpointer data) {
 
 static void test_protocol_stop_precedes_global_clear(gconstpointer data) {
     gint scenario = GPOINTER_TO_INT(data);
-    VideoPlayer *player = video_player_new(1, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     PixelTermApp app = make_single_app(player);
     app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
@@ -979,8 +979,7 @@ static void test_navigation_bad_image_is_nonfatal(void) {
 }
 
 static void test_paused_graphics_protocol_cycle_preserves_frame(void) {
-    VideoPlayer *player = video_player_new(1, FALSE, TRUE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_SIXEL, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     PixelTermApp app = make_single_app(player);
     player->render_layout_valid = TRUE;
@@ -1040,8 +1039,7 @@ static ssize_t write_protocol_frame(void *data, const char *bytes, size_t length
 }
 
 static void test_paused_protocol_cycle_renders_frame(gconstpointer data) {
-    VideoPlayer *player = video_player_new(1, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
     video_player_set_fallback_pts_ms(player, 1000);

@@ -1,8 +1,10 @@
-#include "video_player.h"
-#include "terminal_output.h"
-#include "test_output_stream.h"
 #include <errno.h>
 #include <string.h>
+
+#include "render_profile_fixture.h"
+#include "terminal_output.h"
+#include "test_output_stream.h"
+#include "video_player.h"
 
 static ssize_t failed_area_write(void *data, const char *bytes, size_t length) {
     if (data) g_string_append_len(data, bytes, length);
@@ -11,8 +13,7 @@ static ssize_t failed_area_write(void *data, const char *bytes, size_t length) {
 }
 
 static void test_failed_area_clear_invalidates_cache(gconstpointer delivered) {
-    VideoPlayer *player = video_player_new(1, TRUE, FALSE, FALSE, FALSE,
-        TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_DIRECT);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     player->last_frame_top_row = 4;
     player->last_frame_height = 1;

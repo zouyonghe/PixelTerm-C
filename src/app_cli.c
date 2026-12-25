@@ -330,11 +330,14 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
     gchar *safe_group = sanitize_for_terminal(group);
 
     if (!app_config_read_boolean(key_file, group, "preload", path, &config->preload_enabled) ||
-        !app_config_read_boolean(key_file, group, "dither", path, &config->render_profile.dither_enabled) ||
-        !app_config_read_boolean(key_file, group, "alt_screen", path, &config->alt_screen_enabled) ||
+        !app_config_read_boolean(key_file, group, "dither", path,
+                                 &config->render_profile.dither_enabled) ||
+        !app_config_read_boolean(key_file, group, "alt_screen", path,
+                                 &config->alt_screen_enabled) ||
         !app_config_read_boolean(key_file, group, "clear_workaround", path,
                                  &config->clear_workaround_enabled) ||
-        !app_config_read_integer(key_file, group, "work_factor", path, 1, 9, &config->render_profile.work_factor)) {
+        !app_config_read_integer(key_file, group, "work_factor", path, 1, 9,
+                                 &config->render_profile.work_factor)) {
         g_free(safe_path);
         g_free(safe_group);
         return FALSE;
@@ -763,18 +766,8 @@ void app_config_init(AppConfig *config) {
     config->preload_enabled = TRUE;
     config->alt_screen_enabled = TRUE;
     config->clear_workaround_enabled = FALSE;
-    config->render_profile.work_factor = 9;
-    config->render_profile.gamma = 1.0;
-    config->render_profile.gamma_set = FALSE;
     config->protocol_mode = APP_PROTOCOL_AUTO;
-    config->render_profile.protocol = RENDER_PROTOCOL_AUTO;
-    config->render_profile.dither_enabled = FALSE;
-    config->render_profile.work_factor = 9;
-    config->render_profile.gamma = 1.0;
-    config->render_profile.gamma_set = FALSE;
-    config->render_profile.text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
-    config->render_profile.color_enhance = COLOR_ENHANCE_OFF;
-    config->render_profile.kitty_transfer = KITTY_TRANSFER_AUTO;
+    config->render_profile = render_profile_default();
 }
 
 ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *config) {

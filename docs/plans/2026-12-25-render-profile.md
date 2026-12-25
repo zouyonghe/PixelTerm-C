@@ -6,7 +6,7 @@
 
 **Architecture:** Keep protocol resolution behavior unchanged, but represent the selected protocol with one enum and pass one profile through existing internal construction paths. Centralize conversion from the resolved terminal protocol to `RenderProtocol`; preserve other rendering options in the same profile so callers stop forwarding long boolean parameter lists.
 
-**Tech Stack:** C11, GLib, Makefile, GTest/GLib test framework, existing terminal protocol resolver.
+**Tech Stack:** C11, GLib (including its `g_test` framework), Makefile, existing terminal protocol resolver.
 
 ---
 
@@ -19,9 +19,9 @@
 
 **Steps:**
 1. Add `RenderProtocol` values for automatic, text, sixel, kitty, and iTerm2 rendering.
-2. Define `RenderProfile` with protocol and the existing rendering options that currently travel with the four flags: text symbol mode, color enhancement, kitty transfer mode, dither setting, work factor, and gamma where applicable.
+2. Define `RenderProfile` with protocol, text symbol mode, color enhancement, Kitty transfer mode, dithering, work factor, `gamma`, and `gamma_set`. Preserve `gamma_set` so an explicit gamma of 1.0 remains distinguishable from the default.
 3. Replace duplicated four-flag fields in application, renderer, and preloader configuration with one profile field.
-4. Change GIF/video/preloader declarations to accept the profile without adding compatibility wrappers.
+4. Require a profile in production GIF, video, and preloader constructors. Keep legacy argument adapters confined to test fixtures; production code must use the profile directly.
 5. Run `make test EXTRA_CFLAGS=-Werror` and fix only contract-level compile errors.
 6. Commit the contract migration separately.
 

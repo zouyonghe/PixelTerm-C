@@ -11,12 +11,12 @@ renderer, preloader, GIF player, and video player.
 
 - Add `RenderProtocol` with `AUTO`, `TEXT`, `SIXEL`, `KITTY`, and `ITERM2`.
 - Add `RenderProfile` containing protocol plus the existing rendering options
-  that travel with the protocol configuration.
+  that travel with the protocol configuration, including `gamma` and `gamma_set`.
 - Store one profile in `AppConfig`, `PixelTermApp`, `RendererConfig`, and
   `ImagePreloader`.
 - Change internal constructors and initialization functions to accept a
   `const RenderProfile *` or `RenderProfile` according to existing project
-  ownership conventions. No compatibility wrappers for the four old flags.
+  ownership conventions. Only test fixtures may adapt the four old flags.
 - Centralize protocol-to-renderer behavior in one helper used by renderer
   configuration and the single-image rendering path.
 - Keep book/preview special cases explicit by constructing a profile with the

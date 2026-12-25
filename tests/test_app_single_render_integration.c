@@ -1,17 +1,18 @@
+#include <errno.h>
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
+#include "../src/app_single_render_internal.h"
 #include "app.h"
 #include "app_single_render_test_internal.h"
 #include "input_dispatch_test_support.h"
-#include "ui_render_utils.h"
+#include "render_profile_fixture.h"
 #include "terminal_output.h"
 #include "test_output_stream.h"
-#include <errno.h>
-#include "../src/app_single_render_internal.h"
+#include "ui_render_utils.h"
 
 /* Exercise runtime control flow with the real renderer and existing test hooks. */
 #define app_display_image_info runtime_display_image_info
@@ -166,8 +167,8 @@ static gboolean init_render_test_app(PixelTermApp *app) {
         return FALSE;
     }
 
-    app->gif_player = gif_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
-    app->video_player = video_player_new(1, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0, KITTY_TRANSFER_AUTO);
+    app->gif_player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 1);
+    app->video_player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_AUTO);
     if (!app->gif_player || !app->video_player) {
         destroy_render_test_app(app);
         return FALSE;
@@ -681,7 +682,7 @@ static void test_single_frame_retains_sync_end(gconstpointer data) {
     app_single_render_reset_stubs();
     g_assert_true(init_render_test_app(&app));
     app.current_index = 2;
-        app.render_profile.protocol = clear_failure ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_AUTO;
+    app.render_profile.protocol = clear_failure ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_AUTO;
     AppSingleRenderTestHooks hooks = k_app_single_render_test_hooks;
     hooks.ui_begin_sync_update = NULL;
     hooks.ui_end_sync_update = NULL;
@@ -738,7 +739,8 @@ static ssize_t help_redraw_output_write(void *data, const char *bytes, size_t le
 
 static void test_failed_help_redraw_restores_visibility(gconstpointer data) {
     gboolean was_visible = GPOINTER_TO_INT(data);
-    PixelTermApp app = {.mode = APP_MODE_SINGLE, .help_visible = was_visible,
+    PixelTermApp app = {.mode = APP_MODE_SINGLE,
+                        .help_visible = was_visible,
                         .info_visible = TRUE,
                         .render_profile = {.protocol = RENDER_PROTOCOL_KITTY},
                         .suppress_full_clear = TRUE};
@@ -1243,10 +1245,14 @@ static ErrorCode test_renderer_initialize(ImageRenderer *renderer, const Rendere
     }
 
     renderer->config = *config;
-    g_app_single_render_stub_state.last_force_text = (config->profile.protocol == RENDER_PROTOCOL_TEXT);
-    g_app_single_render_stub_state.last_force_kitty = (config->profile.protocol == RENDER_PROTOCOL_KITTY);
-    g_app_single_render_stub_state.last_force_iterm2 = (config->profile.protocol == RENDER_PROTOCOL_ITERM2);
-    g_app_single_render_stub_state.last_force_sixel = (config->profile.protocol == RENDER_PROTOCOL_SIXEL);
+    g_app_single_render_stub_state.last_force_text =
+        (config->profile.protocol == RENDER_PROTOCOL_TEXT);
+    g_app_single_render_stub_state.last_force_kitty =
+        (config->profile.protocol == RENDER_PROTOCOL_KITTY);
+    g_app_single_render_stub_state.last_force_iterm2 =
+        (config->profile.protocol == RENDER_PROTOCOL_ITERM2);
+    g_app_single_render_stub_state.last_force_sixel =
+        (config->profile.protocol == RENDER_PROTOCOL_SIXEL);
     return ERROR_NONE;
 }
 

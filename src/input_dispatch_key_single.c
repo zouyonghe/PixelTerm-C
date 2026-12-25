@@ -164,7 +164,8 @@ static void handle_video_protocol_toggle(PixelTermApp *app) {
             return;
         }
     }
-    if ((was_playing || redraw) && app->render_profile.protocol == RENDER_PROTOCOL_KITTY && !ui_clear_kitty_images(app)) {
+    if ((was_playing || redraw) && app->render_profile.protocol == RENDER_PROTOCOL_KITTY &&
+        !ui_clear_kitty_images(app)) {
         app->last_error = ERROR_OUTPUT_IO;
         return;
     }

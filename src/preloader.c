@@ -26,12 +26,7 @@ ImagePreloader* preloader_create(void) {
     preloader->status = PRELOADER_IDLE;
     preloader->enabled = TRUE;
     preloader->max_queue_size = PRELOAD_QUEUE_SIZE;
-    preloader->profile.protocol = RENDER_PROTOCOL_AUTO;
-    preloader->profile.work_factor = 9;
-    preloader->profile.gamma = 1.0;
-    preloader->profile.text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
-    preloader->profile.color_enhance = COLOR_ENHANCE_OFF;
-    preloader->profile.kitty_transfer = KITTY_TRANSFER_AUTO;
+    preloader->profile = render_profile_default();
 
     // Default terminal dimensions
     preloader->term_width = 80;
@@ -77,16 +72,9 @@ ErrorCode preloader_initialize(ImagePreloader *preloader, const RenderProfile *p
     if (!profile) {
         return ERROR_INVALID_ARGS;
     }
-    gint work_factor = profile->work_factor;
-    if (work_factor < 1) {
-        work_factor = 1;
-    } else if (work_factor > 9) {
-        work_factor = 9;
-    }
-
     g_mutex_lock(&preloader->mutex);
     preloader->profile = *profile;
-    preloader->profile.work_factor = work_factor;
+    render_profile_clamp_work_factor(&preloader->profile);
     g_mutex_unlock(&preloader->mutex);
 
     return ERROR_NONE;
@@ -414,17 +402,13 @@ gpointer preloader_worker_thread(gpointer data) {
     profile = preloader->profile;
     g_mutex_unlock(&preloader->mutex);
 
-    RendererConfig config = {
-        .max_width = term_width,
-        .max_height = term_height,
-        .preserve_aspect_ratio = TRUE,
-        .profile = profile,
-        .dither = profile.dither_enabled,
-        .color_space = CHAFA_COLOR_SPACE_RGB,
-        .dither_mode = profile.dither_enabled ? CHAFA_DITHER_MODE_ORDERED : CHAFA_DITHER_MODE_NONE,
-        .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-        .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
-    };
+    RendererConfig config = {.max_width = term_width,
+                             .max_height = term_height,
+                             .preserve_aspect_ratio = TRUE,
+                             .profile = profile,
+                             .color_space = CHAFA_COLOR_SPACE_RGB,
+                             .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
+                             .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
 
     ErrorCode init_result = renderer_initialize(renderer, &config);
     if (init_result != ERROR_NONE) {

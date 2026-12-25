@@ -75,12 +75,7 @@ static void app_init_runtime_defaults(PixelTermApp *app) {
     app->running = TRUE;
     app->video_scale = 1.0;
     app->preload_enabled = TRUE;
-    app->render_profile.protocol = RENDER_PROTOCOL_AUTO;
-    app->render_profile.work_factor = 9;
-    app->render_profile.gamma = 1.0;
-    app->render_profile.text_symbol_mode = TEXT_SYMBOL_MODE_AUTO;
-    app->render_profile.color_enhance = COLOR_ENHANCE_OFF;
-    app->render_profile.kitty_transfer = KITTY_TRANSFER_AUTO;
+    app->render_profile = render_profile_default();
     app->needs_redraw = TRUE;
     app->mode = APP_MODE_SINGLE;
     app->return_to_mode = RETURN_MODE_NONE;

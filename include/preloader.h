@@ -83,16 +83,16 @@ ImagePreloader* preloader_create(void);
 void preloader_destroy(ImagePreloader *preloader);
 /**
  * @brief Initializes the preloader's internal state and configuration.
- * 
- * Sets the dithering option and ensures internal structures are ready for use.
+ *
+ * Copies the rendering profile for worker tasks, clamping the work factor to 1–9.
  * This should be called after `preloader_create` but before `preloader_start`.
- * 
+ *
  * @param preloader A pointer to the `ImagePreloader` instance.
- * @param dither_enabled A boolean indicating whether dithering should be enabled
- *                       for preloaded images.
- * @return `ERROR_NONE` on success.
+ * @param profile Non-NULL protocol, quality, dithering, and color settings.
+ * @return `ERROR_NONE` on success, `ERROR_INVALID_ARGS` for a NULL profile,
+ *         or `ERROR_MEMORY_ALLOC` for a NULL preloader.
  */
-ErrorCode (preloader_initialize)(ImagePreloader *preloader, const RenderProfile *profile);
+ErrorCode preloader_initialize(ImagePreloader *preloader, const RenderProfile *profile);
 /**
  * @brief Starts the preloader's worker thread.
  * 

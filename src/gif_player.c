@@ -425,9 +425,9 @@ static gboolean gif_player_kitty_uses_direct_transfer(void) {
 }
 
 static gboolean gif_player_is_direct_kitty(const GifPlayer *player) {
-    if (!player || !player->renderer || player->renderer->config.profile.protocol != RENDER_PROTOCOL_KITTY ||
-        player->kitty_animation_disabled ||
-        player->renderer->config.profile.gamma != 1.0 ||
+    if (!player || !player->renderer ||
+        player->renderer->config.profile.protocol != RENDER_PROTOCOL_KITTY ||
+        player->kitty_animation_disabled || player->renderer->config.profile.gamma != 1.0 ||
         player->renderer->config.profile.color_enhance != COLOR_ENHANCE_OFF ||
         player->total_frames < 2 || player->total_frames > 512 ||
         (!kitty_graphics_shm_auto_enabled() && !gif_player_kitty_uses_direct_transfer()) ||
@@ -850,7 +850,7 @@ static gboolean gif_player_append_kitty_animation_frame(GifPlayer *player, Error
 }
 
 // Create a new GIF player instance
-GifPlayer* gif_player_new(const RenderProfile *profile) {
+GifPlayer *gif_player_new(const RenderProfile *profile) {
     if (!profile) {
         return NULL;
     }
@@ -903,17 +903,13 @@ GifPlayer* gif_player_new(const RenderProfile *profile) {
     // Initialize internal renderer
     player->renderer = renderer_create();
     if (player->renderer) {
-        RendererConfig config = {
-            .max_width = 80, // Will be updated on play
-            .max_height = 24,
-            .preserve_aspect_ratio = TRUE,
-            .dither = FALSE,
-            .color_space = CHAFA_COLOR_SPACE_RGB,
-            .profile = *profile,
-            .dither_mode = CHAFA_DITHER_MODE_NONE,
-            .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-            .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
-        };
+        RendererConfig config = {.max_width = 80,  // Will be updated on play
+                                 .max_height = 24,
+                                 .preserve_aspect_ratio = TRUE,
+                                 .color_space = CHAFA_COLOR_SPACE_RGB,
+                                 .profile = *profile,
+                                 .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
+                                 .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
         if (renderer_initialize(player->renderer, &config) == ERROR_NONE) {
             player->owns_renderer = TRUE;
         } else {

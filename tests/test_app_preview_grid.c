@@ -134,8 +134,9 @@ static void test_enter_preview_other_protocols_skip_kitty_delete(void) {
         PixelTermApp app;
         init_preview_app(&app, 1, 20, 80, 30);
         app.mode = APP_MODE_SINGLE;
-        app.render_profile.protocol = protocol == 0 ? RENDER_PROTOCOL_TEXT :
-                                      protocol == 1 ? RENDER_PROTOCOL_SIXEL : RENDER_PROTOCOL_ITERM2;
+        app.render_profile.protocol = protocol == 0   ? RENDER_PROTOCOL_TEXT
+                                      : protocol == 1 ? RENDER_PROTOCOL_SIXEL
+                                                      : RENDER_PROTOCOL_ITERM2;
         gchar *output = capture_output(enter_preview_capture, &app);
         g_assert_null(strstr(output, "\033_G"));
         g_assert_nonnull(strstr(output, "\033[2J"));
@@ -314,7 +315,8 @@ static void test_enter_preview_with_previous_error(void) {
 static void test_full_preview_output_failure_is_reported(gconstpointer data) {
     PixelTermApp app;
     init_preview_app(&app, 2, 20, 80, 30);
-    app.render_profile.protocol = GPOINTER_TO_INT(data) ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_AUTO;
+    app.render_profile.protocol =
+        GPOINTER_TO_INT(data) ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_AUTO;
     app.needs_screen_clear = TRUE;
     PreviewOutput sink = {.fail_at = 1, .delivered = g_string_new(NULL)};
     FILE *stream = test_output_stream(&sink, preview_output_write);

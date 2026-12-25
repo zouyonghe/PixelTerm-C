@@ -5,25 +5,17 @@ RendererConfig app_renderer_config_from_app(const PixelTermApp *app, gint max_wi
         g_warning("app_renderer_config_from_app called with NULL app; using safe renderer defaults");
     }
 
-    RendererConfig config = {
-        .max_width = max_width,
-        .max_height = max_height,
-        .preserve_aspect_ratio = TRUE,
-        .profile = app ? app->render_profile : (RenderProfile){
-            .protocol = RENDER_PROTOCOL_TEXT,
-            .dither_enabled = FALSE,
-            .work_factor = 4,
-            .gamma = 1.0,
-            .text_symbol_mode = TEXT_SYMBOL_MODE_AUTO,
-            .color_enhance = COLOR_ENHANCE_OFF,
-            .kitty_transfer = KITTY_TRANSFER_AUTO,
-        },
-        .dither = app ? app->render_profile.dither_enabled : FALSE,
-        .color_space = CHAFA_COLOR_SPACE_RGB,
-        .dither_mode = (app && app->render_profile.dither_enabled) ? CHAFA_DITHER_MODE_ORDERED : CHAFA_DITHER_MODE_NONE,
-        .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-        .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
-    };
+    RendererConfig config = {.max_width = max_width,
+                             .max_height = max_height,
+                             .preserve_aspect_ratio = TRUE,
+                             .profile = app ? app->render_profile : render_profile_default(),
+                             .color_space = CHAFA_COLOR_SPACE_RGB,
+                             .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
+                             .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
+    if (!app) {
+        config.profile.protocol = RENDER_PROTOCOL_TEXT;
+        config.profile.work_factor = 4;
+    }
     return config;
 }
 

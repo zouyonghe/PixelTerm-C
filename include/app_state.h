@@ -1,13 +1,13 @@
 #ifndef APP_STATE_H
 #define APP_STATE_H
 
-#include "common.h"
-#include "kitty_transfer.h"
-#include "render_profile.h"
-#include "preloader.h"
-#include "gif_player.h"
-#include "video_player.h"
 #include "book.h"
+#include "common.h"
+#include "gif_player.h"
+#include "kitty_transfer.h"
+#include "preloader.h"
+#include "render_profile.h"
+#include "video_player.h"
 
 #define APP_VIDEO_SCALE_MIN 0.3
 #define APP_VIDEO_SCALE_MAX 1.5
@@ -37,7 +37,6 @@ typedef enum {
 
 typedef struct {
     gboolean preload_enabled;
-    gboolean dither_enabled;
     gboolean alt_screen_enabled;
     gboolean clear_workaround_enabled;
     AppProtocolMode protocol_mode;

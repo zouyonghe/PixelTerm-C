@@ -1,14 +1,16 @@
+#include <errno.h>
 #include <glib.h>
 #include <stdio.h>
-#include <errno.h>
-#include <string.h>
 #include <stdlib.h>
-#include "terminal_output.h"
-#include "input.h"
-#include "terminal_probe.h"
-#include "ui_render_utils.h"
+#include <string.h>
+
 #include "gif_player.h"
+#include "input.h"
+#include "render_profile_fixture.h"
+#include "terminal_output.h"
+#include "terminal_probe.h"
 #include "test_output_stream.h"
+#include "ui_render_utils.h"
 
 #if defined(__GLIBC__) || defined(__APPLE__)
 typedef struct {
@@ -330,7 +332,7 @@ static void test_cleanup_controls_outlive_handler(void) {
 }
 
 static void test_unsent_gif_delete_outlives_player(void) {
-    GifPlayer *player = gif_player_new(4, TRUE, FALSE, FALSE, FALSE, TEXT_SYMBOL_MODE_AUTO, 1.0);
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     g_assert_nonnull(player);
     player->kitty_animation_id = 42;
     player->kitty_animation_prepared = TRUE;

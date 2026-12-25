@@ -73,8 +73,9 @@ static gboolean video_player_prepare_direct_kitty_image(VideoPlayer *player) {
     if (player->kitty_direct_image_id || player->kitty_shm_enabled || player->kitty_transfer == KITTY_TRANSFER_SHM ||
         pixelterm_getenv("TMUX") || pixelterm_getenv("STY")) return TRUE;
     RendererConfig config = video_player_render_worker_config(player);
-    gboolean eligible = config.profile.protocol == RENDER_PROTOCOL_KITTY && config.preserve_aspect_ratio &&
-        config.profile.gamma == 1.0 && config.profile.color_enhance == COLOR_ENHANCE_OFF;
+    gboolean eligible = config.profile.protocol == RENDER_PROTOCOL_KITTY &&
+                        config.preserve_aspect_ratio && config.profile.gamma == 1.0 &&
+                        config.profile.color_enhance == COLOR_ENHANCE_OFF;
     if (eligible) {
         clearerr(stdout);
         player->kitty_direct_image_id = kitty_graphics_allocate_image_id();
@@ -339,7 +340,7 @@ static void video_player_reset_media_state(VideoPlayer *player) {
     video_player_reset_timing_state(player);
 }
 
-VideoPlayer* video_player_new(const RenderProfile *profile) {
+VideoPlayer *video_player_new(const RenderProfile *profile) {
     if (!profile) {
         return NULL;
     }
@@ -404,30 +405,18 @@ VideoPlayer* video_player_new(const RenderProfile *profile) {
     player->present_fps = 0.0;
     player->present_fps_valid = FALSE;
     player->show_stats = FALSE;
-    player->color_enhance = COLOR_ENHANCE_OFF;
+    player->color_enhance = profile->color_enhance;
     player->kitty_transfer = profile->kitty_transfer;
     player->kitty_shm_enabled = kitty_graphics_should_use_shm(profile->kitty_transfer);
 
-    gint work_factor = profile->work_factor;
-    if (work_factor < 1) {
-        work_factor = 1;
-    } else if (work_factor > 9) {
-        work_factor = 9;
-    }
-
     if (player->renderer) {
-        RendererConfig config = {
-            .max_width = 80,
-            .max_height = 24,
-            .preserve_aspect_ratio = TRUE,
-            .dither = FALSE,
-            .color_space = CHAFA_COLOR_SPACE_RGB,
-            .profile = *profile,
-            .dither_mode = CHAFA_DITHER_MODE_NONE,
-            .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-            .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
-        };
-        config.profile.work_factor = work_factor;
+        RendererConfig config = {.max_width = 80,
+                                 .max_height = 24,
+                                 .preserve_aspect_ratio = TRUE,
+                                 .color_space = CHAFA_COLOR_SPACE_RGB,
+                                 .profile = *profile,
+                                 .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
+                                 .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
         if (renderer_initialize(player->renderer, &config) == ERROR_NONE) {
             player->owns_renderer = TRUE;
         } else {
@@ -480,9 +469,10 @@ ErrorCode video_player_set_renderer(VideoPlayer *player, ImageRenderer *renderer
         g_source_remove(timer_id);
     }
 
-    gboolean next_is_kitty = renderer && renderer->config.profile.protocol == RENDER_PROTOCOL_KITTY &&
-        (
-         (renderer->canvas_config &&
+    gboolean next_is_kitty =
+        renderer &&
+        (renderer->config.profile.protocol == RENDER_PROTOCOL_KITTY ||
+         (renderer->config.profile.protocol == RENDER_PROTOCOL_AUTO && renderer->canvas_config &&
           chafa_canvas_config_get_pixel_mode(renderer->canvas_config) == CHAFA_PIXEL_MODE_KITTY));
     if (!next_is_kitty && !video_player_clear_direct_kitty_image(player, TRUE)) {
         video_player_pause(player);
@@ -580,7 +570,8 @@ void video_player_set_color_enhance(VideoPlayer *player, ColorEnhanceMode color_
 static gboolean protocol_cycle_needs_redraw(const ImageRenderer *renderer) {
     if (!renderer) return FALSE;
     const RendererConfig *config = &renderer->config;
-    gboolean was_text = config->profile.protocol == RENDER_PROTOCOL_TEXT || !renderer->canvas_config ||
+    gboolean was_text =
+        config->profile.protocol == RENDER_PROTOCOL_TEXT || !renderer->canvas_config ||
         chafa_canvas_config_get_pixel_mode(renderer->canvas_config) == CHAFA_PIXEL_MODE_SYMBOLS;
     return was_text || config->profile.protocol == RENDER_PROTOCOL_KITTY;
 }
@@ -628,11 +619,11 @@ ErrorCode video_player_cycle_protocol_checked(VideoPlayer *player, gboolean *nee
         return ERROR_OUTPUT_IO;
     }
 
-    renderer->config.profile.protocol = protocol == RENDER_PROTOCOL_TEXT ? RENDER_PROTOCOL_SIXEL :
-                                        protocol == RENDER_PROTOCOL_SIXEL ? RENDER_PROTOCOL_ITERM2 :
-                                        protocol == RENDER_PROTOCOL_ITERM2 ? RENDER_PROTOCOL_KITTY :
-                                        protocol == RENDER_PROTOCOL_KITTY ? RENDER_PROTOCOL_TEXT :
-                                        RENDER_PROTOCOL_SIXEL;
+    renderer->config.profile.protocol = protocol == RENDER_PROTOCOL_TEXT    ? RENDER_PROTOCOL_SIXEL
+                                        : protocol == RENDER_PROTOCOL_SIXEL ? RENDER_PROTOCOL_ITERM2
+                                        : protocol == RENDER_PROTOCOL_ITERM2 ? RENDER_PROTOCOL_KITTY
+                                        : protocol == RENDER_PROTOCOL_KITTY ? RENDER_PROTOCOL_TEXT
+                                                                            : RENDER_PROTOCOL_SIXEL;
 
     renderer_update_terminal_size(renderer);
     g_mutex_lock(&player->state_mutex);
@@ -804,23 +795,21 @@ static void video_player_start_worker(VideoPlayer *player) {
 }
 
 static RendererConfig video_player_render_worker_config(VideoPlayer *player) {
-    RendererConfig config = {
-        .max_width = 80,
-        .max_height = 24,
-        .preserve_aspect_ratio = TRUE,
-        .dither = FALSE,
-        .color_space = CHAFA_COLOR_SPACE_RGB,
-        .profile = {
-            .protocol = RENDER_PROTOCOL_TEXT,
-            .work_factor = 4,
-            .text_symbol_mode = TEXT_SYMBOL_MODE_AUTO,
-            .gamma = 1.0,
-            .color_enhance = COLOR_ENHANCE_OFF,
-        },
-        .dither_mode = CHAFA_DITHER_MODE_NONE,
-        .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-        .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
-    };
+    RendererConfig config = {.max_width = 80,
+                             .max_height = 24,
+                             .preserve_aspect_ratio = TRUE,
+                             .color_space = CHAFA_COLOR_SPACE_RGB,
+                             .profile =
+                                 {
+                                     .protocol = RENDER_PROTOCOL_TEXT,
+                                     .work_factor = 4,
+                                     .text_symbol_mode = TEXT_SYMBOL_MODE_AUTO,
+                                     .gamma = 1.0,
+                                     .color_enhance = COLOR_ENHANCE_OFF,
+                                 },
+                             .dither_mode = CHAFA_DITHER_MODE_NONE,
+                             .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
+                             .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
 
     if (!player) {
         return config;
@@ -829,9 +818,9 @@ static RendererConfig video_player_render_worker_config(VideoPlayer *player) {
     g_mutex_lock(&player->render_mutex);
     if (player->renderer) {
         config = player->renderer->config;
-        if (config.profile.protocol == RENDER_PROTOCOL_AUTO &&
-            player->renderer->canvas_config &&
-            chafa_canvas_config_get_pixel_mode(player->renderer->canvas_config) == CHAFA_PIXEL_MODE_KITTY) {
+        if (config.profile.protocol == RENDER_PROTOCOL_AUTO && player->renderer->canvas_config &&
+            chafa_canvas_config_get_pixel_mode(player->renderer->canvas_config) ==
+                CHAFA_PIXEL_MODE_KITTY) {
             config.profile.protocol = RENDER_PROTOCOL_KITTY;
         }
     } else {
@@ -854,11 +843,10 @@ static KittyGraphicsFrame *video_player_render_direct_kitty_frame(ImageRenderer 
         return NULL;
     }
     if (!renderer->config.preserve_aspect_ratio || renderer->config.profile.gamma != 1.0 ||
-        renderer->config.profile.color_enhance != COLOR_ENHANCE_OFF ||
-        pixelterm_getenv("TMUX") || pixelterm_getenv("STY") ||
-        !decoded->pixels ||
-        !video_player_rgba_layout_within_limits(decoded->width, decoded->height,
-                                                decoded->rowstride, NULL)) {
+        renderer->config.profile.color_enhance != COLOR_ENHANCE_OFF || pixelterm_getenv("TMUX") ||
+        pixelterm_getenv("STY") || !decoded->pixels ||
+        !video_player_rgba_layout_within_limits(decoded->width, decoded->height, decoded->rowstride,
+                                                NULL)) {
         return NULL;
     }
     /* RGB cannot represent alpha; keep the established renderer for such frames. */
@@ -1345,8 +1333,8 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
         GString *rendered = NULL;
         gchar *kitty_shm_name = NULL;
         guint32 kitty_direct_image_id = 0;
-        gboolean try_kitty_shm = renderer->config.profile.protocol == RENDER_PROTOCOL_KITTY &&
-                                 player->kitty_shm_enabled;
+        gboolean try_kitty_shm =
+            renderer->config.profile.protocol == RENDER_PROTOCOL_KITTY && player->kitty_shm_enabled;
         if (try_kitty_shm && renderer_setup_canvas(renderer, decoded->width, decoded->height) == ERROR_NONE) {
             renderer_get_rendered_dimensions(renderer, &rendered_w, &rendered_h);
             KittyGraphicsFrame *kitty_frame = kitty_graphics_frame_new_shm_rgba(decoded->pixels,
@@ -1364,7 +1352,8 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
                 kitty_graphics_frame_free(kitty_frame);
             }
         }
-        if (!rendered && player->kitty_direct_image_id && player->kitty_transfer != KITTY_TRANSFER_SHM &&
+        if (!rendered && player->kitty_direct_image_id &&
+            player->kitty_transfer != KITTY_TRANSFER_SHM &&
             renderer->config.profile.protocol == RENDER_PROTOCOL_KITTY) {
             KittyGraphicsFrame *kitty_frame = video_player_render_direct_kitty_frame(
                 renderer,

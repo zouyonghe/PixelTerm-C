@@ -352,8 +352,7 @@ ErrorCode app_render_help_overlay(PixelTermApp *app) {
     return ui_render_panel(app->term_width, app->term_height, &panel);
 }
 
-static void app_apply_info_overlay_render_mode(const PixelTermApp *app,
-                                               RenderProfile *profile) {
+static void app_apply_info_overlay_render_mode(const PixelTermApp *app, RenderProfile *profile) {
     if (!app || (!app->info_visible && !app->help_visible)) {
         return;
     }
@@ -361,7 +360,6 @@ static void app_apply_info_overlay_render_mode(const PixelTermApp *app,
         profile->protocol = RENDER_PROTOCOL_TEXT;
     }
 }
-
 
 static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
     if (!app || !app_has_images(app)) {
@@ -761,19 +759,14 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
             return ERROR_MEMORY_ALLOC;
         }
 
-        RendererConfig config = {
-            .max_width = target_width,
-            .max_height = target_height,
-            .preserve_aspect_ratio = TRUE,
-            .dither = app->render_profile.dither_enabled,
-            .color_space = CHAFA_COLOR_SPACE_RGB,
-            .profile = app->render_profile,
-            .dither_mode = app->render_profile.dither_enabled ? CHAFA_DITHER_MODE_ORDERED : CHAFA_DITHER_MODE_NONE,
-            .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-            .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
-        };
-        app_apply_info_overlay_render_mode(app,
-                                           &config.profile);
+        RendererConfig config = {.max_width = target_width,
+                                 .max_height = target_height,
+                                 .preserve_aspect_ratio = TRUE,
+                                 .color_space = CHAFA_COLOR_SPACE_RGB,
+                                 .profile = app->render_profile,
+                                 .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
+                                 .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
+        app_apply_info_overlay_render_mode(app, &config.profile);
 
         ErrorCode error = APP_SINGLE_RENDER_CALL(renderer_initialize,
                                                  renderer_initialize,
@@ -830,17 +823,13 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
             // Configure renderer
             RendererConfig config = {
                 .max_width = target_width,
-                .max_height = target_height, // Normal: use almost full height, Info: reserve space
+                .max_height = target_height,  // Normal: use almost full height, Info: reserve space
                 .preserve_aspect_ratio = TRUE,
-                .dither = app->render_profile.dither_enabled,
                 .color_space = CHAFA_COLOR_SPACE_RGB,
                 .profile = app->render_profile,
-                .dither_mode = app->render_profile.dither_enabled ? CHAFA_DITHER_MODE_ORDERED : CHAFA_DITHER_MODE_NONE,
                 .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-                .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES
-            };
-            app_apply_info_overlay_render_mode(app,
-                                               &config.profile);
+                .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
+            app_apply_info_overlay_render_mode(app, &config.profile);
 
             ErrorCode error = APP_SINGLE_RENDER_CALL(renderer_initialize,
                                                      renderer_initialize,
