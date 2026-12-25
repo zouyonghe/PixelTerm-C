@@ -390,6 +390,7 @@ VideoPlayer *video_player_new(const RenderProfile *profile) {
     g_mutex_init(&player->state_mutex);
     g_mutex_init(&player->queue_mutex);
     g_cond_init(&player->frame_queue_has_space);
+    g_cond_init(&player->decode_idle_stop);
     g_cond_init(&player->decode_queue_has_space);
     g_cond_init(&player->decode_queue_has_items);
     player->frame_queue = g_queue_new();
@@ -1039,6 +1040,7 @@ static void video_player_render_worker_refresh_layout(VideoPlayer *player,
 static void video_player_request_worker_stop(VideoPlayer *player) {
     g_mutex_lock(&player->queue_mutex);
     g_atomic_int_set(&player->worker_stop, TRUE);
+    g_cond_signal(&player->decode_idle_stop);
     g_cond_broadcast(&player->frame_queue_has_space);
     g_cond_broadcast(&player->decode_queue_has_space);
     g_cond_broadcast(&player->decode_queue_has_items);
@@ -1178,14 +1180,17 @@ static gpointer video_player_worker_thread(gpointer user_data) {
             break;
         }
 
-        if (video_player_is_eof_pending(player) || video_player_is_eof_ended(player)) {
-            g_usleep(10000);
-            continue;
-        }
-
-        if (!player->format_context || !player->codec_context || !video_player_has_renderer(player)) {
-            g_usleep(10000);
-            continue;
+        if (video_player_is_eof_pending(player) || video_player_is_eof_ended(player) ||
+            !player->format_context || !player->codec_context ||
+            !video_player_has_renderer(player)) {
+            /* Load, renderer changes and replay/seek join this worker before resuming decode. */
+            g_mutex_lock(&player->queue_mutex);
+            while (!video_player_should_stop(player)) {
+                g_atomic_int_inc(&player->decode_idle_waits);
+                g_cond_wait(&player->decode_idle_stop, &player->queue_mutex);
+            }
+            g_mutex_unlock(&player->queue_mutex);
+            break;
         }
 
         gboolean frame_ready = FALSE;
@@ -2372,6 +2377,7 @@ void video_player_destroy(VideoPlayer *player) {
     g_cond_clear(&player->decode_queue_has_items);
     g_cond_clear(&player->decode_queue_has_space);
     g_cond_clear(&player->frame_queue_has_space);
+    g_cond_clear(&player->decode_idle_stop);
     g_mutex_clear(&player->queue_mutex);
     g_mutex_clear(&player->state_mutex);
     g_mutex_clear(&player->render_mutex);

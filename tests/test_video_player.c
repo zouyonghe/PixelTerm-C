@@ -3150,6 +3150,49 @@ static gpointer finished_worker_thread_for_test(gpointer user_data) {
     return NULL;
 }
 
+static void test_idle_worker_wakes_for_control(gconstpointer data) {
+    if (!g_test_subprocess()) {
+        g_test_trap_subprocess(NULL, 5 * G_TIME_SPAN_SECOND, 0);
+        g_test_trap_assert_passed();
+        return;
+    }
+
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
+    gboolean eof = GPOINTER_TO_INT(data);
+    if (eof) {
+        g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==,
+                        ERROR_NONE);
+        player->last_presented_pts_ms = 100;
+        video_player_handle_eof_for_test(player);
+    }
+    video_player_start_worker_for_test(player);
+    while (!g_atomic_int_get(&player->decode_idle_waits))
+        g_usleep(1000);
+    gint initial = g_atomic_int_get(&player->decode_idle_waits);
+    g_usleep(120000);
+    gint retries = g_atomic_int_get(&player->decode_idle_waits) - initial;
+    g_test_message("idle retries in 120 ms: %d", retries);
+    g_assert_cmpint(retries, <=, 1); /* Allow a spurious wake. */
+
+    if (eof) {
+        video_player_handle_terminal_eof_for_test(player);
+        g_assert_cmpint(video_player_seek_relative_ms(player, -1000), ==, ERROR_NONE);
+        g_assert_false(player->eof_ended);
+    } else {
+        g_assert_cmpint(video_player_set_renderer(player, NULL), ==, ERROR_NONE);
+    }
+    g_assert_null(player->worker_thread);
+    if (eof) {
+        for (int i = 0; i < 16; i++) {
+            video_player_handle_eof_for_test(player);
+            video_player_start_worker_for_test(player);
+            g_assert_cmpint(video_player_stop(player), ==, ERROR_NONE);
+            g_assert_null(player->worker_thread);
+        }
+    }
+    video_player_destroy(player);
+}
+
 static void test_worker_restart_reclaims_stale_thread_handle(void) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
@@ -4194,6 +4237,10 @@ static void test_refresh_paused_frame_submits_without_playing(void) {
 }
 
 void register_video_player_tests(void) {
+    g_test_add_data_func("/video_player/idle_worker/detach", GINT_TO_POINTER(FALSE),
+                         test_idle_worker_wakes_for_control);
+    g_test_add_data_func("/video_player/idle_worker/eof_seek", GINT_TO_POINTER(TRUE),
+                         test_idle_worker_wakes_for_control);
     g_test_add_func("/video_player/profile", test_video_player_profile);
     g_test_add_data_func("/video_player/set_renderer/explicit_kitty", NULL,
                          test_set_renderer_preserves_kitty_image);
