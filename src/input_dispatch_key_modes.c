@@ -1,47 +1,6 @@
 #include "input_dispatch_key_modes_internal.h"
 #include "app_mode_transaction_internal.h"
-
-static ErrorCode record_output_error(PixelTermApp *app, ErrorCode result) {
-    if (result == ERROR_OUTPUT_IO) app->last_error = result;
-    return result;
-}
-
-static const KeyCode g_nav_keys_lr[] = {
-    KEY_LEFT, (KeyCode)'h', KEY_UP, KEY_DOWN, KEY_RIGHT, (KeyCode)'l', KEY_PAGE_UP, KEY_PAGE_DOWN
-};
-static const KeyCode g_nav_keys_ud[] = {
-    KEY_UP, (KeyCode)'k', KEY_LEFT, (KeyCode)'h', KEY_RIGHT, (KeyCode)'l', KEY_DOWN, (KeyCode)'j',
-    KEY_PAGE_UP, KEY_PAGE_DOWN
-};
-static const KeyCode g_nav_keys_page[] = {
-    KEY_PAGE_DOWN, KEY_PAGE_UP, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, (KeyCode)'a'
-};
-
-static gboolean key_in_list(KeyCode key, const KeyCode *keys, size_t key_count) {
-    for (size_t i = 0; i < key_count; i++) {
-        if (keys[i] == key) {
-            return TRUE;
-        }
-    }
-    return FALSE;
-}
-
-static void skip_queued_navigation(InputHandler *input_handler,
-                                   const KeyCode *keys,
-                                   size_t key_count) {
-    InputEvent skip_event;
-    while (input_has_pending_input(input_handler)) {
-        ErrorCode skip_error = input_get_event(input_handler, &skip_event);
-        if (skip_error != ERROR_NONE) {
-            break;
-        }
-        if (skip_event.type != INPUT_KEY_PRESS ||
-            !key_in_list(skip_event.key_code, keys, key_count)) {
-            input_unget_event(input_handler, &skip_event);
-            break;
-        }
-    }
-}
+#include "input_dispatch_helpers.h"
 
 void input_dispatch_handle_key_press_preview(PixelTermApp *app,
                                              InputHandler *input_handler,
@@ -53,11 +12,11 @@ void input_dispatch_handle_key_press_preview(PixelTermApp *app,
             gint old_scroll = app->preview.scroll;
             app_preview_move_selection(app, 0, -1);
             if (app->preview.scroll != old_scroll) {
-                if (record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) break;
+                if (input_dispatch_record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) break;
             } else if (app->preview.selected != old_selected) {
-                if (record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) break;
+                if (input_dispatch_record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) break;
             }
-            skip_queued_navigation(input_handler, g_nav_keys_lr, G_N_ELEMENTS(g_nav_keys_lr));
+            input_dispatch_skip_queued_navigation(input_handler, input_dispatch_nav_keys_lr, G_N_ELEMENTS(input_dispatch_nav_keys_lr));
             break;
         }
         case KEY_RIGHT:
@@ -66,11 +25,11 @@ void input_dispatch_handle_key_press_preview(PixelTermApp *app,
             gint old_scroll = app->preview.scroll;
             app_preview_move_selection(app, 0, 1);
             if (app->preview.scroll != old_scroll) {
-                if (record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) break;
+                if (input_dispatch_record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) break;
             } else if (app->preview.selected != old_selected) {
-                if (record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) break;
+                if (input_dispatch_record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) break;
             }
-            skip_queued_navigation(input_handler, g_nav_keys_lr, G_N_ELEMENTS(g_nav_keys_lr));
+            input_dispatch_skip_queued_navigation(input_handler, input_dispatch_nav_keys_lr, G_N_ELEMENTS(input_dispatch_nav_keys_lr));
             break;
         }
         case (KeyCode)'k':
@@ -79,11 +38,11 @@ void input_dispatch_handle_key_press_preview(PixelTermApp *app,
             gint old_scroll = app->preview.scroll;
             app_preview_move_selection(app, -1, 0);
             if (app->preview.scroll != old_scroll) {
-                if (record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) break;
+                if (input_dispatch_record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) break;
             } else if (app->preview.selected != old_selected) {
-                if (record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) break;
+                if (input_dispatch_record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) break;
             }
-            skip_queued_navigation(input_handler, g_nav_keys_ud, G_N_ELEMENTS(g_nav_keys_ud));
+            input_dispatch_skip_queued_navigation(input_handler, input_dispatch_nav_keys_ud, G_N_ELEMENTS(input_dispatch_nav_keys_ud));
             break;
         }
         case (KeyCode)'j':
@@ -92,11 +51,11 @@ void input_dispatch_handle_key_press_preview(PixelTermApp *app,
             gint old_scroll = app->preview.scroll;
             app_preview_move_selection(app, 1, 0);
             if (app->preview.scroll != old_scroll) {
-                if (record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) break;
+                if (input_dispatch_record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) break;
             } else if (app->preview.selected != old_selected) {
-                if (record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) break;
+                if (input_dispatch_record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) break;
             }
-            skip_queued_navigation(input_handler, g_nav_keys_ud, G_N_ELEMENTS(g_nav_keys_ud));
+            input_dispatch_skip_queued_navigation(input_handler, input_dispatch_nav_keys_ud, G_N_ELEMENTS(input_dispatch_nav_keys_ud));
             break;
         }
         case KEY_PAGE_DOWN: {
@@ -104,11 +63,11 @@ void input_dispatch_handle_key_press_preview(PixelTermApp *app,
             gint old_scroll = app->preview.scroll;
             app_preview_page_move(app, 1);
             if (app->preview.scroll != old_scroll) {
-                if (record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) break;
+                if (input_dispatch_record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) break;
             } else if (app->preview.selected != old_selected) {
-                if (record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) break;
+                if (input_dispatch_record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) break;
             }
-            skip_queued_navigation(input_handler, g_nav_keys_page, G_N_ELEMENTS(g_nav_keys_page));
+            input_dispatch_skip_queued_navigation(input_handler, input_dispatch_nav_keys_page, G_N_ELEMENTS(input_dispatch_nav_keys_page));
             break;
         }
         case KEY_PAGE_UP: {
@@ -116,24 +75,24 @@ void input_dispatch_handle_key_press_preview(PixelTermApp *app,
             gint old_scroll = app->preview.scroll;
             app_preview_page_move(app, -1);
             if (app->preview.scroll != old_scroll) {
-                if (record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) break;
+                if (input_dispatch_record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) break;
             } else if (app->preview.selected != old_selected) {
-                if (record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) break;
+                if (input_dispatch_record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) break;
             }
-            skip_queued_navigation(input_handler, g_nav_keys_page, G_N_ELEMENTS(g_nav_keys_page));
+            input_dispatch_skip_queued_navigation(input_handler, input_dispatch_nav_keys_page, G_N_ELEMENTS(input_dispatch_nav_keys_page));
             break;
         }
         case (KeyCode)'+':
         case (KeyCode)'=':
-            record_output_error(app, app_preview_change_zoom(app, 1));
+            input_dispatch_record_output_error(app, app_preview_change_zoom(app, 1));
             break;
         case (KeyCode)'-':
-            record_output_error(app, app_preview_change_zoom(app, -1));
+            input_dispatch_record_output_error(app, app_preview_change_zoom(app, -1));
             break;
         case KEY_TAB:
             if (app->return_to_mode == RETURN_MODE_PREVIEW) {
-                if (record_output_error(app, app_exit_preview(app, TRUE)) != ERROR_NONE) break;
-                record_output_error(app, app_refresh_display(app));
+                if (input_dispatch_record_output_error(app, app_exit_preview(app, TRUE)) != ERROR_NONE) break;
+                input_dispatch_record_output_error(app, app_refresh_display(app));
             } else {
                 ReturnMode saved_return_mode = app->return_to_mode;
                 gint saved_index = app->current_index;
@@ -141,7 +100,7 @@ void input_dispatch_handle_key_press_preview(PixelTermApp *app,
                     app->current_index = app->preview.selected;
                 }
                 app->return_to_mode = RETURN_MODE_PREVIEW;
-                ErrorCode entered = record_output_error(app, app_try_enter_file_manager(app));
+                ErrorCode entered = input_dispatch_record_output_error(app, app_try_enter_file_manager(app));
                 if (entered != ERROR_NONE) {
                     app->current_index = saved_index;
                     app->return_to_mode = saved_return_mode;
@@ -149,7 +108,7 @@ void input_dispatch_handle_key_press_preview(PixelTermApp *app,
                     app->needs_screen_clear = TRUE;
                     app->suppress_full_clear = FALSE;
                     if (entered != ERROR_OUTPUT_IO) {
-                        record_output_error(app, app_render_preview_grid(app));
+                        input_dispatch_record_output_error(app, app_render_preview_grid(app));
                     }
                     break;
                 }
@@ -158,7 +117,7 @@ void input_dispatch_handle_key_press_preview(PixelTermApp *app,
                     app->file_manager.selected_entry = app->file_manager.previous_selected_entry;
                     app->file_manager.previous_selected_entry = -1;
                 }
-                record_output_error(app, app_render_file_manager(app));
+                input_dispatch_record_output_error(app, app_render_file_manager(app));
             }
             break;
         case KEY_ENTER:
@@ -166,8 +125,8 @@ void input_dispatch_handle_key_press_preview(PixelTermApp *app,
             if (app->return_to_mode == RETURN_MODE_PREVIEW_VIRTUAL) {
                 app->return_to_mode = RETURN_MODE_PREVIEW;
             }
-            if (record_output_error(app, app_exit_preview(app, TRUE)) != ERROR_NONE) break;
-            record_output_error(app, app_refresh_display(app));
+            if (input_dispatch_record_output_error(app, app_exit_preview(app, TRUE)) != ERROR_NONE) break;
+            input_dispatch_record_output_error(app, app_refresh_display(app));
             break;
         default:
             break;

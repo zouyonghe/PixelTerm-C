@@ -1,4 +1,5 @@
 #include "input_dispatch_mouse_modes_internal.h"
+#include "input_dispatch_helpers.h"
 #include "app_preview_transaction_internal.h"
 
 #include <math.h>
@@ -8,11 +9,6 @@
 #include "input_dispatch_media_internal.h"
 
 static const gdouble k_image_zoom_step = 0.2;
-
-static ErrorCode record_output_error(PixelTermApp *app, ErrorCode result) {
-    if (result == ERROR_OUTPUT_IO) app->last_error = result;
-    return result;
-}
 
 static gboolean image_get_mouse_anchor(PixelTermApp *app, gdouble *rel_px_x, gdouble *rel_px_y) {
     if (!app || !rel_px_x || !rel_px_y) {
@@ -90,7 +86,7 @@ static void image_adjust_zoom(PixelTermApp *app, gdouble delta) {
     }
 
     app->suppress_full_clear = TRUE;
-    record_output_error(app, app_render_current_image(app));
+    input_dispatch_record_output_error(app, app_render_current_image(app));
 }
 
 void input_dispatch_handle_mouse_press_single(PixelTermApp *app, const InputEvent *event) {
@@ -127,7 +123,7 @@ void input_dispatch_handle_mouse_double_click_single(PixelTermApp *app, const In
     (void)event;
     app->input.single_click.pending = FALSE;
 
-    record_output_error(app, app_enter_preview_and_render(app));
+    input_dispatch_record_output_error(app, app_enter_preview_and_render(app));
 }
 
 void input_dispatch_handle_mouse_double_click_preview(PixelTermApp *app, const InputEvent *event) {
@@ -135,7 +131,7 @@ void input_dispatch_handle_mouse_double_click_preview(PixelTermApp *app, const I
 
     gboolean redraw_needed = FALSE;
     gboolean hit = FALSE;
-    if (record_output_error(app, app_handle_mouse_click_preview(app, event->mouse_x, event->mouse_y, &redraw_needed, &hit)) != ERROR_NONE) return;
+    if (input_dispatch_record_output_error(app, app_handle_mouse_click_preview(app, event->mouse_x, event->mouse_y, &redraw_needed, &hit)) != ERROR_NONE) return;
     if (!hit) {
         return;
     }
@@ -143,8 +139,8 @@ void input_dispatch_handle_mouse_double_click_preview(PixelTermApp *app, const I
     if (app->return_to_mode == RETURN_MODE_PREVIEW_VIRTUAL) {
         app->return_to_mode = RETURN_MODE_PREVIEW;
     }
-    if (record_output_error(app, app_transition_mode(app, APP_MODE_SINGLE)) != ERROR_NONE) return;
-    record_output_error(app, app_render_current_image(app));
+    if (input_dispatch_record_output_error(app, app_transition_mode(app, APP_MODE_SINGLE)) != ERROR_NONE) return;
+    input_dispatch_record_output_error(app, app_render_current_image(app));
 }
 
 void input_dispatch_handle_mouse_double_click_book_preview(PixelTermApp *app, const InputEvent *event) {
@@ -155,24 +151,24 @@ void input_dispatch_handle_mouse_double_click_book_preview(PixelTermApp *app, co
     if (!hit) {
         return;
     }
-    if (record_output_error(app, app_enter_book_page(app, app->book.preview_selected)) == ERROR_NONE) {
-        record_output_error(app, app_render_book_page(app));
+    if (input_dispatch_record_output_error(app, app_enter_book_page(app, app->book.preview_selected)) == ERROR_NONE) {
+        input_dispatch_record_output_error(app, app_render_book_page(app));
     }
 }
 
 void input_dispatch_handle_mouse_double_click_file_manager(PixelTermApp *app, const InputEvent *event) {
     app->input.file_manager_click.pending = FALSE;
-    ErrorCode err = record_output_error(app, app_file_manager_enter_at_position(app, event->mouse_x, event->mouse_y));
+    ErrorCode err = input_dispatch_record_output_error(app, app_file_manager_enter_at_position(app, event->mouse_x, event->mouse_y));
     if (err == ERROR_NONE && app_is_file_manager_mode(app)) {
-        record_output_error(app, app_render_file_manager(app));
+        input_dispatch_record_output_error(app, app_render_file_manager(app));
     }
 }
 
 void input_dispatch_handle_mouse_double_click_book(PixelTermApp *app, const InputEvent *event) {
     (void)event;
     app->input.single_click.pending = FALSE;
-    if (record_output_error(app, app_enter_book_preview(app)) == ERROR_NONE) {
-        record_output_error(app, app_render_book_preview(app));
+    if (input_dispatch_record_output_error(app, app_enter_book_preview(app)) == ERROR_NONE) {
+        input_dispatch_record_output_error(app, app_render_book_preview(app));
     }
 }
 
@@ -207,9 +203,9 @@ void input_dispatch_handle_mouse_scroll_preview(PixelTermApp *app, const InputEv
         app_preview_page_move(app, 1);
     }
     if (app->preview.scroll != old_scroll) {
-        record_output_error(app, app_render_preview_grid(app));
+        input_dispatch_record_output_error(app, app_render_preview_grid(app));
     } else if (app->preview.selected != old_selected) {
-        record_output_error(app, app_render_preview_selection_change(app, old_selected));
+        input_dispatch_record_output_error(app, app_render_preview_selection_change(app, old_selected));
     }
 }
 
@@ -221,7 +217,7 @@ void input_dispatch_handle_mouse_scroll_book_preview(PixelTermApp *app, const In
         app_book_preview_scroll_pages(app, 1);
     }
     if (app->book.preview_scroll != old_scroll) {
-        record_output_error(app, app_render_book_preview(app));
+        input_dispatch_record_output_error(app, app_render_book_preview(app));
     }
 }
 
@@ -234,7 +230,7 @@ void input_dispatch_handle_mouse_scroll_file_manager(PixelTermApp *app, const In
         app_file_manager_down(app);
     }
     if (app->file_manager.selected_entry != old_selected || app->file_manager.scroll_offset != old_scroll) {
-        record_output_error(app, app_render_file_manager(app));
+        input_dispatch_record_output_error(app, app_render_file_manager(app));
     }
 }
 

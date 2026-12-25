@@ -209,6 +209,7 @@ TEST_MEDIA_LINK_OBJECTS = $(OBJDIR)/gif_player.o $(OBJDIR)/media_buffer.o $(OBJD
 		$(OBJDIR)/video_player_layout.o $(OBJDIR)/video_player_playback.o \
 		$(OBJDIR)/video_player_seek.o $(OBJDIR)/video_player.o
 TEST_INPUT_LINK_OBJECTS = $(OBJDIR)/input.o $(OBJDIR)/input_dispatch_pending_clicks.o \
+		$(OBJDIR)/input_dispatch_helpers.o \
 		$(OBJDIR)/input_dispatch_delete.o $(OBJDIR)/input_dispatch_core.o \
 		$(OBJDIR)/input_dispatch_key_single.o $(OBJDIR)/input_dispatch_key_book.o \
 		$(OBJDIR)/input_dispatch_key_file_manager.o $(OBJDIR)/input_dispatch_mouse_modes.o
