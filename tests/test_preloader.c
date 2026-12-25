@@ -560,6 +560,9 @@ static void test_cache_ref_survives_eviction(void) {
     g_assert_true(graphics);
     preloader_cache_take(p, "c", g_string_new("c"), 1, 1, FALSE, 10, 5, sig);
     g_assert_null(preloader_get_cached_image(p, "b", 10, 5));
+    preloader_cache_take(p, "d", g_string_new("d"), 1, 1, FALSE, 10, 5, sig);
+    g_assert_null(preloader_get_cached_image(p, "a", 10, 5));
+    g_assert_cmpmem(g_bytes_get_data(ref, NULL), g_bytes_get_size(ref), "a\0b", 3);
     preloader_cache_take(p, "a", g_string_new("replacement"), 1, 1, FALSE, 10, 5, sig);
     preloader_cache_clear(p);
     preloader_destroy(p);

@@ -164,6 +164,7 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
     GQueue deferred_events = G_QUEUE_INIT;
     gint last_term_width = 0, last_term_height = 0;
     gboolean resize_pending = FALSE;
+    gint64 resize_settle_deadline_us = 0;
     gint64 output_blocked_since_us = 0;
     // Initialize terminal size tracking
     last_term_width = input_handler->terminal_width;
@@ -251,12 +252,18 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
                 break;
             }
             resize_pending = TRUE;
-            main_wait_for_activity(input_handler, g_get_monotonic_time() + 100000, TRUE);
+            resize_settle_deadline_us = g_get_monotonic_time() + 100000;
+            main_wait_for_activity(input_handler, resize_settle_deadline_us, FALSE);
             continue;
         }
 
         if (resize_pending) {
+            if (g_get_monotonic_time() < resize_settle_deadline_us) {
+                main_wait_for_activity(input_handler, resize_settle_deadline_us, FALSE);
+                continue;
+            }
             resize_pending = FALSE;
+            resize_settle_deadline_us = 0;
             gboolean resume_video_after_resize = app->video_was_playing_before_resize;
             app->video_was_playing_before_resize = FALSE;
             get_terminal_size(&app->term_width, &app->term_height);

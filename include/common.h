@@ -277,6 +277,16 @@ void get_terminal_size_pixels(gint *width, gint *height, gint *pixel_width, gint
  * @param cell_height A pointer to an integer where the cell height (in pixels) will be stored.
  */
 void get_terminal_cell_geometry(gint *cell_width, gint *cell_height);
+/**
+ * @brief Retrieves terminal cell dimensions and aspect ratio from one cached size query.
+ *
+ * Any output pointer may be NULL. Falls back to default metrics when pixel dimensions
+ * are unavailable or invalid.
+ *
+ * @param cell_width A pointer to receive the cell width in pixels, or NULL.
+ * @param cell_height A pointer to receive the cell height in pixels, or NULL.
+ * @param aspect_ratio A pointer to receive the cell width/height ratio, or NULL.
+ */
 void get_terminal_cell_metrics(gint *cell_width, gint *cell_height, gdouble *aspect_ratio);
 /**
  * @brief Calculates the aspect ratio of a single terminal character cell.

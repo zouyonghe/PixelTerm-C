@@ -731,18 +731,34 @@ static void test_main_event_wait(gconstpointer data) {
 static void test_signal_wakes_main_poll(void) {
     int pipefd[2];
     g_assert_cmpint(pipe(pipefd), ==, 0);
+    g_assert_cmpint(fcntl(pipefd[0], F_SETFL, O_NONBLOCK), ==, 0);
+    g_assert_cmpint(fcntl(pipefd[1], F_SETFL, O_NONBLOCK), ==, 0);
     int saved_wake_fd = g_signal_wake_fd;
+    int saved_read_fd = g_signal_read_fd;
     g_signal_wake_fd = pipefd[1];
+    g_signal_read_fd = pipefd[0];
     g_terminate_requested = 0;
+
+    InputHandler handler = {0};
     signal_handler(SIGWINCH);
     g_assert_false(g_terminate_requested);
+    gint64 start_us = g_get_monotonic_time();
+    main_wait_for_activity(&handler, start_us + 2 * G_TIME_SPAN_SECOND, FALSE);
+    gint64 elapsed_us = g_get_monotonic_time() - start_us;
+    g_assert_cmpint(elapsed_us, <, 500000);
+    unsigned char byte = 0;
+    errno = 0;
+    g_assert_cmpint(read(pipefd[0], &byte, 1), ==, -1);
+    g_assert_cmpint(errno, ==, EAGAIN);
+
     signal_handler(SIGTERM);
-    g_signal_wake_fd = saved_wake_fd;
-    close(pipefd[1]);
-    unsigned char wake[2];
-    g_assert_cmpint(read(pipefd[0], wake, sizeof(wake)), ==, 2);
     g_assert_cmpint(g_last_signal, ==, SIGTERM);
     g_assert_true(g_terminate_requested);
+    g_assert_cmpint(read(pipefd[0], &byte, 1), ==, 1);
+
+    g_signal_wake_fd = saved_wake_fd;
+    g_signal_read_fd = saved_read_fd;
+    close(pipefd[1]);
     close(pipefd[0]);
     g_terminate_requested = g_last_signal = 0;
 }

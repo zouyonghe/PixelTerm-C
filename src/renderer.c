@@ -173,7 +173,6 @@ static guint8 *renderer_apply_adjustments_copy(const guint8 *pixel_data,
     if (!adjusted) {
         return NULL;
     }
-    memcpy(adjusted, pixel_data, buffer_size);
 
     guint8 lut[256];
     if (apply_gamma) {
@@ -184,24 +183,35 @@ static guint8 *renderer_apply_adjustments_copy(const guint8 *pixel_data,
         }
     }
 
+    gsize row_bytes = (gsize)width * (gsize)n_channels;
+    gsize trailing_pad = (gsize)rowstride - row_bytes;
     for (gint y = 0; y < height; y++) {
-        guint8 *row = adjusted + ((gsize)y * (gsize)rowstride);
+        const guint8 *src_row = pixel_data + ((gsize)y * (gsize)rowstride);
+        guint8 *dst_row = adjusted + ((gsize)y * (gsize)rowstride);
         for (gint x = 0; x < width; x++) {
-            guint8 *px = row + (gsize)x * (gsize)n_channels;
-            if (apply_gamma) {
-                px[0] = lut[px[0]];
-                px[1] = lut[px[1]];
-                px[2] = lut[px[2]];
+            const guint8 *src_px = src_row + (gsize)x * (gsize)n_channels;
+            guint8 *dst_px = dst_row + (gsize)x * (gsize)n_channels;
+            guint8 r8 = apply_gamma ? lut[src_px[0]] : src_px[0];
+            guint8 g8 = apply_gamma ? lut[src_px[1]] : src_px[1];
+            guint8 b8 = apply_gamma ? lut[src_px[2]] : src_px[2];
+            if (apply_vivid) {
+                double r = r8;
+                double g = g8;
+                double b = b8;
+                double luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                r8 = renderer_clamp_channel(luma + (r - luma) * 1.18);
+                g8 = renderer_clamp_channel(luma + (g - luma) * 1.18);
+                b8 = renderer_clamp_channel(luma + (b - luma) * 1.18);
             }
-            if (!apply_vivid) continue;
-            double r = px[0];
-            double g = px[1];
-            double b = px[2];
-            double luma = 0.299 * r + 0.587 * g + 0.114 * b;
-
-            px[0] = renderer_clamp_channel(luma + (r - luma) * 1.18);
-            px[1] = renderer_clamp_channel(luma + (g - luma) * 1.18);
-            px[2] = renderer_clamp_channel(luma + (b - luma) * 1.18);
+            dst_px[0] = r8;
+            dst_px[1] = g8;
+            dst_px[2] = b8;
+            for (gint c = 3; c < n_channels; c++) {
+                dst_px[c] = src_px[c];
+            }
+        }
+        if (trailing_pad > 0) {
+            memset(dst_row + row_bytes, 0, trailing_pad);
         }
     }
 
