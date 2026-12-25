@@ -5,6 +5,7 @@
 
 #include "gif_player.h"
 #include "kitty_graphics.h"
+#include "media_playback.h"
 #include "process_env.h"
 #include "render_profile_fixture.h"
 #include "terminal_output.h"
@@ -1267,7 +1268,25 @@ static void test_real_gif_upload_trailing_control(void) {
     pixelterm_env_reset_for_test();
 }
 
+static void exercise_gif_playback(gpointer data) {
+    MediaPlayback gif = media_playback_for_gif(data);
+    g_assert_true(gif.vtable->has_media(gif.player));
+    g_assert_cmpint(gif.vtable->play(gif.player), ==, ERROR_NONE);
+    g_assert_true(gif.vtable->is_playing(gif.player));
+    g_assert_cmpint(gif.vtable->pause(gif.player), ==, ERROR_NONE);
+    g_assert_false(gif.vtable->is_playing(gif.player));
+    g_assert_false(gif.vtable->has_ended(gif.player));
+    g_assert_cmpint(gif.vtable->play(gif.player), ==, ERROR_NONE);
+    g_assert_true(gif.vtable->is_playing(gif.player));
+    media_playback_teardown(gif);
+}
+
+static void test_gif_playback_controls(void) {
+    g_free(capture_output(exercise_gif_playback, software_test_player()));
+}
+
 void register_gif_player_tests(void) {
+    g_test_add_func("/gif_player/playback/controls", test_gif_playback_controls);
     g_test_add_func("/gif_player/profile", test_gif_player_profile);
     g_test_add_func("/gif_player/regression/preload_pause_snapshot", test_real_gif_pause_during_preload);
     g_test_add_func("/gif_player/regression/software_resume_clock", test_real_gif_resume_software_clock);
