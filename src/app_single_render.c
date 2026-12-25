@@ -1,5 +1,6 @@
 #include "app.h"
 #include "app_media_session.h"
+#include "media_playback.h"
 #include "renderer.h"
 #include "preloader.h"
 #include "media_utils.h"
@@ -17,13 +18,37 @@
 static const AppSingleRenderTestHooks *app_single_render_test_hooks = NULL;
 enum { VIDEO_TIMELINE_ROWS = 2 };
 
+GdkPixbuf *app_get_zoom_source(PixelTermApp *app, const char *filepath) {
+    if (!app || !filepath) {
+        return NULL;
+    }
+    PreloadFileSignature signature = preload_file_signature(filepath);
+    if (!signature.valid ||
+        !preload_signature_equal(&app->image_source_cache_signature, &signature) ||
+        g_strcmp0(app->image_source_cache_path, filepath) != 0) {
+        g_clear_object(&app->image_source_cache);
+        g_clear_pointer(&app->image_source_cache_path, g_free);
+        app->image_source_cache_signature = (PreloadFileSignature){0};
+    }
+    if (!app->image_source_cache) {
+        GError *error = NULL;
+        app->image_source_cache = pixbuf_utils_load_from_stream(filepath, &error);
+        g_clear_error(&error);
+        if (app->image_source_cache) {
+            app->image_source_cache_path = g_strdup(filepath);
+            app->image_source_cache_signature = signature;
+        }
+    }
+    return app->image_source_cache;
+}
+
 static void app_print_video_footer(PixelTermApp *app) {
     const HelpSegment segments[] = {
         {"←/→", "Seek"}, {"Space", "Pause/Play"}, {"F", "FPS"}, {"P", "Protocol"},
         {"+/-", "Scale"}, {"Enter", "Preview"}, {"TAB", "Toggle"},
         {"?", "Help"}, {"r", "Delete"}, {"~", "Zen"}, {"ESC", "Exit"}
     };
-    printf("\033[%d;1H\033[2K", app->term_height);
+    terminal_output_printf("\033[%d;1H\033[2K", app->term_height);
     ui_print_centered_help_line(app->term_height, app->term_width, segments, G_N_ELEMENTS(segments));
 }
 
@@ -53,7 +78,7 @@ ErrorCode app_update_video_progress(PixelTermApp *app) {
             app->video_progress_filled_cells == filled) return ERROR_NONE;
     }
     gint time_row = bar_row + 1;
-    printf("\033[%d;1H\033[2K\033[%d;1H\033[2K", bar_row, time_row);
+    terminal_output_printf("\033[%d;1H\033[2K\033[%d;1H\033[2K", bar_row, time_row);
     if (visible) {
         gint64 current_s = position / 1000, total_s = duration / 1000;
         GString *line = g_string_new(NULL);
@@ -64,16 +89,18 @@ ErrorCode app_update_video_progress(PixelTermApp *app) {
                                    total_s / 60, total_s % 60);
             if (cells > 0) {
                 gint column = (app->term_width - cells - 2) / 2 + 1;
-                printf("\033[%d;%dH[\033[1;36m", bar_row, column);
-                for (gint i = 0; i < filled; i++) putchar('=');
-                fputs("\033[90m", stdout);
-                for (gint i = filled; i < cells; i++) putchar('-');
-                fputs("\033[0m]", stdout);
+                terminal_output_printf("\033[%d;%dH[\033[1;36m", bar_row, column);
+                for (gint i = 0; i < filled; i++)
+                    terminal_output_putc('=');
+                terminal_output_printf("\033[90m");
+                for (gint i = filled; i < cells; i++)
+                    terminal_output_putc('-');
+                terminal_output_printf("\033[0m]");
             }
         }
         g_string_truncate(line, MIN(line->len, (gsize)app->term_width - 1));
         gint time_column = (app->term_width - (gint)line->len) / 2 + 1;
-        printf("\033[%d;%dH\033[1;36m%s\033[0m", time_row, time_column, line->str);
+        terminal_output_printf("\033[%d;%dH\033[1;36m%s\033[0m", time_row, time_column, line->str);
         g_string_free(line, TRUE);
     }
     app->video_progress_drawn = visible;
@@ -120,7 +147,7 @@ static ErrorCode app_render_single_placeholder(PixelTermApp *app, const gchar *f
     get_terminal_size(&app->term_width, &app->term_height);
 
     if (!ui_begin_sync_update()) return ERROR_OUTPUT_IO;
-    printf("\033[H\033[0m");
+    terminal_output_printf("\033[H\033[0m");
 
     ui_render_centered_row(1, app->term_width, "Image View", NULL);
     ui_render_centered_row(2, app->term_width, "", NULL);
@@ -157,7 +184,7 @@ static ErrorCode app_render_single_placeholder(PixelTermApp *app, const gchar *f
             {"~", "Zen"},
             {"ESC", "Exit"}
         };
-        printf("\033[%d;1H\033[2K", app->term_height);
+        terminal_output_printf("\033[%d;1H\033[2K", app->term_height);
         ui_print_centered_help_line(app->term_height, app->term_width, segments, G_N_ELEMENTS(segments));
     }
 
@@ -352,25 +379,14 @@ ErrorCode app_render_help_overlay(PixelTermApp *app) {
     return ui_render_panel(app->term_width, app->term_height, &panel);
 }
 
-static void app_apply_info_overlay_render_mode(const PixelTermApp *app, RenderProfile *profile) {
-    if (!app || (!app->info_visible && !app->help_visible)) {
-        return;
-    }
-    if (profile) {
-        profile->protocol = RENDER_PROTOCOL_TEXT;
-    }
-}
+typedef enum { FRAME_STILL, FRAME_ZOOM, FRAME_ANIMATION, FRAME_VIDEO, FRAME_PENDING } FrameSource;
 
-static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
-    if (!app || !app_has_images(app)) {
-        return ERROR_INVALID_IMAGE;
-    }
-    if (!terminal_output_flush()) return ERROR_OUTPUT_IO;
+typedef struct {
+    gint width, height;
+    gint top_row, area_height;
+} FrameLayout;
 
-    const gchar *filepath = app_get_current_filepath(app);
-    if (!filepath) {
-        return ERROR_FILE_NOT_FOUND;
-    }
+static ErrorCode app_select_media(PixelTermApp *app, const gchar *filepath, FrameSource *source) {
     if (app->help_visible && !app_help_overlay_can_render(app->term_width, app->term_height)) {
         app->help_visible = FALSE;
     }
@@ -415,23 +431,18 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
                                                  app->gif_player);
     }
 
+    *source = is_video ? FRAME_VIDEO : gif_is_animated ? FRAME_ANIMATION : FRAME_STILL;
     MediaKind active_kind = MEDIA_KIND_IMAGE;
-    if (is_video) {
-        active_kind = MEDIA_KIND_VIDEO;
-    } else if (is_animated_image) {
-        active_kind = MEDIA_KIND_ANIMATED_IMAGE;
+    if (!app->info_visible && !app->help_visible) {
+        if (is_video)
+            active_kind = MEDIA_KIND_VIDEO;
+        else if (is_animated_image)
+            active_kind = MEDIA_KIND_ANIMATED_IMAGE;
     }
-    gboolean overlay_visible = app->info_visible || app->help_visible;
-    if (overlay_visible && active_kind == MEDIA_KIND_ANIMATED_IMAGE) {
-        active_kind = MEDIA_KIND_IMAGE;
-    }
-    if (overlay_visible && active_kind == MEDIA_KIND_VIDEO) {
-        active_kind = MEDIA_KIND_IMAGE;
-    }
-    gboolean leaving_timeline = !is_video && app->video_progress_drawn;
-    ErrorCode stopped = app_media_stop_inactive_players(app, active_kind);
-    if (stopped != ERROR_NONE) return stopped;
+    return app_media_stop_inactive_players(app, active_kind);
+}
 
+static FrameLayout app_frame_layout(PixelTermApp *app, gboolean is_video) {
     gint target_width = 0, target_height = 0;
     app_get_image_target_dimensions(app, &target_width, &target_height);
     if (is_video && target_height > VIDEO_TIMELINE_ROWS) target_height -= VIDEO_TIMELINE_ROWS;
@@ -471,34 +482,56 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
         app->image_pan_y = 0.0;
     }
 
+    return (FrameLayout){.width = target_width,
+                         .height = target_height,
+                         .area_height = image_area_height,
+                         .top_row = ui_single_view_content_top_row(app)};
+}
+
+static FrameSource app_select_frame(PixelTermApp *app, const gchar *filepath, FrameSource source,
+                                    const FrameLayout *layout, gboolean leaving_timeline) {
+    if (source == FRAME_STILL && app->image_zoom > 1.0 + 0.001)
+        source = FRAME_ZOOM;
     gboolean async_request = app->async.render_request;
     app->async.render_request = FALSE;
-    gboolean use_zoom = (!is_video && !gif_is_animated && image_zoom > 1.0 + 0.001);
-    if (!app->async.render_force_sync &&
-        async_request && !leaving_timeline &&
-        app->preloader &&
-        app->preload_enabled &&
-        !is_video &&
-        !gif_is_animated &&
-        !use_zoom) {
+    if (source == FRAME_STILL && !app->async.render_force_sync && async_request &&
+        !leaving_timeline && app->preloader && app->preload_enabled) {
         gint cached_width = 0, cached_height = 0;
-        if (!preloader_get_cached_image_dimensions(app->preloader, filepath, target_width, target_height,
-                                                   &cached_width, &cached_height)) {
-            app_queue_async_render(app, filepath, target_width, target_height);
-            return app_render_single_placeholder(app, filepath);
+        if (!preloader_get_cached_image_dimensions(app->preloader, filepath, layout->width,
+                                                   layout->height, &cached_width, &cached_height)) {
+            app_queue_async_render(app, filepath, layout->width, layout->height);
+            return FRAME_PENDING;
         }
     }
-    if (app->async.render_force_sync) {
-        app->async.render_force_sync = FALSE;
-    }
+    app->async.render_force_sync = FALSE;
     if (app->async.image_pending &&
         app->async.image_index == app->current_index &&
         g_strcmp0(app->async.image_path, filepath) == 0) {
         app_clear_async_render_state(app);
     }
+    return source;
+}
 
-    // Title + index area (single image view)
-    gint image_area_top_row = ui_single_view_content_top_row(app); // Keep layout stable even in Zen (UI hidden)
+static ErrorCode app_prepare_gif_layout(PixelTermApp *app, const FrameLayout *layout,
+                                        FrameSource source) {
+    if (!app->gif_player)
+        return ERROR_NONE;
+    if (source == FRAME_ANIMATION && !app->info_visible && !app->help_visible &&
+        gif_player_is_playing(app->gif_player)) {
+        ErrorCode cleanup_error = gif_player_prepare_for_redraw(app->gif_player);
+        if (cleanup_error != ERROR_NONE)
+            return cleanup_error;
+    }
+    return gif_player_set_render_area(app->gif_player, app->term_width, app->term_height,
+                                      layout->top_row, layout->height, layout->width,
+                                      layout->height);
+}
+
+static void app_output_frame_header(PixelTermApp *app, const FrameLayout *layout, gboolean is_video,
+                                    gboolean leaving_timeline) {
+    gint image_area_top_row = layout->top_row;
+    gint image_area_height = layout->area_height;
+    gint target_height = layout->height;
     gint image_render_top_row = image_area_top_row;
     if (is_video && target_height > 0 && image_area_height > target_height) {
         gint vpad = (image_area_height - target_height) / 2;
@@ -506,29 +539,13 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
             image_render_top_row += vpad;
         }
     }
-
-    if (app->gif_player) {
-        if (gif_is_animated && !overlay_visible && gif_player_is_playing(app->gif_player)) {
-            ErrorCode cleanup_error = gif_player_prepare_for_redraw(app->gif_player);
-            if (cleanup_error != ERROR_NONE) return cleanup_error;
-        }
-        ErrorCode layout_error = gif_player_set_render_area(app->gif_player,
-            app->term_width, app->term_height, image_area_top_row, target_height,
-            target_width, target_height);
-        if (layout_error != ERROR_NONE) return layout_error;
-    }
-    if (!APP_SINGLE_RENDER_CALL(ui_begin_sync_update, ui_begin_sync_update)) return ERROR_OUTPUT_IO;
-    if (!APP_SINGLE_RENDER_CALL(ui_clear_kitty_images, ui_clear_kitty_images, app)) {
-        /* The owner retains sync-end until recovery; do not retry output here. */
-        APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-        return ERROR_OUTPUT_IO;
-    }
     // Clear screen and reset terminal state
-    gboolean allow_partial_clear = app && !leaving_timeline && app->suppress_full_clear && !app->needs_screen_clear &&
-                                   !app->info_visible && !app->help_visible;
+    gboolean allow_partial_clear = !leaving_timeline && app->suppress_full_clear &&
+                                   !app->needs_screen_clear && !app->info_visible &&
+                                   !app->help_visible;
     if (allow_partial_clear) {
         app->suppress_full_clear = FALSE;
-        printf("\033[H\033[0m");
+        terminal_output_printf("\033[H\033[0m");
         if (app->ui_text_hidden) {
             APP_SINGLE_RENDER_CALL(ui_clear_single_view_lines, ui_clear_single_view_lines, app);
         }
@@ -539,19 +556,13 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
             APP_SINGLE_RENDER_CALL(ui_clear_area, ui_clear_area, app, row - VIDEO_TIMELINE_ROWS + 1, VIDEO_TIMELINE_ROWS);
         }
     } else {
-        if (app) {
-            app->suppress_full_clear = FALSE;
-        }
+        app->suppress_full_clear = FALSE;
         APP_SINGLE_RENDER_CALL(ui_clear_screen_for_refresh, ui_clear_screen_for_refresh, app);
         app->needs_screen_clear = FALSE;
     }
     if (app->video_player) {
-        video_player_set_render_area(app->video_player,
-                                     app->term_width,
-                                     app->term_height,
-                                     image_render_top_row,
-                                     target_height,
-                                     target_width,
+        video_player_set_render_area(app->video_player, app->term_width, app->term_height,
+                                     image_render_top_row, target_height, layout->width,
                                      target_height);
         video_player_set_show_stats(app->video_player,
                                     app->show_fps && !app->ui_text_hidden);
@@ -569,433 +580,403 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
         g_snprintf(idx_text, sizeof(idx_text), "%d/%d", current, total);
         ui_render_centered_row(3, app->term_width, idx_text, NULL);
     }
+}
 
-    if (is_video) {
-        gint effective_width = target_width > 0 ? target_width : app->term_width;
-        if (effective_width > app->term_width) {
-            effective_width = app->term_width;
-        }
-        if (effective_width < 0) {
-            effective_width = 0;
-        }
-        gint left_pad = (app->term_width > effective_width) ? (app->term_width - effective_width) / 2 : 0;
-        if (left_pad < 0) left_pad = 0;
-
-        if (filepath && !app->ui_text_hidden) {
-            gchar *basename = g_path_get_basename(filepath);
-            gchar *safe_basename = sanitize_for_terminal(basename);
-            if (safe_basename) {
-                gint max_width = ui_filename_max_width(app);
-                if (max_width <= 0) {
-                    max_width = app->term_width;
-                }
-                gchar *display_name = truncate_utf8_middle_keep_suffix(safe_basename, max_width);
-                gint filename_len = utf8_display_width(display_name);
-                gint image_center_col = effective_width / 2;
-                gint filename_start_col = left_pad + image_center_col - filename_len / 2;
-                if (filename_start_col < 0) filename_start_col = 0;
-                if (filename_start_col + filename_len > app->term_width) {
-                    filename_start_col = app->term_width - filename_len;
-                }
-                if (filename_start_col < 0) filename_start_col = 0;
-                gint filename_row = (app->term_height >= 3) ? (app->term_height - 2) : 1;
-                printf("\033[%d;1H\033[2K", filename_row);
-                printf("\033[%d;%dH", filename_row, filename_start_col + 1);
-                printf("\033[34m%s\033[0m", display_name);
-                g_free(display_name);
-                g_free(safe_basename);
-                g_free(basename);
+static void app_output_frame_filename(const PixelTermApp *app, const gchar *filepath,
+                                      gint effective_width, gint left_pad) {
+    if (!app->ui_text_hidden) {
+        gchar *basename = g_path_get_basename(filepath);
+        gchar *safe_basename = sanitize_for_terminal(basename);
+        if (safe_basename) {
+            gint max_width = ui_filename_max_width(app);
+            if (max_width <= 0)
+                max_width = app->term_width;
+            gchar *display_name = truncate_utf8_middle_keep_suffix(safe_basename, max_width);
+            gint filename_len = utf8_display_width(display_name);
+            gint filename_start_col = left_pad + effective_width / 2 - filename_len / 2;
+            if (filename_start_col < 0)
+                filename_start_col = 0;
+            if (filename_start_col + filename_len > app->term_width) {
+                filename_start_col = app->term_width - filename_len;
             }
+            if (filename_start_col < 0)
+                filename_start_col = 0;
+            gint filename_row = (app->term_height >= 3) ? (app->term_height - 2) : 1;
+            terminal_output_printf("\033[%d;1H\033[2K", filename_row);
+            terminal_output_printf("\033[%d;%dH", filename_row, filename_start_col + 1);
+            terminal_output_printf("\033[34m%s\033[0m", display_name);
+            g_free(display_name);
+            g_free(safe_basename);
         }
-
-        if (app->term_height > 0 && !app->ui_text_hidden) app_print_video_footer(app);
-        app->video_progress_active = !overlay_visible && app->video_player != NULL;
-        app->video_progress_drawn = FALSE;
-        app->video_progress_dirty = FALSE;
-
-        if (overlay_visible) {
-            ErrorCode overlay_error = app_render_info_overlay(app, filepath, image_area_top_row, target_height);
-            if (overlay_error == ERROR_NONE) overlay_error = app_render_help_overlay(app);
-            if (overlay_error != ERROR_NONE) {
-                APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-                return overlay_error;
-            }
-        } else if (app->video_player) {
-            ErrorCode play_result = app->preserve_media_pause_on_redraw ?
-                APP_SINGLE_RENDER_CALL(video_player_refresh_paused_frame, video_player_refresh_paused_frame, app->video_player) :
-                APP_SINGLE_RENDER_CALL(video_player_play, video_player_play, app->video_player);
-            app->needs_redraw = play_result != ERROR_NONE;
-            if (play_result != ERROR_NONE) {
-                APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-                if (play_result != ERROR_OUTPUT_IO) {
-                    fprintf(stderr, "Video playback failed: %s\n", error_code_to_string(play_result));
-                }
-                return play_result;
-            }
-        } else {
-            APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-            return ERROR_INVALID_IMAGE;
-        }
-
-        APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-        return terminal_output_flush() ? ERROR_NONE : ERROR_OUTPUT_IO;
+        g_free(basename);
     }
+}
 
-    // Check if image is already cached
-    GString *rendered = NULL;
-    gint image_width = 0;
-    gint image_height = 0;
-
-    if (gif_is_animated && app->gif_player && !overlay_visible) {
-        ErrorCode play_result = app->preserve_media_pause_on_redraw ?
-            APP_SINGLE_RENDER_CALL(gif_player_refresh_paused_frame, gif_player_refresh_paused_frame, app->gif_player) :
-            APP_SINGLE_RENDER_CALL(gif_player_play, gif_player_play, app->gif_player);
-        if (play_result == ERROR_OUTPUT_IO) {
-            APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-            return play_result;
-        }
-        if (play_result == ERROR_NONE) {
-            app->needs_redraw = FALSE;
-            rendered = g_string_new(NULL);
-            if (app->gif_player->renderer) {
-                APP_SINGLE_RENDER_CALL(renderer_get_rendered_dimensions,
-                                       renderer_get_rendered_dimensions,
-                                       app->gif_player->renderer,
-                                       &image_width,
-                                       &image_height);
-            }
-        }
-    }
-
-    if (!rendered && use_zoom) {
-        GError *load_error = NULL;
-        GdkPixbuf *pixbuf = pixbuf_utils_load_from_stream(filepath, &load_error);
-        if (!pixbuf) {
-            if (load_error) {
-                g_error_free(load_error);
-            }
-            ui_end_sync_update();
-            return ERROR_INVALID_IMAGE;
-        }
-
-        gint orig_w = gdk_pixbuf_get_width(pixbuf);
-        gint orig_h = gdk_pixbuf_get_height(pixbuf);
-        if (orig_w < 1) orig_w = 1;
-        if (orig_h < 1) orig_h = 1;
-
-        gdouble scale_w = (gdouble)app->image_viewport_px_w / (gdouble)orig_w;
-        gdouble scale_h = (gdouble)app->image_viewport_px_h / (gdouble)orig_h;
-        gdouble base_scale = scale_w < scale_h ? scale_w : scale_h;
-        if (!isfinite(base_scale) || base_scale <= 0.0) {
-            base_scale = 1.0;
-        }
-        gdouble desired_scale = base_scale * image_zoom;
-        gdouble scaled_w = (gdouble)orig_w * desired_scale;
-        gdouble scaled_h = (gdouble)orig_h * desired_scale;
-        const gdouble max_dim = 4096.0;
-        if (scaled_w > max_dim || scaled_h > max_dim) {
-            gdouble descale = scaled_w / max_dim;
-            gdouble descale_h = scaled_h / max_dim;
-            if (descale_h > descale) {
-                descale = descale_h;
-            }
-            if (descale > 1.0) {
-                desired_scale /= descale;
-                scaled_w = (gdouble)orig_w * desired_scale;
-                scaled_h = (gdouble)orig_h * desired_scale;
-            }
-        }
-
-        gint scaled_px_w = (gint)ceil(scaled_w);
-        gint scaled_px_h = (gint)ceil(scaled_h);
-        if (scaled_px_w < 1) scaled_px_w = 1;
-        if (scaled_px_h < 1) scaled_px_h = 1;
-
-        GdkPixbuf *scaled = gdk_pixbuf_scale_simple(pixbuf, scaled_px_w, scaled_px_h, GDK_INTERP_BILINEAR);
-        g_object_unref(pixbuf);
-        if (!scaled) {
-            ui_end_sync_update();
-            return ERROR_MEMORY_ALLOC;
-        }
-
-        gint crop_w = app->image_viewport_px_w;
-        gint crop_h = app->image_viewport_px_h;
-        if (crop_w < 1) crop_w = 1;
-        if (crop_h < 1) crop_h = 1;
-        if (crop_w > scaled_px_w) crop_w = scaled_px_w;
-        if (crop_h > scaled_px_h) crop_h = scaled_px_h;
-
-        gint max_pan_x = MAX(0, scaled_px_w - crop_w);
-        gint max_pan_y = MAX(0, scaled_px_h - crop_h);
-        if (app->image_pan_x < 0.0) app->image_pan_x = 0.0;
-        if (app->image_pan_y < 0.0) app->image_pan_y = 0.0;
-        if (app->image_pan_x > max_pan_x) app->image_pan_x = max_pan_x;
-        if (app->image_pan_y > max_pan_y) app->image_pan_y = max_pan_y;
-
-        gint crop_x = (gint)(app->image_pan_x + 0.5);
-        gint crop_y = (gint)(app->image_pan_y + 0.5);
-        if (crop_x < 0) crop_x = 0;
-        if (crop_y < 0) crop_y = 0;
-        if (crop_x > max_pan_x) crop_x = max_pan_x;
-        if (crop_y > max_pan_y) crop_y = max_pan_y;
-
-        GdkPixbuf *render_pixbuf = scaled;
-        if (crop_w < scaled_px_w || crop_h < scaled_px_h) {
-            render_pixbuf = gdk_pixbuf_new_subpixbuf(scaled, crop_x, crop_y, crop_w, crop_h);
-            if (!render_pixbuf) {
-                g_object_unref(scaled);
-                ui_end_sync_update();
-                return ERROR_MEMORY_ALLOC;
-            }
-        } else {
-            g_object_ref(render_pixbuf);
-        }
-
-        ImageRenderer *renderer = APP_SINGLE_RENDER_CALL(renderer_create, renderer_create);
-        if (!renderer) {
-            g_object_unref(render_pixbuf);
-            g_object_unref(scaled);
-            APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-            return ERROR_MEMORY_ALLOC;
-        }
-
-        RendererConfig config = {.max_width = target_width,
-                                 .max_height = target_height,
-                                 .preserve_aspect_ratio = TRUE,
-                                 .color_space = CHAFA_COLOR_SPACE_RGB,
-                                 .profile = app->render_profile,
-                                 .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-                                 .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
-        app_apply_info_overlay_render_mode(app, &config.profile);
-
-        ErrorCode error = APP_SINGLE_RENDER_CALL(renderer_initialize,
-                                                 renderer_initialize,
-                                                 renderer,
-                                                 &config);
-        if (error != ERROR_NONE) {
-            APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);
-            g_object_unref(render_pixbuf);
-            g_object_unref(scaled);
-            APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-            return error;
-        }
-
-        rendered = renderer_render_image_data(renderer,
-                                              gdk_pixbuf_get_pixels(render_pixbuf),
-                                              gdk_pixbuf_get_width(render_pixbuf),
-                                              gdk_pixbuf_get_height(render_pixbuf),
-                                              gdk_pixbuf_get_rowstride(render_pixbuf),
-                                              gdk_pixbuf_get_n_channels(render_pixbuf));
-        APP_SINGLE_RENDER_CALL(renderer_get_rendered_dimensions,
-                               renderer_get_rendered_dimensions,
-                               renderer,
-                               &image_width,
-                               &image_height);
-
-        APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);
-        g_object_unref(render_pixbuf);
-        g_object_unref(scaled);
-
-        if (!rendered) {
-            APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-            return ERROR_INVALID_IMAGE;
-        }
-    } else if (!rendered) {
-        if (app->preloader && app->preload_enabled && !app->info_visible && !app->help_visible) {
-            CachedImageData cached;
-            if (preloader_get_cached_image_details(app->preloader, filepath, target_width,
-                                                   target_height, &cached)) {
-                rendered = cached.rendered;
-                image_width = cached.width;
-                image_height = cached.height;
-            }
-        }
-
-        // If not in cache, render it normally
-        if (!rendered) {
-            // Create renderer
-            ImageRenderer *renderer = APP_SINGLE_RENDER_CALL(renderer_create, renderer_create);
-            if (!renderer) {
-                APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-                return ERROR_MEMORY_ALLOC;
-            }
-
-            // Configure renderer
-            RendererConfig config = {
-                .max_width = target_width,
-                .max_height = target_height,  // Normal: use almost full height, Info: reserve space
-                .preserve_aspect_ratio = TRUE,
-                .color_space = CHAFA_COLOR_SPACE_RGB,
-                .profile = app->render_profile,
-                .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
-                .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
-            app_apply_info_overlay_render_mode(app, &config.profile);
-
-            ErrorCode error = APP_SINGLE_RENDER_CALL(renderer_initialize,
-                                                     renderer_initialize,
-                                                     renderer,
-                                                     &config);
-            if (error != ERROR_NONE) {
-                APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);
-                APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-                return error;
-            }
-
-            // Render image
-            gboolean cacheable = app->preloader && app->preload_enabled &&
-                                 !app->info_visible && !app->help_visible;
-            PreloadFileSignature before = cacheable ? preload_file_signature(filepath)
-                                                     : (PreloadFileSignature){0};
-            rendered = APP_SINGLE_RENDER_CALL(renderer_render_image_file,
-                                              renderer_render_image_file,
-                                              renderer,
-                                              filepath);
-            if (!rendered) {
-                APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);
-                APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-                return ERROR_INVALID_IMAGE;
-            }
-
-            // Get rendered image dimensions
-            APP_SINGLE_RENDER_CALL(renderer_get_rendered_dimensions,
-                                   renderer_get_rendered_dimensions,
-                                   renderer,
-                                   &image_width,
-                                   &image_height);
-
-            // Add to cache if preloader is available
-            if (cacheable && before.valid) {
-                preloader_cache_add(app->preloader,
-                                    filepath,
-                                    rendered,
-                                    image_width,
-                                    image_height,
-                                    renderer_is_graphics_mode(renderer),
-                                    target_width,
-                                    target_height, before);
-            }
-
-            APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);
-        }
-    }
-
-    // Determine effective width for centering
-    gint effective_width = image_width > 0 ? image_width : target_width;
+static ErrorCode app_render_video_frame(PixelTermApp *app, const gchar *filepath,
+                                        const FrameLayout *layout) {
+    gboolean overlay_visible = app->info_visible || app->help_visible;
+    gint target_width = layout->width;
+    gint effective_width = target_width > 0 ? target_width : app->term_width;
     if (effective_width > app->term_width) {
         effective_width = app->term_width;
     }
     if (effective_width < 0) {
         effective_width = 0;
     }
-    gint left_pad = (app->term_width > effective_width) ? (app->term_width - effective_width) / 2 : 0;
-    if (left_pad < 0) left_pad = 0;
+    gint left_pad =
+        (app->term_width > effective_width) ? (app->term_width - effective_width) / 2 : 0;
+    if (left_pad < 0)
+        left_pad = 0;
 
-    // Vertically center the rendered image inside the image area
-    gint image_top_row = image_area_top_row;
-    if (target_height > 0 && image_height > 0 && image_height < target_height) {
-        gint vpad = (target_height - image_height) / 2;
-        if (vpad < 0) vpad = 0;
-        image_top_row = image_area_top_row + vpad;
+    app_output_frame_filename(app, filepath, effective_width, left_pad);
+    if (app->term_height > 0 && !app->ui_text_hidden)
+        app_print_video_footer(app);
+    app->video_progress_active = !overlay_visible && app->video_player != NULL;
+    app->video_progress_drawn = FALSE;
+    app->video_progress_dirty = FALSE;
+
+    if (overlay_visible) {
+        ErrorCode error = app_render_info_overlay(app, filepath, layout->top_row, layout->height);
+        return error == ERROR_NONE ? app_render_help_overlay(app) : error;
     }
-    if (app) {
-        gint stored_height = image_height > 0 ? image_height : (target_height > 0 ? target_height : 1);
-        app->last_render_top_row = image_top_row;
-        app->last_render_height = stored_height;
-        app->image_view_left_col = left_pad + 1;
-        app->image_view_top_row = image_top_row;
-        app->image_view_width = image_width > 0 ? image_width : effective_width;
-        app->image_view_height = stored_height;
+    if (!app->video_player)
+        return ERROR_INVALID_IMAGE;
+    MediaPlayback playback = media_playback_for_video(app->video_player);
+    ErrorCode play_result =
+        app->preserve_media_pause_on_redraw
+            ? APP_SINGLE_RENDER_CALL(video_player_refresh_paused_frame,
+                                     playback.vtable->refresh_paused_frame, playback.player)
+            : APP_SINGLE_RENDER_CALL(video_player_play, playback.vtable->play, playback.player);
+    app->needs_redraw = play_result != ERROR_NONE;
+    if (play_result != ERROR_NONE && play_result != ERROR_OUTPUT_IO)
+        fprintf(stderr, "Video playback failed: %s\n", error_code_to_string(play_result));
+    return play_result;
+}
+
+static ErrorCode app_load_zoom_image(PixelTermApp *app, const gchar *filepath, GdkPixbuf **result) {
+    GdkPixbuf *pixbuf = app_get_zoom_source(app, filepath);
+    if (!pixbuf) {
+        return ERROR_INVALID_IMAGE;
     }
 
-    gchar *pad_buffer = NULL;
-    if (left_pad > 0) {
-        pad_buffer = g_malloc(left_pad);
-        memset(pad_buffer, ' ', left_pad);
+    gint orig_w = gdk_pixbuf_get_width(pixbuf);
+    gint orig_h = gdk_pixbuf_get_height(pixbuf);
+    if (orig_w < 1) {
+        orig_w = 1;
+    }
+    if (orig_h < 1) {
+        orig_h = 1;
     }
 
-    const gchar *line_ptr = rendered->str;
+    gdouble scale_w = (gdouble)app->image_viewport_px_w / (gdouble)orig_w;
+    gdouble scale_h = (gdouble)app->image_viewport_px_h / (gdouble)orig_h;
+    gdouble base_scale = scale_w < scale_h ? scale_w : scale_h;
+    if (!isfinite(base_scale) || base_scale <= 0.0) {
+        base_scale = 1.0;
+    }
+    gdouble desired_scale = base_scale * app->image_zoom;
+    gdouble scaled_w = (gdouble)orig_w * desired_scale;
+    gdouble scaled_h = (gdouble)orig_h * desired_scale;
+    const gdouble max_dim = 4096.0;
+    if (scaled_w > max_dim || scaled_h > max_dim) {
+        gdouble descale = scaled_w / max_dim;
+        gdouble descale_h = scaled_h / max_dim;
+        if (descale_h > descale) {
+            descale = descale_h;
+        }
+        if (descale > 1.0) {
+            desired_scale /= descale;
+            scaled_w = (gdouble)orig_w * desired_scale;
+            scaled_h = (gdouble)orig_h * desired_scale;
+        }
+    }
+
+    gint scaled_px_w = (gint)ceil(scaled_w);
+    gint scaled_px_h = (gint)ceil(scaled_h);
+    if (scaled_px_w < 1) {
+        scaled_px_w = 1;
+    }
+    if (scaled_px_h < 1) {
+        scaled_px_h = 1;
+    }
+
+    gint crop_w = app->image_viewport_px_w;
+    gint crop_h = app->image_viewport_px_h;
+    if (crop_w < 1) {
+        crop_w = 1;
+    }
+    if (crop_h < 1) {
+        crop_h = 1;
+    }
+    if (crop_w > scaled_px_w) {
+        crop_w = scaled_px_w;
+    }
+    if (crop_h > scaled_px_h) {
+        crop_h = scaled_px_h;
+    }
+
+    gint max_pan_x = MAX(0, scaled_px_w - crop_w);
+    gint max_pan_y = MAX(0, scaled_px_h - crop_h);
+    if (app->image_pan_x < 0.0) {
+        app->image_pan_x = 0.0;
+    }
+    if (app->image_pan_y < 0.0) {
+        app->image_pan_y = 0.0;
+    }
+    if (app->image_pan_x > max_pan_x) {
+        app->image_pan_x = max_pan_x;
+    }
+    if (app->image_pan_y > max_pan_y) {
+        app->image_pan_y = max_pan_y;
+    }
+
+    gint crop_x = (gint)(app->image_pan_x + 0.5);
+    gint crop_y = (gint)(app->image_pan_y + 0.5);
+    if (crop_x < 0) {
+        crop_x = 0;
+    }
+    if (crop_y < 0) {
+        crop_y = 0;
+    }
+    if (crop_x > max_pan_x) {
+        crop_x = max_pan_x;
+    }
+    if (crop_y > max_pan_y) {
+        crop_y = max_pan_y;
+    }
+
+    *result = pixbuf_utils_scale_view(pixbuf, scaled_px_w, scaled_px_h, crop_x, crop_y, crop_w,
+                                      crop_h);
+    return *result ? ERROR_NONE : ERROR_MEMORY_ALLOC;
+}
+
+static ErrorCode app_render_still(PixelTermApp *app, const gchar *filepath,
+                                  const FrameLayout *layout, GdkPixbuf *zoom,
+                                  CachedImageData *image, GBytes **cached_bytes) {
+    gboolean cacheable =
+        !zoom && app->preloader && app->preload_enabled && !app->info_visible && !app->help_visible;
+    if (cacheable) {
+        GBytes *cached = preloader_ref_cached_image(app->preloader, filepath, layout->width,
+                                                    layout->height, &image->width, &image->height,
+                                                    &image->graphics_mode);
+        if (cached) {
+            *cached_bytes = cached;
+            return ERROR_NONE;
+        }
+    }
+
+    ImageRenderer *renderer = APP_SINGLE_RENDER_CALL(renderer_create, renderer_create);
+    if (!renderer)
+        return ERROR_MEMORY_ALLOC;
+    RendererConfig config = {.max_width = layout->width,
+                             .max_height = layout->height,
+                             .preserve_aspect_ratio = TRUE,
+                             .color_space = CHAFA_COLOR_SPACE_RGB,
+                             .profile = app->render_profile,
+                             .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
+                             .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
+    if (app->info_visible || app->help_visible)
+        config.profile.protocol = RENDER_PROTOCOL_TEXT;
+    ErrorCode error =
+        APP_SINGLE_RENDER_CALL(renderer_initialize, renderer_initialize, renderer, &config);
+    if (error != ERROR_NONE) {
+        APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);
+        return error;
+    }
+    PreloadFileSignature before =
+        cacheable ? preload_file_signature(filepath) : (PreloadFileSignature){0};
+    if (zoom) {
+        image->rendered = APP_SINGLE_RENDER_CALL(
+            renderer_render_image_data, renderer_render_image_data, renderer,
+            gdk_pixbuf_get_pixels(zoom), gdk_pixbuf_get_width(zoom), gdk_pixbuf_get_height(zoom),
+            gdk_pixbuf_get_rowstride(zoom), gdk_pixbuf_get_n_channels(zoom));
+    } else {
+        image->rendered = APP_SINGLE_RENDER_CALL(renderer_render_image_file,
+                                                 renderer_render_image_file, renderer, filepath);
+    }
+    if (image->rendered) {
+        APP_SINGLE_RENDER_CALL(renderer_get_rendered_dimensions, renderer_get_rendered_dimensions,
+                               renderer, &image->width, &image->height);
+        if (before.valid) {
+            preloader_cache_add(app->preloader, filepath, image->rendered, image->width,
+                                image->height, renderer_is_graphics_mode(renderer), layout->width,
+                                layout->height, before);
+        }
+    }
+    APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);
+    return image->rendered ? ERROR_NONE : ERROR_INVALID_IMAGE;
+}
+
+static ErrorCode app_render_image_frame(PixelTermApp *app, const gchar *filepath,
+                                        const FrameLayout *layout, FrameSource source,
+                                        CachedImageData *image, GBytes **cached_bytes) {
+    if (source == FRAME_ANIMATION && !app->info_visible && !app->help_visible) {
+        MediaPlayback playback = media_playback_for_gif(app->gif_player);
+        ErrorCode play_result =
+            app->preserve_media_pause_on_redraw
+                ? APP_SINGLE_RENDER_CALL(gif_player_refresh_paused_frame,
+                                         playback.vtable->refresh_paused_frame, playback.player)
+                : APP_SINGLE_RENDER_CALL(gif_player_play, playback.vtable->play, playback.player);
+        if (play_result == ERROR_OUTPUT_IO) {
+            return play_result;
+        }
+        if (play_result == ERROR_NONE) {
+            app->needs_redraw = FALSE;
+            image->rendered = g_string_new(NULL);
+            if (app->gif_player->renderer) {
+                APP_SINGLE_RENDER_CALL(renderer_get_rendered_dimensions,
+                                       renderer_get_rendered_dimensions, app->gif_player->renderer,
+                                       &image->width, &image->height);
+            }
+            return ERROR_NONE;
+        }
+        /* Non-output playback failures fall back to a still frame. */
+    }
+    GdkPixbuf *zoom = NULL;
+    if (source == FRAME_ZOOM) {
+        ErrorCode error = app_load_zoom_image(app, filepath, &zoom);
+        if (error != ERROR_NONE)
+            return error;
+    }
+    ErrorCode result = app_render_still(app, filepath, layout, zoom, image, cached_bytes);
+    if (zoom)
+        g_object_unref(zoom);
+    return result;
+}
+
+static ErrorCode app_output_still_frame(PixelTermApp *app, const gchar *filepath,
+                                        const FrameLayout *layout, const CachedImageData *image,
+                                        GBytes *cached_bytes) {
+    gint effective_width = image->width > 0 ? image->width : layout->width;
+    if (effective_width > app->term_width)
+        effective_width = app->term_width;
+    if (effective_width < 0)
+        effective_width = 0;
+    gint left_pad =
+        (app->term_width > effective_width) ? (app->term_width - effective_width) / 2 : 0;
+    if (left_pad < 0)
+        left_pad = 0;
+
+    gint image_top_row = layout->top_row;
+    if (layout->height > 0 && image->height > 0 && image->height < layout->height) {
+        gint vpad = (layout->height - image->height) / 2;
+        if (vpad < 0)
+            vpad = 0;
+        image_top_row = layout->top_row + vpad;
+    }
+    gint stored_height =
+        image->height > 0 ? image->height : (layout->height > 0 ? layout->height : 1);
+    app->last_render_top_row = image_top_row;
+    app->last_render_height = stored_height;
+    app->image_view_left_col = left_pad + 1;
+    app->image_view_top_row = image_top_row;
+    app->image_view_width = image->width > 0 ? image->width : effective_width;
+    app->image_view_height = stored_height;
+
+    gchar *pad_buffer = left_pad > 0 ? g_strnfill(left_pad, ' ') : NULL;
+    gsize frame_len = 0;
+    const gchar *frame_data = NULL;
+    if (cached_bytes) {
+        frame_data = g_bytes_get_data(cached_bytes, &frame_len);
+    } else if (image->rendered) {
+        frame_data = image->rendered->str;
+        frame_len = image->rendered->len;
+    }
+    const gchar *line_ptr = frame_data;
+    const gchar *frame_end = frame_data ? frame_data + frame_len : NULL;
     gint row = image_top_row;
-    while (line_ptr && *line_ptr) {
-        const gchar *newline = strchr(line_ptr, '\n');
-        gint line_len = newline ? (gint)(newline - line_ptr) : (gint)strlen(line_ptr);
-        printf("\033[%d;1H", row);
+    while (line_ptr && line_ptr < frame_end) {
+        const gchar *newline = memchr(line_ptr, '\n', (gsize)(frame_end - line_ptr));
+        gsize line_len =
+            newline ? (gsize)(newline - line_ptr) : (gsize)(frame_end - line_ptr);
+        terminal_output_printf("\033[%d;1H", row);
         if (left_pad > 0) {
-            fwrite(pad_buffer, 1, left_pad, stdout);
+            terminal_output_append(pad_buffer, left_pad);
         }
         if (line_len > 0) {
-            fwrite(line_ptr, 1, line_len, stdout);
+            terminal_output_append(line_ptr, line_len);
         }
-        if (!newline) {
+        if (!newline)
             break;
-        }
         line_ptr = newline + 1;
         row++;
     }
     g_free(pad_buffer);
 
-    ErrorCode overlay_error = app_render_info_overlay(app, filepath, image_area_top_row, target_height);
-    if (overlay_error == ERROR_NONE) overlay_error = app_render_help_overlay(app);
-    if (overlay_error != ERROR_NONE) {
-        APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-        g_string_free(rendered, TRUE);
+    ErrorCode overlay_error =
+        app_render_info_overlay(app, filepath, layout->top_row, layout->height);
+    if (overlay_error == ERROR_NONE)
+        overlay_error = app_render_help_overlay(app);
+    if (overlay_error != ERROR_NONE)
         return overlay_error;
-    }
 
-    // Calculate filename position relative to image center
-    if (filepath && !app->ui_text_hidden) {
-        gchar *basename = g_path_get_basename(filepath);
-        gchar *safe_basename = sanitize_for_terminal(basename);
-        if (safe_basename) {
-            gint max_width = ui_filename_max_width(app);
-            if (max_width <= 0) {
-                max_width = app->term_width;
-            }
-            gchar *display_name = truncate_utf8_middle_keep_suffix(safe_basename, max_width);
-            gint filename_len = utf8_display_width(display_name);
-            // Center filename relative to image width, but ensure it stays within terminal bounds
-            gint image_center_col = effective_width / 2;
-            gint filename_start_col = left_pad + image_center_col - filename_len / 2;
+    app_output_frame_filename(app, filepath, effective_width, left_pad);
 
-            // Ensure filename doesn't go beyond terminal bounds
-            if (filename_start_col < 0) filename_start_col = 0;
-            if (filename_start_col + filename_len > app->term_width) {
-                filename_start_col = app->term_width - filename_len;
-            }
-            if (filename_start_col < 0) filename_start_col = 0;
-
-            // Keep filename on the third-to-last line to keep it outside the image area
-            gint filename_row = (app->term_height >= 3) ? (app->term_height - 2) : 1;
-            printf("\033[%d;1H\033[2K", filename_row);
-            printf("\033[%d;%dH", filename_row, filename_start_col + 1);
-            printf("\033[34m%s\033[0m", display_name); // Blue filename with reset
-            g_free(display_name);
-            g_free(safe_basename);
-            g_free(basename);
-        }
-    }
-
-    // Footer hints (single image view) centered on last line
     if (app->term_height > 0 && !app->ui_text_hidden) {
         const HelpSegment segments[] = {
-            {"←/→", "Prev/Next"},
-            {"Enter", "Preview"},
-            {"TAB", "Toggle"},
-            {"i", "Info"},
-            {"?", "Help"},
-            {"r", "Delete"},
-            {"~", "Zen"},
-            {"ESC", "Exit"}
-        };
-        printf("\033[%d;1H\033[2K", app->term_height);
-        ui_print_centered_help_line(app->term_height, app->term_width, segments, G_N_ELEMENTS(segments));
+            {"←/→", "Prev/Next"}, {"Enter", "Preview"}, {"TAB", "Toggle"}, {"i", "Info"},
+            {"?", "Help"},        {"r", "Delete"},      {"~", "Zen"},      {"ESC", "Exit"}};
+        terminal_output_printf("\033[%d;1H\033[2K", app->term_height);
+        ui_print_centered_help_line(app->term_height, app->term_width, segments,
+                                    G_N_ELEMENTS(segments));
     }
+    return ERROR_NONE;
+}
 
+static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
+    if (!app || !app_has_images(app)) {
+        return ERROR_INVALID_IMAGE;
+    }
+    if (!terminal_output_flush())
+        return ERROR_OUTPUT_IO;
+
+    const gchar *filepath = app_get_current_filepath(app);
+    if (!filepath) {
+        return ERROR_FILE_NOT_FOUND;
+    }
+    gboolean had_timeline = app->video_progress_drawn;
+    FrameSource source;
+    ErrorCode result = app_select_media(app, filepath, &source);
+    if (result != ERROR_NONE)
+        return result;
+    gboolean is_video = source == FRAME_VIDEO;
+    gboolean leaving_timeline = !is_video && had_timeline;
+    FrameLayout layout = app_frame_layout(app, is_video);
+    source = app_select_frame(app, filepath, source, &layout, leaving_timeline);
+    if (source != FRAME_ZOOM && app->image_source_cache) {
+        app_reset_image_view(app);
+    }
+    if (source == FRAME_PENDING)
+        return app_render_single_placeholder(app, filepath);
+    result = app_prepare_gif_layout(app, &layout, source);
+    if (result != ERROR_NONE)
+        return result;
+
+    if (!APP_SINGLE_RENDER_CALL(ui_begin_sync_update, ui_begin_sync_update))
+        return ERROR_OUTPUT_IO;
+    CachedImageData image = {0};
+    GBytes *cached_bytes = NULL;
+    if (!APP_SINGLE_RENDER_CALL(ui_clear_kitty_images, ui_clear_kitty_images, app)) {
+        result = ERROR_OUTPUT_IO;
+    } else {
+        app_output_frame_header(app, &layout, is_video, leaving_timeline);
+        if (is_video) {
+            result = app_render_video_frame(app, filepath, &layout);
+        } else {
+            result = app_render_image_frame(app, filepath, &layout, source, &image, &cached_bytes);
+            if (result == ERROR_NONE)
+                result = app_output_still_frame(app, filepath, &layout, &image, cached_bytes);
+        }
+    }
+    /* Leave sync-end queued for recovery on failure; never retry a partial frame here. */
     APP_SINGLE_RENDER_CALL(ui_end_sync_update, ui_end_sync_update);
-    gboolean output_success = terminal_output_flush();
-
-    g_string_free(rendered, TRUE);
-
-    return output_success ? ERROR_NONE : ERROR_OUTPUT_IO;
+    if (result == ERROR_NONE && !terminal_output_flush())
+        result = ERROR_OUTPUT_IO;
+    if (cached_bytes)
+        g_bytes_unref(cached_bytes);
+    if (image.rendered)
+        g_string_free(image.rendered, TRUE);
+    return result;
 }
 
 ErrorCode app_render_current_image(PixelTermApp *app) {

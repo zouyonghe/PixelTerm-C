@@ -231,6 +231,7 @@ ErrorCode input_unget_event(InputHandler *handler, const InputEvent *event);
  * @return `TRUE` if there is pending input, `FALSE` otherwise.
  */
 gboolean input_has_pending_input(InputHandler *handler);
+gint64 input_replay_deadline_us(const InputHandler *handler);
 /**
  * @brief Flushes the terminal input buffer.
  * 

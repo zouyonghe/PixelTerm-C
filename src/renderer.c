@@ -7,12 +7,6 @@
 #include "media_buffer.h"
 #include "pixbuf_utils.h"
 
-static void renderer_cache_add_unlocked(ImageRenderer *renderer,
-                                        const char *filepath,
-                                        GString *rendered);
-static GString *renderer_cache_get_unlocked(ImageRenderer *renderer, const char *filepath);
-static void renderer_cache_clear_unlocked(ImageRenderer *renderer);
-
 #if defined(CHAFA_MAJOR_VERSION) && defined(CHAFA_MINOR_VERSION)
 #define PIXELTERM_CHAFA_AT_LEAST(major, minor) \
     ((CHAFA_MAJOR_VERSION > (major)) || \
@@ -126,16 +120,6 @@ static RenderProtocol renderer_get_protocol(const ImageRenderer *renderer) {
     return renderer->config.profile.protocol;
 }
 
-static gboolean renderer_should_apply_gamma(const ImageRenderer *renderer) {
-    if (!renderer) {
-        return FALSE;
-    }
-    if (renderer->config.profile.gamma <= 0.0 || renderer->config.profile.gamma == 1.0) {
-        return FALSE;
-    }
-    return TRUE;
-}
-
 static gboolean renderer_validate_pixel_data(gint width,
                                              gint height,
                                              gint rowstride,
@@ -157,45 +141,6 @@ static gboolean renderer_validate_pixel_data(gint width,
     return media_buffer_validate_layout(width, height, rowstride, n_channels, 1, buffer_size_out);
 }
 
-static guint8 *renderer_apply_gamma_copy(const guint8 *pixel_data, gint width, gint height,
-                                          gint rowstride, gint n_channels, gdouble gamma) {
-    if (!pixel_data || width <= 0 || height <= 0 || rowstride <= 0 || n_channels < 3) {
-        return NULL;
-    }
-
-    gsize buffer_size = 0;
-    if (!renderer_validate_pixel_data(width, height, rowstride, n_channels, &buffer_size)) {
-        return NULL;
-    }
-    guint8 *adjusted = g_malloc(buffer_size);
-    if (!adjusted) {
-        return NULL;
-    }
-    memcpy(adjusted, pixel_data, buffer_size);
-
-    guint8 lut[256];
-    for (int i = 0; i < 256; i++) {
-        double normalized = (double)i / 255.0;
-        double corrected = pow(normalized, gamma);
-        int value = (int)(corrected * 255.0 + 0.5);
-        if (value < 0) value = 0;
-        if (value > 255) value = 255;
-        lut[i] = (guint8)value;
-    }
-
-    for (gint y = 0; y < height; y++) {
-        guint8 *row = adjusted + ((gsize)y * (gsize)rowstride);
-        for (gint x = 0; x < width; x++) {
-            guint8 *px = row + (gsize)x * (gsize)n_channels;
-            px[0] = lut[px[0]];
-            px[1] = lut[px[1]];
-            px[2] = lut[px[2]];
-        }
-    }
-
-    return adjusted;
-}
-
 static guint8 renderer_clamp_channel(double value) {
     if (value < 0.0) {
         return 0;
@@ -206,18 +151,19 @@ static guint8 renderer_clamp_channel(double value) {
     return (guint8)(value + 0.5);
 }
 
-static guint8 *renderer_apply_color_enhance_copy(const guint8 *pixel_data,
-                                                 gint width,
-                                                 gint height,
-                                                 gint rowstride,
-                                                 gint n_channels,
-                                                 ColorEnhanceMode mode) {
+static guint8 *renderer_apply_adjustments_copy(const guint8 *pixel_data,
+                                               gint width,
+                                               gint height,
+                                               gint rowstride,
+                                               gint n_channels,
+                                               gdouble gamma,
+                                               ColorEnhanceMode mode) {
     if (!pixel_data || width <= 0 || height <= 0 || rowstride <= 0 || n_channels < 3) {
         return NULL;
     }
-    if (mode == COLOR_ENHANCE_OFF) {
-        return NULL;
-    }
+    gboolean apply_gamma = gamma > 0.0 && gamma != 1.0;
+    gboolean apply_vivid = mode == COLOR_ENHANCE_VIVID;
+    if (!apply_gamma && !apply_vivid) return NULL;
 
     gsize buffer_size = 0;
     if (!renderer_validate_pixel_data(width, height, rowstride, n_channels, &buffer_size)) {
@@ -227,24 +173,59 @@ static guint8 *renderer_apply_color_enhance_copy(const guint8 *pixel_data,
     if (!adjusted) {
         return NULL;
     }
-    memcpy(adjusted, pixel_data, buffer_size);
 
+    guint8 lut[256];
+    if (apply_gamma) {
+        for (int i = 0; i < 256; i++) {
+            double normalized = (double)i / 255.0;
+            int value = (int)(pow(normalized, gamma) * 255.0 + 0.5);
+            lut[i] = (guint8)CLAMP(value, 0, 255);
+        }
+    }
+
+    gsize row_bytes = (gsize)width * (gsize)n_channels;
+    gsize trailing_pad = (gsize)rowstride - row_bytes;
     for (gint y = 0; y < height; y++) {
-        guint8 *row = adjusted + ((gsize)y * (gsize)rowstride);
+        const guint8 *src_row = pixel_data + ((gsize)y * (gsize)rowstride);
+        guint8 *dst_row = adjusted + ((gsize)y * (gsize)rowstride);
         for (gint x = 0; x < width; x++) {
-            guint8 *px = row + (gsize)x * (gsize)n_channels;
-            double r = px[0];
-            double g = px[1];
-            double b = px[2];
-            double luma = 0.299 * r + 0.587 * g + 0.114 * b;
-
-            px[0] = renderer_clamp_channel(luma + (r - luma) * 1.18);
-            px[1] = renderer_clamp_channel(luma + (g - luma) * 1.18);
-            px[2] = renderer_clamp_channel(luma + (b - luma) * 1.18);
+            const guint8 *src_px = src_row + (gsize)x * (gsize)n_channels;
+            guint8 *dst_px = dst_row + (gsize)x * (gsize)n_channels;
+            guint8 r8 = apply_gamma ? lut[src_px[0]] : src_px[0];
+            guint8 g8 = apply_gamma ? lut[src_px[1]] : src_px[1];
+            guint8 b8 = apply_gamma ? lut[src_px[2]] : src_px[2];
+            if (apply_vivid) {
+                double r = r8;
+                double g = g8;
+                double b = b8;
+                double luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                r8 = renderer_clamp_channel(luma + (r - luma) * 1.18);
+                g8 = renderer_clamp_channel(luma + (g - luma) * 1.18);
+                b8 = renderer_clamp_channel(luma + (b - luma) * 1.18);
+            }
+            dst_px[0] = r8;
+            dst_px[1] = g8;
+            dst_px[2] = b8;
+            for (gint c = 3; c < n_channels; c++) {
+                dst_px[c] = src_px[c];
+            }
+        }
+        if (trailing_pad > 0) {
+            memset(dst_row + row_bytes, 0, trailing_pad);
         }
     }
 
     return adjusted;
+}
+
+static guint8 *renderer_apply_color_enhance_copy(const guint8 *pixel_data,
+                                                 gint width,
+                                                 gint height,
+                                                 gint rowstride,
+                                                 gint n_channels,
+                                                 ColorEnhanceMode mode) {
+    return renderer_apply_adjustments_copy(pixel_data, width, height, rowstride, n_channels, 1.0,
+                                           mode);
 }
 
 guint8 *renderer_color_enhance_copy_for_test(const guint8 *pixel_data,
@@ -254,6 +235,17 @@ guint8 *renderer_color_enhance_copy_for_test(const guint8 *pixel_data,
                                              gint n_channels,
                                              ColorEnhanceMode mode) {
     return renderer_apply_color_enhance_copy(pixel_data, width, height, rowstride, n_channels, mode);
+}
+
+guint8 *renderer_adjustments_copy_for_test(const guint8 *pixel_data,
+                                           gint width,
+                                           gint height,
+                                           gint rowstride,
+                                           gint n_channels,
+                                           gdouble gamma,
+                                           ColorEnhanceMode mode) {
+    return renderer_apply_adjustments_copy(pixel_data, width, height, rowstride, n_channels, gamma,
+                                           mode);
 }
 
 gboolean renderer_validate_pixel_data_for_test(gint width,
@@ -274,10 +266,7 @@ ImageRenderer* renderer_create(void) {
     renderer->canvas = NULL;
     renderer->canvas_config = NULL;
     renderer->term_info = NULL;
-    renderer->cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
-                                           (GDestroyNotify)gstring_destroy);
-
-    g_mutex_init(&renderer->cache_mutex);
+    g_mutex_init(&renderer->state_mutex);
 
     // Set default configuration
     renderer->config.max_width = 80;
@@ -312,11 +301,7 @@ void renderer_destroy(ImageRenderer *renderer) {
         chafa_term_info_unref(renderer->term_info);
     }
 
-    if (renderer->cache) {
-        g_hash_table_destroy(renderer->cache);
-    }
-
-    g_mutex_clear(&renderer->cache_mutex);
+    g_mutex_clear(&renderer->state_mutex);
     g_free(renderer);
 }
 
@@ -421,14 +406,13 @@ ErrorCode renderer_initialize(ImageRenderer *renderer, const RendererConfig *con
     renderer->canvas_symbol_tags = tags;
     renderer->canvas_config_dirty = FALSE;
     renderer->canvas_config_override = FALSE;
-    renderer_cache_clear(renderer);
 
     return ERROR_NONE;
 }
 
 G_GNUC_INTERNAL void renderer_set_canvas_config_for_test(ImageRenderer *renderer, const ChafaCanvasConfig *config) {
     if (!renderer || !config) return;
-    g_mutex_lock(&renderer->cache_mutex);
+    g_mutex_lock(&renderer->state_mutex);
     ChafaCanvasConfig *copy = chafa_canvas_config_copy(config);
     if (renderer->canvas_config) {
         chafa_canvas_config_unref((ChafaCanvasConfig *)renderer->canvas_config);
@@ -436,8 +420,7 @@ G_GNUC_INTERNAL void renderer_set_canvas_config_for_test(ImageRenderer *renderer
     renderer->canvas_config = copy;
     renderer->canvas_config_dirty = TRUE;
     renderer->canvas_config_override = TRUE;
-    renderer_cache_clear_unlocked(renderer);
-    g_mutex_unlock(&renderer->cache_mutex);
+    g_mutex_unlock(&renderer->state_mutex);
 }
 
 // Render an image file
@@ -446,19 +429,33 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
         return NULL;
     }
 
-    // Check cache first
-    g_mutex_lock(&renderer->cache_mutex);
-    GString *cached = renderer_cache_get_unlocked(renderer, filepath);
-    g_mutex_unlock(&renderer->cache_mutex);
-
-    if (cached) {
-        // Return a copy so callers can own/free it without affecting cache
-        return cached;
-    }
-
-    // Load image using stream-based loader to support very long paths
+    // Probe dimensions before decoding so oversized images can be sampled at display size.
     GError *error = NULL;
-    GdkPixbuf *pixbuf = pixbuf_utils_load_from_stream(filepath, &error);
+    gint source_width = 0;
+    gint source_height = 0;
+    GdkPixbufFormat *format = gdk_pixbuf_get_file_info(filepath, &source_width, &source_height);
+    gint cell_width = 0;
+    gint cell_height = 0;
+    get_terminal_cell_geometry(&cell_width, &cell_height);
+    gint64 target_width = (gint64)renderer->config.max_width * cell_width * 2;
+    gint64 target_height = (gint64)renderer->config.max_height * cell_height * 2;
+    GdkPixbuf *pixbuf = NULL;
+    // JPEG can subsample during decode. Scaling PNG here adds another full-image pass.
+    gchar *format_name = format ? gdk_pixbuf_format_get_name(format) : NULL;
+    gboolean jpeg = g_strcmp0(format_name, "jpeg") == 0;
+    g_free(format_name);
+    if (jpeg && source_width > 0 && source_height > 0 &&
+        target_width > 0 && target_height > 0 &&
+        target_width <= G_MAXINT && target_height <= G_MAXINT &&
+        (source_width > target_width || source_height > target_height)) {
+        pixbuf = pixbuf_utils_load_from_stream_at_scale(filepath,
+                                                        (gint)target_width,
+                                                        (gint)target_height,
+                                                        &error);
+    } else {
+        // Keep stream loading as fallback for long paths and formats without probe support.
+        pixbuf = pixbuf_utils_load_from_stream(filepath, &error);
+    }
     if (!pixbuf) {
         if (error) {
             g_error_free(error);
@@ -473,8 +470,6 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
     gint n_channels = gdk_pixbuf_get_n_channels(pixbuf);
     guchar *pixels = gdk_pixbuf_get_pixels(pixbuf);
 
-    // Render the image. Cache locking is limited to cache access; rendering owns
-    // the renderer canvas and must not hold the cache mutex while it runs.
     GString *result = renderer_render_image_data(renderer, pixels, width, height, rowstride, n_channels);
 
     g_object_unref(pixbuf);
@@ -510,27 +505,14 @@ GString* renderer_render_image_data(ImageRenderer *renderer,
         return NULL;
     }
 
-    const guint8 *pixels_to_draw = pixel_data;
-    guint8 *adjusted = NULL;
-    guint8 *enhanced = NULL;
-    if (renderer_should_apply_gamma(renderer)) {
-        adjusted = renderer_apply_gamma_copy(pixel_data, width, height, rowstride, n_channels,
-                                             renderer->config.profile.gamma);
-        if (adjusted) {
-            pixels_to_draw = adjusted;
-        }
-    }
-    enhanced =
-        renderer_apply_color_enhance_copy(pixels_to_draw, width, height, rowstride, n_channels,
-                                          renderer->config.profile.color_enhance);
-    if (enhanced) {
-        pixels_to_draw = enhanced;
-    }
+    guint8 *adjusted = renderer_apply_adjustments_copy(pixel_data, width, height, rowstride,
+                                                       n_channels, renderer->config.profile.gamma,
+                                                       renderer->config.profile.color_enhance);
+    const guint8 *pixels_to_draw = adjusted ? adjusted : pixel_data;
 
     // Draw pixels to canvas
     chafa_canvas_draw_all_pixels(renderer->canvas, pixel_type,
                                 pixels_to_draw, width, height, rowstride);
-    g_free(enhanced);
     g_free(adjusted);
 
     // Generate output using detected terminal capabilities.
@@ -548,10 +530,11 @@ ErrorCode renderer_setup_canvas(ImageRenderer *renderer, gint width, gint height
     gint output_width = renderer->config.max_width;
     gint output_height = renderer->config.max_height;
 
+    gint cell_w, cell_h;
+    gdouble font_ratio = 0.5;
+    get_terminal_cell_metrics(&cell_w, &cell_h, &font_ratio);
     if (renderer->config.preserve_aspect_ratio) {
         // Calculate font aspect ratio dynamically based on terminal pixel dimensions
-        gdouble font_ratio = get_terminal_cell_aspect_ratio();
-
         // Calculate geometry that fits within bounds
         chafa_calc_canvas_geometry(width, height, &output_width, &output_height,
                                    font_ratio, TRUE, FALSE);
@@ -561,8 +544,6 @@ ErrorCode renderer_setup_canvas(ImageRenderer *renderer, gint width, gint height
         return ERROR_CHAFA_INIT;
     }
 
-    gint cell_w, cell_h;
-    get_terminal_cell_geometry(&cell_w, &cell_h);
     if (renderer->canvas && !renderer->canvas_config_dirty) {
         const ChafaCanvasConfig *active = chafa_canvas_peek_config(renderer->canvas);
         gint active_width, active_height, active_cell_w, active_cell_h;
@@ -593,68 +574,6 @@ ErrorCode renderer_setup_canvas(ImageRenderer *renderer, gint width, gint height
     return ERROR_NONE;
 }
 
-static void renderer_cache_add_unlocked(ImageRenderer *renderer,
-                                        const char *filepath,
-                                        GString *rendered) {
-    if (!renderer || !filepath || !rendered) {
-        return;
-    }
-
-    gchar *key = g_strdup(filepath);
-    GString *value = g_string_new_len(rendered->str, rendered->len);
-
-    g_hash_table_remove_all(renderer->cache);
-    g_hash_table_insert(renderer->cache, key, value);
-}
-
-static GString *renderer_cache_get_unlocked(ImageRenderer *renderer, const char *filepath) {
-    if (!renderer || !filepath) {
-        return NULL;
-    }
-
-    GString *cached = g_hash_table_lookup(renderer->cache, filepath);
-    return cached ? g_string_new_len(cached->str, cached->len) : NULL;
-}
-
-static void renderer_cache_clear_unlocked(ImageRenderer *renderer) {
-    if (!renderer) {
-        return;
-    }
-
-    g_hash_table_remove_all(renderer->cache);
-}
-
-// Add rendered image to cache
-void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *rendered) {
-    if (!renderer) {
-        return;
-    }
-    g_mutex_lock(&renderer->cache_mutex);
-    renderer_cache_add_unlocked(renderer, filepath, rendered);
-    g_mutex_unlock(&renderer->cache_mutex);
-}
-
-// Get rendered image from cache
-GString *renderer_cache_get(ImageRenderer *renderer, const char *filepath) {
-    if (!renderer) {
-        return NULL;
-    }
-    g_mutex_lock(&renderer->cache_mutex);
-    GString *rendered = renderer_cache_get_unlocked(renderer, filepath);
-    g_mutex_unlock(&renderer->cache_mutex);
-    return rendered;
-}
-
-// Clear all cached images
-void renderer_cache_clear(ImageRenderer *renderer) {
-    if (!renderer) {
-        return;
-    }
-    g_mutex_lock(&renderer->cache_mutex);
-    renderer_cache_clear_unlocked(renderer);
-    g_mutex_unlock(&renderer->cache_mutex);
-}
-
 // Update terminal size information
 ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
     if (!renderer) {
@@ -667,10 +586,9 @@ ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
         return ERROR_CHAFA_INIT;
     }
 
-    g_mutex_lock(&renderer->cache_mutex);
+    g_mutex_lock(&renderer->state_mutex);
     ChafaTermInfo *previous_term = renderer->term_info;
     renderer->term_info = term_info;
-    gboolean invalidate_cache = FALSE;
 
     // Apply best modes from the new terminal info
     if (renderer->canvas_config && !renderer->canvas_config_override) {
@@ -690,7 +608,6 @@ ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
             tags != renderer->canvas_symbol_tags ||
             (pixel_mode != CHAFA_PIXEL_MODE_SYMBOLS && (grain_w != 1 || grain_h != 1))) {
             renderer->canvas_config_dirty = TRUE;
-            invalidate_cache = TRUE;
             chafa_canvas_config_set_canvas_mode(config, mode);
             chafa_canvas_config_set_pixel_mode(config, pixel_mode);
             chafa_canvas_config_set_color_space(config, renderer->config.color_space);
@@ -711,31 +628,10 @@ ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
     // Update canvas configuration with new terminal size
     gint width, height;
     get_terminal_size(&width, &height);
-    gint cell_w, cell_h;
-    get_terminal_cell_geometry(&cell_w, &cell_h);
-    gdouble aspect = get_terminal_cell_aspect_ratio();
-    if (cell_w != renderer->cache_cell_width || cell_h != renderer->cache_cell_height ||
-        aspect != renderer->cache_cell_aspect) invalidate_cache = TRUE;
-    renderer->cache_cell_width = cell_w;
-    renderer->cache_cell_height = cell_h;
-    renderer->cache_cell_aspect = aspect;
-
-    if (width != renderer->config.max_width || height - 3 != renderer->config.max_height) invalidate_cache = TRUE;
-    if (!invalidate_cache && previous_term) {
-        for (gint seq = 0; seq < CHAFA_TERM_SEQ_MAX; seq++) {
-            if (g_strcmp0(chafa_term_info_get_seq(previous_term, seq), chafa_term_info_get_seq(term_info, seq))) {
-                invalidate_cache = TRUE;
-                break;
-            }
-        }
-    }
-    if (invalidate_cache) {
-        renderer_cache_clear_unlocked(renderer);
-    }
     if (previous_term) chafa_term_info_unref(previous_term);
     renderer->config.max_width = width;
     renderer->config.max_height = height - 3; // Leave space for UI
-    g_mutex_unlock(&renderer->cache_mutex);
+    g_mutex_unlock(&renderer->state_mutex);
 
     return ERROR_NONE;
 }
@@ -751,19 +647,20 @@ ErrorCode renderer_get_image_dimensions(const char *filepath, gint *width, gint 
         return ERROR_INVALID_IMAGE;
     }
 
-    GError *error = NULL;
-    GdkPixbuf *pixbuf = pixbuf_utils_load_from_stream(filepath, &error);
-    if (!pixbuf) {
-        if (error) {
-            g_error_free(error);
+    if (!gdk_pixbuf_get_file_info(filepath, width, height)) {
+        GError *error = NULL;
+        GdkPixbuf *pixbuf = pixbuf_utils_load_from_stream(filepath, &error);
+        if (!pixbuf) {
+            if (error) g_error_free(error);
+            return ERROR_INVALID_IMAGE;
         }
+        *width = gdk_pixbuf_get_width(pixbuf);
+        *height = gdk_pixbuf_get_height(pixbuf);
+        g_object_unref(pixbuf);
+    }
+    if (*width <= 0 || *height <= 0) {
         return ERROR_INVALID_IMAGE;
     }
-
-    *width = gdk_pixbuf_get_width(pixbuf);
-    *height = gdk_pixbuf_get_height(pixbuf);
-
-    g_object_unref(pixbuf);
     return ERROR_NONE;
 }
 

@@ -11,13 +11,12 @@
 #include "media_utils.h"
 #include "preload_control.h"
 #include "render_profile_fixture.h"
-#include "terminal_output.h"
-#include "test_output_stream.h"
+#include "test_output.h"
 
 static const guint8 k_png_data[] = {
     0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A
 };
-static GList *g_browser_test_files = NULL;
+static GPtrArray *g_browser_test_files = NULL;
 static gboolean g_book_open_success;
 static ErrorCode g_media_stop_error;
 static gint g_media_stop_calls;
@@ -84,35 +83,6 @@ static void candidate_source_removed(gpointer data) {
     g_candidate_sources--;
 }
 
-typedef void (*RenderCaptureFunc)(gpointer user_data);
-
-static gchar *capture_render_output(RenderCaptureFunc render_func, gpointer user_data) {
-    gchar *template = g_strdup_printf("%s/pixelterm-file-manager-render-XXXXXX", g_get_tmp_dir());
-    int fd = g_mkstemp(template);
-    g_assert_cmpint(fd, >=, 0);
-
-    int saved_stdout = dup(STDOUT_FILENO);
-    g_assert_cmpint(saved_stdout, >=, 0);
-
-    fflush(stdout);
-    g_assert_cmpint(dup2(fd, STDOUT_FILENO), >=, 0);
-    close(fd);
-
-    render_func(user_data);
-
-    fflush(stdout);
-    g_assert_cmpint(dup2(saved_stdout, STDOUT_FILENO), >=, 0);
-    close(saved_stdout);
-
-    gchar *output = NULL;
-    GError *error = NULL;
-    g_assert_true(g_file_get_contents(template, &output, NULL, &error));
-    g_assert_no_error(error);
-    g_remove(template);
-    g_free(template);
-    return output;
-}
-
 static void render_file_manager_capture(gpointer user_data) {
     PixelTermApp *app = (PixelTermApp *)user_data;
     g_assert_cmpint(app_render_file_manager(app), ==, ERROR_NONE);
@@ -133,14 +103,14 @@ ErrorCode browser_scan_directory(FileBrowser *browser, const char *directory) {
     return g_browser_scan_error;
 }
 
-GList *browser_get_all_files(const FileBrowser *browser) {
+GPtrArray *browser_get_all_files(const FileBrowser *browser) {
     (void)browser;
     return g_browser_test_files;
 }
 
 gint browser_get_total_files(const FileBrowser *browser) {
     (void)browser;
-    return g_list_length(g_browser_test_files);
+    return g_browser_test_files ? g_browser_test_files->len : 0;
 }
 
 BookDocument *book_open(const char *filepath, ErrorCode *out_error) {
@@ -354,7 +324,7 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
     g_assert_cmpint(g_stat(dir, &parent_stat), ==, 0);
 
     PixelTermApp app = {
-        .image_files = g_list_append(NULL, g_strdup(path)),
+        .image_files = g_ptr_array_new_with_free_func(g_free),
         .current_directory = g_strdup(dir),
         .total_images = 1,
         .delete_pending = TRUE,
@@ -365,6 +335,7 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
         .delete_pending_identity_valid = TRUE,
         .async = {.image_pending = TRUE, .image_path = g_strdup(path), .render_force_sync = TRUE},
     };
+    g_ptr_array_add(app.image_files, g_strdup(path));
 
     g_assert_cmpint(g_rename(path, original_path), ==, 0);
     gchar *replacement = write_file_in_dir(dir, "image.png", (const guint8 *)"replacement", 11);
@@ -411,7 +382,7 @@ static void test_delete_confirmation_preserves_replacement_file(void) {
     g_dir_close(remaining);
     close(fd);
 
-    g_list_free_full(app.image_files, g_free);
+    g_clear_pointer(&app.image_files, g_ptr_array_unref);
     g_free(app.current_directory);
     g_free(app.delete_pending_filepath);
     g_free(original_path);
@@ -428,7 +399,7 @@ static void test_delete_current_image_preserves_errno(void) {
     g_assert_cmpint(fd, >=, 0);
     g_assert_cmpint(g_stat(dir, &parent_stat), ==, 0);
     PixelTermApp app = {
-        .image_files = g_list_append(NULL, g_strdup(path)),
+        .image_files = g_ptr_array_new_with_free_func(g_free),
         .current_directory = g_strdup(dir),
         .total_images = 1,
         .delete_pending = TRUE,
@@ -438,6 +409,7 @@ static void test_delete_current_image_preserves_errno(void) {
         .delete_pending_parent_inode = parent_stat.st_ino,
         .delete_pending_identity_valid = TRUE,
     };
+    g_ptr_array_add(app.image_files, g_strdup(path));
 
     gint fs_error;
     g_assert_cmpint(app_delete_current_image(&app, &fs_error), ==, ERROR_FILE_NOT_FOUND);
@@ -445,7 +417,7 @@ static void test_delete_current_image_preserves_errno(void) {
     g_assert_true(g_file_test(path, G_FILE_TEST_IS_DIR));
     close(fd);
 
-    g_list_free_full(app.image_files, g_free);
+    g_clear_pointer(&app.image_files, g_ptr_array_unref);
     g_free(app.current_directory);
     g_free(path);
     g_free(dir);
@@ -463,7 +435,6 @@ static void init_file_manager_app(PixelTermApp *app, const gchar *directory, gin
     app->term_height = term_height;
     app->return_to_mode = RETURN_MODE_NONE;
     app->file_manager.directory = g_strdup(directory);
-    app->file_manager.selected_link_index = -1;
 }
 
 static void cleanup_file_manager_app(PixelTermApp *app) {
@@ -472,7 +443,7 @@ static void cleanup_file_manager_app(PixelTermApp *app) {
 
 static void clear_browser_test_files(gpointer data) {
     (void)data;
-    g_list_free_full(g_browser_test_files, g_free);
+    g_clear_pointer(&g_browser_test_files, g_ptr_array_unref);
     g_browser_test_files = NULL;
 }
 
@@ -480,10 +451,9 @@ static void test_clear_listing_preserves_view(gconstpointer data) {
     PixelTermApp app = {0};
     init_file_manager_app(&app, "/listing", 24);
     app.mode = GPOINTER_TO_INT(data);
-    app.file_manager.entries = g_list_append(NULL, g_strdup("/listing/image.png"));
+    app.file_manager.entries = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.file_manager.entries, g_strdup("/listing/image.png"));
     app.file_manager.entries_count = 1;
-    app.file_manager.selected_link = app.file_manager.entries;
-    app.file_manager.selected_link_index = 0;
     app.current_directory = g_strdup("/viewer");
     gchar *directory = app.current_directory;
     app.info_visible = app.help_visible = TRUE;
@@ -496,8 +466,6 @@ static void test_clear_listing_preserves_view(gconstpointer data) {
     g_assert_null(app.file_manager.entries);
     g_assert_null(app.file_manager.directory);
     g_assert_cmpint(app.file_manager.entries_count, ==, 0);
-    g_assert_null(app.file_manager.selected_link);
-    g_assert_cmpint(app.file_manager.selected_link_index, ==, -1);
     g_assert_cmpmem(&app.input, sizeof(app.input), &input, sizeof(input));
     g_assert_true(app.info_visible);
     g_assert_true(app.help_visible);
@@ -513,8 +481,10 @@ static const gchar *selected_path(const PixelTermApp *app) {
         return NULL;
     }
 
-    GList *node = g_list_nth(app->file_manager.entries, app->file_manager.selected_entry);
-    return node ? (const gchar *)node->data : NULL;
+    if (!app->file_manager.entries ||
+        (guint)app->file_manager.selected_entry >= app->file_manager.entries->len)
+        return NULL;
+    return g_ptr_array_index(app->file_manager.entries, app->file_manager.selected_entry);
 }
 
 static void test_refresh_handles_empty_directory(void) {
@@ -656,7 +626,7 @@ static void test_refresh_failure_preserves_previous_directory_and_entries(void) 
     gchar *missing_dir = g_build_filename(dir, "missing", NULL);
     PixelTermApp app = {0};
     gchar *old_directory = NULL;
-    GList *old_entries = NULL;
+    GPtrArray *old_entries = NULL;
     gint old_entries_count = 0;
 
     init_file_manager_app(&app, dir, 24);
@@ -722,8 +692,9 @@ static void test_toggle_hidden_clamps_selection_when_hidden_entry_disappears_aft
     app.show_hidden_files = TRUE;
     app.return_to_mode = RETURN_MODE_PREVIEW;
     app.current_directory = g_strdup(dir);
-    app.image_files = g_list_append(app.image_files, g_strdup(a_png));
-    app.image_files = g_list_append(app.image_files, g_strdup(b_png));
+    app.image_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.image_files, g_strdup(a_png));
+    g_ptr_array_add(app.image_files, g_strdup(b_png));
     app.total_images = 2;
     app.current_index = 0;
 
@@ -739,7 +710,7 @@ static void test_toggle_hidden_clamps_selection_when_hidden_entry_disappears_aft
     g_assert_cmpint(app.file_manager.selected_entry, ==, 2);
 
     cleanup_file_manager_app(&app);
-    g_list_free_full(app.image_files, g_free);
+    g_clear_pointer(&app.image_files, g_ptr_array_unref);
     g_free(app.current_directory);
     g_free(a_png);
     g_free(b_png);
@@ -840,16 +811,17 @@ static void test_load_single_file_matches_full_canonical_path_before_basename(vo
 
     clear_browser_test_files(NULL);
     g_test_queue_destroy(clear_browser_test_files, NULL);
-    g_browser_test_files = g_list_append(g_browser_test_files, g_strdup(other_png));
-    g_browser_test_files = g_list_append(g_browser_test_files, g_strdup(target_png));
+    g_browser_test_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(g_browser_test_files, g_strdup(other_png));
+    g_ptr_array_add(g_browser_test_files, g_strdup(target_png));
 
     app.preload_enabled = FALSE;
-    app.preview.selected_link_index = -1;
 
     g_assert_cmpint(app_load_single_file(&app, target_png), ==, ERROR_NONE);
-    g_assert_cmpstr((const gchar *)g_list_nth_data(app.image_files, app.current_index), ==, target_png);
+    g_assert_cmpstr((const gchar *)g_ptr_array_index(app.image_files, app.current_index), ==,
+                    target_png);
 
-    g_list_free_full(app.image_files, g_free);
+    g_clear_pointer(&app.image_files, g_ptr_array_unref);
     g_free(app.current_directory);
     g_free(target_png);
     g_free(other_png);
@@ -868,7 +840,7 @@ static void test_render_selected_row_uses_full_width_highlight_with_size(void) {
     g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
     g_assert_cmpint(app_file_manager_select_path(&app, a_png), ==, ERROR_NONE);
 
-    gchar *output = capture_render_output(render_file_manager_capture, &app);
+    gchar *output = capture_output(render_file_manager_capture, &app);
 
     g_assert_nonnull(g_strstr_len(output, -1, "\033[47;30m[IMG]  a.png"));
     g_assert_nonnull(g_strstr_len(output, -1, "8 B"));
@@ -897,11 +869,11 @@ static void test_render_retries_unreadable_directory(void) {
         g_assert_cmpint(g_chmod(child, 0700), ==, 0);
         g_test_skip("Directory permissions do not prevent reads for this user");
     } else {
-        gchar *output = capture_render_output(render_file_manager_capture, &app);
+        gchar *output = capture_output(render_file_manager_capture, &app);
         g_assert_cmpint(g_chmod(child, 0700), ==, 0);
         g_assert_nonnull(strstr(output, "\033[34m[DIR]  child/"));
         g_free(output);
-        output = capture_render_output(render_file_manager_capture, &app);
+        output = capture_output(render_file_manager_capture, &app);
         g_assert_nonnull(strstr(output, "\033[33m[DIR]  child/"));
         g_free(output);
     }
@@ -925,18 +897,18 @@ static void test_render_marks_directory_containing_media(void) {
     g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
     g_assert_cmpint(app_file_manager_select_path(&app, a_png), ==, ERROR_NONE);
 
-    gchar *output = capture_render_output(render_file_manager_capture, &app);
+    gchar *output = capture_output(render_file_manager_capture, &app);
 
     g_assert_nonnull(g_strstr_len(output, -1, "\033[33m[DIR]  child/"));
 
     g_free(output);
     // Navigation uses the current listing; refresh observes filesystem changes.
     g_assert_cmpint(g_remove(child_png), ==, 0);
-    output = capture_render_output(render_file_manager_capture, &app);
+    output = capture_output(render_file_manager_capture, &app);
     g_assert_nonnull(strstr(output, "\033[33m[DIR]  child/"));
     g_free(output);
     g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
-    output = capture_render_output(render_file_manager_capture, &app);
+    output = capture_output(render_file_manager_capture, &app);
     g_assert_null(strstr(output, "\033[33m[DIR]  child/"));
     g_free(output);
     cleanup_file_manager_app(&app);
@@ -976,22 +948,17 @@ static void test_enter_output_failure_preserves_state(void) {
     app.file_manager.selected_entry = 7;
     app.file_manager.scroll_offset = 3;
     gchar *directory = app.file_manager.directory;
-    GList *entries = app.file_manager.entries;
+    GPtrArray *entries = app.file_manager.entries;
     gint entries_count = app.file_manager.entries_count;
 
     FileManagerOutput sink = {.fail = TRUE, .attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, file_manager_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = file_manager_output_write});
     g_media_stop_calls = 0;
     ErrorCode result = app_enter_file_manager(&app);
     gchar *attempted = g_strndup(sink.attempted->str, sink.first_length);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
 
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(recovered);
@@ -1020,17 +987,12 @@ static void test_enter_stop_failure_keeps_display(void) {
     app.mode = APP_MODE_SINGLE;
     gchar *directory = app.file_manager.directory;
     FileManagerOutput sink = {.attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, file_manager_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = file_manager_output_write});
     g_media_stop_error = ERROR_OUTPUT_IO;
     g_media_stop_calls = 0;
     ErrorCode result = app_enter_file_manager(&app);
     g_assert_true(terminal_output_flush());
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_media_stop_error = ERROR_NONE;
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_cmpstr(sink.attempted->str, ==, "");
@@ -1065,16 +1027,11 @@ static void test_enter_missing_directory_redraw(gconstpointer data) {
     app.info_visible = TRUE;
     app.help_visible = TRUE;
     FileManagerOutput sink = {.fail_after_clear = redraw_failure, .attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, file_manager_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = file_manager_output_write});
     ErrorCode result = app_enter_file_manager(&app);
     sink.fail_after_clear = FALSE;
     g_assert_true(terminal_output_flush());
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
 
     g_assert_cmpint(result, ==, redraw_failure ? ERROR_OUTPUT_IO : ERROR_FILE_NOT_FOUND);
     g_assert_cmpint(app.mode, ==, APP_MODE_FILE_MANAGER);
@@ -1104,8 +1061,7 @@ static void test_enter_unreadable_directory_preserves_selection(void) {
     gint selection = app.file_manager.selected_entry;
     g_assert_cmpint(selection, >, 0);
     app.file_manager.scroll_offset = 3;
-    GList *entries = app.file_manager.entries;
-    GList *selected = app.file_manager.selected_link;
+    GPtrArray *entries = app.file_manager.entries;
     gchar *directory = app.file_manager.directory;
     g_assert_cmpint(g_chmod(child, 0000), ==, 0);
     GDir *readable = g_dir_open(child, 0, NULL);
@@ -1121,8 +1077,6 @@ static void test_enter_unreadable_directory_preserves_selection(void) {
         g_assert_true(app.file_manager.entries == entries);
         g_assert_cmpint(app.file_manager.selected_entry, ==, selection);
         g_assert_cmpint(app.file_manager.scroll_offset, ==, 3);
-        g_assert_true(app.file_manager.selected_link == selected);
-        g_assert_cmpint(app.file_manager.selected_link_index, ==, selection);
         g_assert_cmpstr(selected_path(&app), ==, child);
     }
     g_assert_cmpint(g_chmod(child, 0700), ==, 0);
@@ -1136,18 +1090,18 @@ static void test_load_single_file_missing_from_scan_preserves_media(void) {
     gchar *path = write_png_file_in_dir(dir, "selected.png");
     PixelTermApp app = {0};
     app.current_directory = g_strdup("/old");
-    app.image_files = g_list_append(NULL, g_strdup("/old/one.png"));
-    app.image_files = g_list_append(app.image_files, g_strdup("/old/two.png"));
+    app.image_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.image_files, g_strdup("/old/one.png"));
+    g_ptr_array_add(app.image_files, g_strdup("/old/two.png"));
     app.total_images = 2;
     app.current_index = 1;
-    app.preview.selected_link = app.image_files->next;
-    app.preview.selected_link_index = 1;
     app.return_to_mode = RETURN_MODE_PREVIEW;
     app.image_zoom = 2.0;
-    GList *images = app.image_files;
+    GPtrArray *images = app.image_files;
     gchar *directory = app.current_directory;
     clear_browser_test_files(NULL);
-    g_browser_test_files = g_list_append(NULL, g_build_filename(dir, "other.png", NULL));
+    g_browser_test_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(g_browser_test_files, g_build_filename(dir, "other.png", NULL));
     g_preloader_reset_calls = 0;
     g_assert_cmpint(app_load_single_file(&app, path), ==, ERROR_FILE_NOT_FOUND);
     g_assert_true(app.image_files == images);
@@ -1155,13 +1109,11 @@ static void test_load_single_file_missing_from_scan_preserves_media(void) {
     g_assert_cmpint(g_preloader_reset_calls, ==, 0);
     g_assert_cmpint(app.total_images, ==, 2);
     g_assert_cmpint(app.current_index, ==, 1);
-    g_assert_true(app.preview.selected_link == images->next);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 1);
     g_assert_cmpint(app.return_to_mode, ==, RETURN_MODE_PREVIEW);
     g_assert_cmpfloat(app.image_zoom, ==, 2.0);
     g_assert_cmpstr(app_get_current_filepath(&app), ==, "/old/two.png");
     clear_browser_test_files(NULL);
-    g_list_free_full(app.image_files, g_free);
+    g_clear_pointer(&app.image_files, g_ptr_array_unref);
     g_free(app.current_directory);
     g_free(path);
     g_free(dir);
@@ -1171,19 +1123,18 @@ static void test_load_directory_atomic(gconstpointer data) {
     gint scenario = GPOINTER_TO_INT(data);
     PixelTermApp app = {0};
     app.current_directory = g_strdup("/old");
-    app.image_files = g_list_append(NULL, g_strdup("/old/one.png"));
-    app.image_files = g_list_append(app.image_files, g_strdup("/old/two.png"));
+    app.image_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.image_files, g_strdup("/old/one.png"));
+    g_ptr_array_add(app.image_files, g_strdup("/old/two.png"));
     app.total_images = 2;
     app.current_index = 1;
-    app.preview.selected_link = app.image_files->next;
-    app.preview.selected_link_index = 1;
-    GList *old_images = app.image_files;
-    GList *old_selection = app.preview.selected_link;
+    GPtrArray *old_images = app.image_files;
     gchar *old_directory = app.current_directory;
     clear_browser_test_files(NULL);
     if (scenario != 3) {
-        g_browser_test_files = g_list_append(NULL, g_strdup("/old/ten.png"));
-        g_browser_test_files = g_list_append(g_browser_test_files, g_strdup("/old/two.png"));
+        g_browser_test_files = g_ptr_array_new_with_free_func(g_free);
+        g_ptr_array_add(g_browser_test_files, g_strdup("/old/ten.png"));
+        g_ptr_array_add(g_browser_test_files, g_strdup("/old/two.png"));
     }
     g_browser_create_failure = scenario == 0;
     g_browser_scan_error = scenario == 1 ? ERROR_FILE_NOT_FOUND : ERROR_NONE;
@@ -1201,27 +1152,24 @@ static void test_load_directory_atomic(gconstpointer data) {
         g_assert_cmpstr(app.current_directory, ==, "/old");
         g_assert_cmpint(app.total_images, ==, 2);
         g_assert_cmpint(app.current_index, ==, 1);
-        g_assert_true(app.preview.selected_link == old_selection);
-        g_assert_cmpint(app.preview.selected_link_index, ==, 1);
         g_assert_cmpstr(app_get_current_filepath(&app), ==, "/old/two.png");
     } else {
         g_assert_cmpstr(app.current_directory, ==, "/old");
         g_assert_cmpint(app.total_images, ==, scenario == 3 ? 0 : 2);
         g_assert_cmpint(app.current_index, ==, 0);
-        g_assert_true(app.preview.selected_link == app.image_files);
-        g_assert_cmpint(app.preview.selected_link_index, ==, scenario == 3 ? -1 : 0);
         if (scenario == 3) {
-            g_assert_null(app.image_files);
+            g_assert_cmpuint(app.image_files->len, ==, 0);
+            g_assert_null(app_get_current_filepath(&app));
         } else {
             clear_browser_test_files(NULL);
-            g_assert_cmpstr(app.image_files->data, ==, "/old/ten.png");
-            g_assert_cmpstr(app.image_files->next->data, ==, "/old/two.png");
+            g_assert_cmpstr(g_ptr_array_index(app.image_files, 0), ==, "/old/ten.png");
+            g_assert_cmpstr(g_ptr_array_index(app.image_files, 1), ==, "/old/two.png");
         }
     }
     g_browser_create_failure = FALSE;
     g_browser_scan_error = ERROR_NONE;
     clear_browser_test_files(NULL);
-    g_list_free_full(app.image_files, g_free);
+    g_clear_pointer(&app.image_files, g_ptr_array_unref);
     g_free(app.current_directory);
 }
 
@@ -1240,18 +1188,18 @@ static void test_open_loaded_file_output(gconstpointer data) {
                        : write_png_file_in_dir(dir, "image.png");
     PixelTermApp app = {0};
     init_file_manager_app(&app, dir, 24);
-    app.file_manager.entries = g_list_append(NULL, g_strdup(path));
+    app.file_manager.entries = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.file_manager.entries, g_strdup(path));
     app.file_manager.entries_count = 1;
-    GList *entries = app.file_manager.entries;
-    app.file_manager.selected_link = entries;
-    app.file_manager.selected_link_index = 0;
+    GPtrArray *entries = app.file_manager.entries;
     gchar *listing_directory = app.file_manager.directory;
     app.input.file_manager_click = (ClickTracker){.pending = TRUE, .pending_time = 42, .x = 3, .y = 5};
     InputState old_input = app.input;
     app.last_error = ERROR_OUTPUT_IO;
     app.info_visible = TRUE;
     app.help_visible = TRUE;
-    app.image_files = g_list_append(NULL, g_strdup("old.png"));
+    app.image_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.image_files, g_strdup("old.png"));
     app.return_to_mode = RETURN_MODE_PREVIEW_VIRTUAL;
     app.image_zoom = 2.0;
     app.image_pan_x = 3.0;
@@ -1262,15 +1210,14 @@ static void test_open_loaded_file_output(gconstpointer data) {
     app.async.image_path = g_strdup("old.png");
     gchar *old_async_path = app.async.image_path;
     app.total_images = 1;
-    GList *old_images = app.image_files;
-    app.preview.selected_link = old_images;
-    app.preview.selected_link_index = 0;
+    GPtrArray *old_images = app.image_files;
     app.current_directory = g_strdup("/old");
     gchar *old_directory = app.current_directory;
     app.book = existing_book();
     BookState old_book = app.book;
     clear_browser_test_files(NULL);
-    g_browser_test_files = g_list_append(NULL, g_strdup(path));
+    g_browser_test_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(g_browser_test_files, g_strdup(path));
     g_book_open_success = !load_failure;
     g_browser_scan_error = load_failure ? ERROR_FILE_NOT_FOUND : ERROR_NONE;
     g_book_entry_error = entry_failure ? ERROR_OUTPUT_IO : ERROR_NONE;
@@ -1282,18 +1229,13 @@ static void test_open_loaded_file_output(gconstpointer data) {
     g_live_preloader_resets = g_preloader_enables = 0;
     FileManagerOutput sink = {.fail = clear_failure, .fail_after_clear = redraw_failure,
                              .attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, file_manager_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = file_manager_output_write});
     ErrorCode result = app_file_manager_enter(&app);
     gchar *attempted = g_strndup(sink.attempted->str, sink.first_length);
     sink.fail = FALSE;
     sink.fail_after_clear = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     ErrorCode expected = (clear_failure || entry_failure || (render_failure && !invalid_render) || preparation_failure || redraw_failure)
                          ? ERROR_OUTPUT_IO : load_failure
                          ? (book ? ERROR_INVALID_IMAGE : ERROR_FILE_NOT_FOUND) : invalid_render ? g_render_error : ERROR_NONE;
@@ -1301,7 +1243,7 @@ static void test_open_loaded_file_output(gconstpointer data) {
     g_assert_true(recovered);
     if (clear_failure || preparation_failure) {
         g_assert_true(app.image_files == old_images);
-        g_assert_cmpstr(app.image_files->data, ==, "old.png");
+        g_assert_cmpstr(g_ptr_array_index(app.image_files, 0), ==, "old.png");
         g_assert_true(app.book.doc == (BookDocument *)0x2);
         g_assert_cmpstr(app.book.path, ==, "old.pdf");
         g_assert_true(app.info_visible);
@@ -1312,18 +1254,16 @@ static void test_open_loaded_file_output(gconstpointer data) {
             g_assert_cmpmem(&app.book, sizeof(app.book), &old_book, sizeof(old_book));
             g_assert_true(app.current_directory == old_directory);
             g_assert_true(app.image_files == old_images);
-            g_assert_cmpstr(app.image_files->data, ==, "old.png");
+            g_assert_cmpstr(g_ptr_array_index(app.image_files, 0), ==, "old.png");
             g_assert_cmpint(app.total_images, ==, 1);
         } else {
             g_assert_cmpint(g_book_close_calls, ==, 0);
             g_assert_true(app.image_files == old_images);
-            g_assert_cmpstr(app.image_files->data, ==, "old.png");
+            g_assert_cmpstr(g_ptr_array_index(app.image_files, 0), ==, "old.png");
             g_assert_cmpint(app.total_images, ==, 1);
             g_assert_true(app.current_directory == old_directory);
             g_assert_cmpstr(app.current_directory, ==, "/old");
             g_assert_cmpint(app.current_index, ==, 0);
-            g_assert_true(app.preview.selected_link == old_images);
-            g_assert_cmpint(app.preview.selected_link_index, ==, 0);
             g_assert_cmpstr(app_get_current_filepath(&app), ==, "old.png");
             g_assert_true(app.book.doc == (BookDocument *)0x2);
             g_assert_cmpstr(app.book.path, ==, "old.pdf");
@@ -1333,8 +1273,6 @@ static void test_open_loaded_file_output(gconstpointer data) {
     } else if (!book && render_failure) {
         g_assert_true(app.image_files == old_images);
         g_assert_true(app.current_directory == old_directory);
-        g_assert_true(app.preview.selected_link == old_images);
-        g_assert_cmpint(app.preview.selected_link_index, ==, 0);
         g_assert_cmpint(app.total_images, ==, 1);
         g_assert_cmpstr(app_get_current_filepath(&app), ==, "old.png");
         g_assert_cmpint(app.return_to_mode, ==, RETURN_MODE_PREVIEW_VIRTUAL);
@@ -1353,7 +1291,7 @@ static void test_open_loaded_file_output(gconstpointer data) {
         g_assert_cmpint(g_book_close_calls, ==, 1);
     } else if (!load_failure) {
         g_assert_cmpint(app.total_images, ==, 1);
-        g_assert_cmpstr(app.image_files->data, ==, path);
+        g_assert_cmpstr(g_ptr_array_index(app.image_files, 0), ==, path);
     }
     g_assert_cmpint(g_book_open_calls, ==, book && !clear_failure && !preparation_failure ? 1 : 0);
     gboolean replaced_book = book && !clear_failure && !preparation_failure && !load_failure && !entry_failure && !render_failure;
@@ -1377,8 +1315,6 @@ static void test_open_loaded_file_output(gconstpointer data) {
         g_assert_cmpint(app.file_manager.entries_count, ==, 1);
         g_assert_cmpint(app.file_manager.selected_entry, ==, 0);
         g_assert_cmpint(app.file_manager.scroll_offset, ==, 0);
-        g_assert_true(app.file_manager.selected_link == entries);
-        g_assert_cmpint(app.file_manager.selected_link_index, ==, 0);
         g_assert_cmpstr(selected_path(&app), ==, path);
         g_assert_cmpint(app.mode, ==, APP_MODE_FILE_MANAGER);
         g_assert_cmpstr(attempted, ==, preparation_failure ? "" : "\033[2J\033[H\033[0m");
@@ -1403,7 +1339,7 @@ static void test_open_loaded_file_output(gconstpointer data) {
     app_close_book(&app);
     g_assert_cmpint(app.mode, ==, before_close == APP_MODE_BOOK_PREVIEW ? APP_MODE_SINGLE : before_close);
     cleanup_file_manager_app(&app);
-    g_list_free_full(app.image_files, g_free);
+    g_clear_pointer(&app.image_files, g_ptr_array_unref);
     g_free(app.current_directory);
     g_free(app.async.image_path);
     clear_browser_test_files(NULL);
@@ -1417,20 +1353,13 @@ static void test_render_output_failure(gconstpointer data) {
     init_file_manager_app(&app, "/", 24);
     app.file_manager.scroll_offset = 7;
     FileManagerOutput sink = {.fail = TRUE, .attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, file_manager_output_write);
-    g_assert_nonnull(stream);
-    char buffer[65536];
-    g_assert_cmpint(setvbuf(stream, buffer, _IOFBF, sizeof(buffer)), ==, 0);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = file_manager_output_write});
     if (pending) terminal_output_defer("pending-control", TERMINAL_OUTPUT_RESTORE);
     ErrorCode result = app_render_file_manager(&app);
     gchar *attempted = g_strdup(sink.attempted->str);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
 
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(recovered);
@@ -1455,9 +1384,11 @@ static void test_candidate_player_transaction(gconstpointer data) {
     PixelTermApp app = {
         .render_profile = {.protocol = RENDER_PROTOCOL_TEXT, .work_factor = 1, .gamma = 1.0}};
     init_file_manager_app(&app, dir, 24);
-    app.file_manager.entries = g_list_append(NULL, g_strdup(path));
+    app.file_manager.entries = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.file_manager.entries, g_strdup(path));
     app.file_manager.entries_count = 1;
-    app.image_files = g_list_append(NULL, g_strdup(video ? "old.mp4" : "old.gif"));
+    app.image_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.image_files, g_strdup(video ? "old.mp4" : "old.gif"));
     app.total_images = 1;
     app.current_directory = g_strdup("/old");
     app.gif_player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 1);
@@ -1470,16 +1401,13 @@ static void test_candidate_player_transaction(gconstpointer data) {
     VideoPlayer *old_video = app.video_player;
     gchar *old_gif_path = old_gif->filepath, *old_video_path = old_video->filepath;
     clear_browser_test_files(NULL);
-    g_browser_test_files = g_list_append(NULL, g_strdup(path));
+    g_browser_test_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(g_browser_test_files, g_strdup(path));
     g_render_play_candidate = TRUE;
     g_render_error = success ? ERROR_NONE : scenario & 4 ? ERROR_INVALID_IMAGE : ERROR_OUTPUT_IO;
     g_candidate_sources = g_live_preloader_resets = g_preloader_enables = 0;
     FileManagerOutput sink = {.attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, file_manager_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = file_manager_output_write});
     ErrorCode result = app_file_manager_enter(&app);
     g_assert_cmpint(result, ==, g_render_error);
     g_assert_true(terminal_output_flush());
@@ -1515,13 +1443,12 @@ static void test_candidate_player_transaction(gconstpointer data) {
     video_player_destroy(app.video_player);
     g_assert_cmpint(g_candidate_sources, ==, 0);
     g_assert_true(terminal_output_flush());
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_render_play_candidate = FALSE;
     g_render_error = ERROR_NONE;
     g_string_free(sink.attempted, TRUE);
     cleanup_file_manager_app(&app);
-    g_list_free_full(app.image_files, g_free);
+    g_clear_pointer(&app.image_files, g_ptr_array_unref);
     g_free(app.current_directory);
     g_free(app.async.image_path);
     clear_browser_test_files(NULL);

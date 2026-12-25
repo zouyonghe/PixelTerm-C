@@ -40,14 +40,12 @@ Public API declarations are now split by module:
 #### 3. File Browser (include/browser.h, src/browser.c)
 - Image directory scanning
 - Image file filtering/validation
-- File list management for the viewer
-- Cached cursor/index navigation (`current` + `current_index`) for lower-cost index jumps
+- Owning `GPtrArray` file list management with direct O(1) index navigation (`current_index`)
 
 #### 4. File Manager Core (src/app_file_manager.c)
-- Directory listing for mixed files/folders
+- Directory listing for mixed files/folders in an owning `GPtrArray` (`entries`)
 - Hidden file toggling and AaBb sorting
-- Directory refresh, selection, paging, and navigation logic
-- Selection cache (`selected_link + selected_link_index`) to avoid repeated full-list lookups
+- Directory refresh, selection, paging, and O(1) indexed navigation logic
 
 #### 4.1 File Manager Render (src/app_file_manager_render.c)
 - File manager viewport computation and hit-testing
@@ -56,7 +54,7 @@ Public API declarations are now split by module:
 
 #### 5. Preview Grid Mode (src/app_preview_grid.c)
 - Preview grid layout, selection/navigation, zoom, paging, and mouse hit-testing
-- Preview selection cache (`selected_link + selected_link_index`) for grid hot paths
+- Direct O(1) indexed lookups into `PixelTermApp.image_files` for grid hot paths
 
 #### 5.1 Preview Render Helpers (src/app_preview_render.c)
 - Preview cell rendering and preloader/renderer handoff

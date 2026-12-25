@@ -8,11 +8,10 @@
 const gchar *app_preview_get_selected_filepath(PixelTermApp *app);
 
 void app_preview_render_cells(const GridRenderContext *context, PixelTermApp *app,
-                              ImageRenderer *renderer, GList *cursor);
+                              ImageRenderer *renderer, gint start_index);
 void app_preview_render_selected_filename(PixelTermApp *app);
-void app_preview_draw_cell_border(const PixelTermApp *app, const PreviewLayout *layout, gint index,
-                                  gint start_row, gint vertical_offset);
-void app_preview_clear_cell_border(const PixelTermApp *app, const PreviewLayout *layout, gint index,
-                                   gint start_row, gint vertical_offset);
+void app_preview_draw_cell_border(const PixelTermApp *app, const PreviewLayout *layout, gint index);
+void app_preview_clear_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                   gint index);
 
 #endif

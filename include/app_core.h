@@ -7,6 +7,9 @@ static inline void app_reset_image_view(PixelTermApp *app) {
     app->image_zoom = 1.0;
     app->image_pan_x = 0.0;
     app->image_pan_y = 0.0;
+    g_clear_object(&app->image_source_cache);
+    g_clear_pointer(&app->image_source_cache_path, g_free);
+    app->image_source_cache_signature = (PreloadFileSignature){0};
 }
 
 PixelTermApp* app_create(void);

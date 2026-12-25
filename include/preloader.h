@@ -12,6 +12,8 @@ typedef struct {
 
 PreloadFileSignature preload_file_signature(const char *filepath);
 
+gboolean preload_signature_equal(const PreloadFileSignature *a, const PreloadFileSignature *b);
+
 // Preload task structure
 typedef struct {
     gchar *filepath;
@@ -51,7 +53,8 @@ typedef struct {
     gint max_cache_size;
     gsize max_cache_bytes;
     PreloadTask *active_task; /* Protected by mutex; owned by the worker. */
-    
+    gint wakeup_fd;           /* Nonblocking event-loop pipe; -1 when notifications are unused. */
+
     // Terminal dimensions for rendering
     gint term_width;
     gint term_height;
@@ -104,6 +107,7 @@ ErrorCode preloader_initialize(ImagePreloader *preloader, const RenderProfile *p
  *         worker thread cannot be started.
  */
 ErrorCode preloader_start(ImagePreloader *preloader);
+void preloader_set_wakeup_fd(ImagePreloader *preloader, gint fd);
 /**
  * @brief Stops the preloader's worker thread and clears its task queue.
  * 
@@ -149,18 +153,20 @@ gboolean preloader_has_pending_task(ImagePreloader *preloader, const char *filep
                                     gint target_width, gint target_height);
 /**
  * @brief Adds preload tasks for multiple files, typically from a directory listing.
- * 
+ *
  * This function is designed to efficiently add multiple preload tasks. It
  * prioritizes files around the `current_index` to optimize for user experience.
- * 
+ *
  * @param preloader A pointer to the `ImagePreloader` instance.
- * @param files A `GList` of `gchar*` filepaths to add as tasks.
+ * @param files A borrowed `GPtrArray` of `gchar*` filepaths to add as tasks.
  * @param current_index The index of the currently displayed file, used for prioritizing tasks.
  * @param target_width The target width (in characters) for rendering the images.
  * @param target_height The target height (in characters) for rendering the images.
  * @return `ERROR_NONE` on success, or an appropriate `ErrorCode` if task creation fails.
  */
-ErrorCode preloader_add_tasks_for_directory(ImagePreloader *preloader, GList *files, gint current_index, gint target_width, gint target_height);
+ErrorCode preloader_add_tasks_for_directory(ImagePreloader *preloader, GPtrArray *files,
+                                            gint current_index, gint target_width,
+                                            gint target_height);
 /**
  * @brief Clears all pending preload tasks from the queue.
  * 
@@ -232,7 +238,7 @@ gboolean preloader_get_cached_render_info(ImagePreloader *preloader,
  * @param target_height The target height (in characters) the image was rendered for.
  * @param before File signature captured before rendering. Changed files are not cached.
  */
-/* Internal API; callers must capture before before rendering. */
+
 void preloader_cache_add(ImagePreloader *preloader,
                          const char *filepath,
                          GString *rendered,
@@ -242,6 +248,14 @@ void preloader_cache_add(ImagePreloader *preloader,
                          gint target_width,
                          gint target_height,
                          PreloadFileSignature before);
+/* Consumes rendered even when the entry cannot be stored. */
+void preloader_cache_take(ImagePreloader *preloader, const char *filepath, GString *rendered,
+                          gint rendered_width, gint rendered_height, gboolean graphics_mode,
+                          gint target_width, gint target_height, PreloadFileSignature before);
+/* Caller owns one reference. The buffer retains its trailing NUL outside the byte count. */
+GBytes *preloader_ref_cached_image(ImagePreloader *preloader, const char *filepath,
+                                   gint target_width, gint target_height,
+                                   gint *width, gint *height, gboolean *graphics_mode);
 /**
  * @brief Removes a specific rendered image from the preloader's cache.
  * 

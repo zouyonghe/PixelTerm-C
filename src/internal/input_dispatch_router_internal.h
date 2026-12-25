@@ -4,15 +4,17 @@
 #include "app.h"
 #include "input.h"
 
-typedef void (*ModeKeyPressHandler)(PixelTermApp *app, InputHandler *input_handler,
-                                    const InputEvent *event);
-typedef void (*ModeMouseHandler)(PixelTermApp *app, const InputEvent *event);
-
+typedef ErrorCode (*ModeKeyPressHandler)(PixelTermApp *app, InputHandler *input_handler,
+                                         const InputEvent *event);
+typedef ErrorCode (*ModeMouseHandler)(PixelTermApp *app, const InputEvent *event);
+typedef ErrorCode (*ModeRenderHandler)(PixelTermApp *app);
 typedef struct {
     ModeKeyPressHandler key_press;
     ModeMouseHandler mouse_press;
     ModeMouseHandler mouse_double_click;
     ModeMouseHandler mouse_scroll;
-} ModeInputHandlers;
+    ModeRenderHandler render;
+    ModeRenderHandler resize;
+} AppModeVTable;
 
 #endif

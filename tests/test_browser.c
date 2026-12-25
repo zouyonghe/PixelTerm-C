@@ -1,5 +1,6 @@
 #include <glib.h>
 #include <glib/gstdio.h>
+#include <unistd.h>
 
 #include "browser.h"
 
@@ -59,19 +60,24 @@ static void test_browser_scan_directory_filters_and_sorts(void) {
     gchar *noext = write_file_in_dir(dir, "noext", k_png, sizeof(k_png));
     gchar *c_png = write_file_in_dir(dir, "c.png", k_invalid, sizeof(k_invalid));
     gchar *note_txt = write_file_in_dir(dir, "note.txt", (const guint8 *)"text", 4);
+    gchar *link_png = g_build_filename(dir, "link.png", NULL);
+    gchar *link_dir = g_build_filename(dir, "directory.mp4", NULL);
+    gchar *broken = g_build_filename(dir, "broken.mp4", NULL);
+    g_assert_cmpint(symlink(".", link_dir), ==, 0);
+    g_assert_cmpint(symlink("missing", broken), ==, 0);
 
     FileBrowser *browser = browser_create();
     g_assert_nonnull(browser);
     g_assert_cmpint(browser_scan_directory(browser, dir), ==, ERROR_NONE);
     g_assert_cmpint(browser_get_total_files(browser), ==, 3);
 
-    GList *files = browser_get_all_files(browser);
+    GPtrArray *files = browser_get_all_files(browser);
     g_assert_nonnull(files);
-    g_assert_cmpint(g_list_length(files), ==, 3);
+    g_assert_cmpuint(files->len, ==, 3);
 
-    gchar *first = g_path_get_basename(files->data);
-    gchar *second = g_path_get_basename(files->next->data);
-    gchar *third = g_path_get_basename(files->next->next->data);
+    gchar *first = g_path_get_basename(g_ptr_array_index(files, 0));
+    gchar *second = g_path_get_basename(g_ptr_array_index(files, 1));
+    gchar *third = g_path_get_basename(g_ptr_array_index(files, 2));
 
     g_assert_cmpstr(first, ==, "b.png");
     g_assert_cmpstr(second, ==, "C.jpg");
@@ -83,6 +89,11 @@ static void test_browser_scan_directory_filters_and_sorts(void) {
 
     g_assert_cmpstr(browser_get_directory(browser), ==, dir);
     g_assert_cmpstr(browser_get_current_file(browser), ==, b_png);
+    g_assert_cmpint(symlink("b.png", link_png), ==, 0);
+    g_assert_cmpint(browser_scan_directory(browser, dir), ==, ERROR_NONE);
+    g_assert_cmpint(browser_get_total_files(browser), ==, 4);
+    g_assert_cmpint(browser_goto_filename(browser, "link.png"), ==, ERROR_NONE);
+    g_assert_false(is_valid_media_file(link_dir));
 
     browser_destroy(browser);
     g_free(a_jpg);
@@ -90,6 +101,9 @@ static void test_browser_scan_directory_filters_and_sorts(void) {
     g_free(noext);
     g_free(c_png);
     g_free(note_txt);
+    g_free(link_png);
+    g_free(link_dir);
+    g_free(broken);
 }
 
 static void test_browser_navigation_and_delete(void) {
@@ -129,6 +143,36 @@ static void test_browser_navigation_and_delete(void) {
     browser_destroy(browser);
     g_free(a_jpg);
     g_free(b_jpg);
+}
+
+static void test_browser_delete_preserves_order(void) {
+    static const guint8 jpeg[] = {0xff, 0xd8, 0xff, 0x00};
+    gchar *dir = create_temp_dir();
+    gchar *a = write_file_in_dir(dir, "a.jpg", jpeg, sizeof(jpeg));
+    gchar *b = write_file_in_dir(dir, "b.jpg", jpeg, sizeof(jpeg));
+    gchar *c = write_file_in_dir(dir, "c.jpg", jpeg, sizeof(jpeg));
+    gchar *d = write_file_in_dir(dir, "d.jpg", jpeg, sizeof(jpeg));
+    FileBrowser *browser = browser_create();
+    g_assert_cmpint(browser_scan_directory(browser, dir), ==, ERROR_NONE);
+    g_assert_cmpint(browser_goto_index(browser, 1), ==, ERROR_NONE);
+    g_assert_cmpint(browser_delete_current_file(browser), ==, ERROR_NONE);
+    g_assert_false(file_exists(b));
+    g_assert_cmpstr(browser_get_current_file(browser), ==, a);
+    g_assert_cmpint(browser_delete_current_file(browser), ==, ERROR_NONE);
+    g_assert_cmpstr(browser_get_current_file(browser), ==, c);
+    g_assert_cmpint(browser_next_file(browser), ==, ERROR_NONE);
+    g_assert_cmpstr(browser_get_current_file(browser), ==, d);
+    g_assert_cmpint(browser_delete_current_file(browser), ==, ERROR_NONE);
+    g_assert_cmpstr(browser_get_current_file(browser), ==, c);
+    g_assert_cmpint(browser_delete_current_file(browser), ==, ERROR_NONE);
+    g_assert_cmpint(browser_get_total_files(browser), ==, 0);
+    g_assert_cmpint(browser_get_current_index(browser), ==, -1);
+    g_assert_null(browser_get_current_file(browser));
+    browser_destroy(browser);
+    g_free(a);
+    g_free(b);
+    g_free(c);
+    g_free(d);
 }
 
 static void test_browser_reset(void) {
@@ -205,5 +249,6 @@ void register_browser_tests(void) {
     g_test_add_func("/browser/scan/current_directory", test_browser_rescan_current_directory);
     g_test_add_func("/browser/scan/failure_preserves_selection", test_browser_failed_scan_preserves_selection);
     g_test_add_func("/browser/navigation_and_delete", test_browser_navigation_and_delete);
+    g_test_add_func("/browser/delete_preserves_order", test_browser_delete_preserves_order);
     g_test_add_func("/browser/reset", test_browser_reset);
 }

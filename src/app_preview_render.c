@@ -1,18 +1,18 @@
-#include "app_preview_render_internal.h"
+#include <libavutil/mem.h>
 
+#include "app_preview_render_internal.h"
 #include "app_preview_shared_internal.h"
 #include "media_utils.h"
 #include "preloader.h"
+#include "terminal_output.h"
 #include "text_utils.h"
 #include "ui_render_utils.h"
 #include "video_player.h"
 
-#include <libavutil/mem.h>
-
 typedef struct {
     PixelTermApp *app;
     ImageRenderer *renderer;
-    GList *cursor;
+    gint next_index;
 } PreviewGridRenderContext;
 
 static GridRenderResult app_preview_render_cell(const GridRenderContext *context,
@@ -23,13 +23,14 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
         return GRID_RENDER_STOP_ALL;
     }
 
-    if (!render_ctx->cursor) {
+    if (!render_ctx->app->image_files ||
+        (guint)render_ctx->next_index >= render_ctx->app->image_files->len) {
         return GRID_RENDER_STOP_ALL;
     }
 
     PixelTermApp *app = render_ctx->app;
-    const gchar *filepath = (const gchar*)render_ctx->cursor->data;
-    render_ctx->cursor = render_ctx->cursor->next;
+    const gchar *filepath =
+        g_ptr_array_index(render_ctx->app->image_files, render_ctx->next_index++);
     if (!filepath) {
         return GRID_RENDER_STOP_ROW;
     }
@@ -45,8 +46,8 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
                                   cell->use_border,
                                   border_style);
 
-    gboolean rendered_from_preload = FALSE;
-    gboolean rendered_owned = FALSE;
+    GBytes *cached = NULL;
+    GString view = {0};
     GString *rendered = NULL;
     gint rendered_w = 0;
     gint rendered_h = 0;
@@ -55,17 +56,12 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
     PreloadFileSignature before = {0};
 
     if (cacheable) {
-        CachedImageData cached = {0};
-        if (preloader_get_cached_image_details(app->preloader, filepath,
-                                               context->content_width,
-                                               context->content_height, &cached)) {
-            rendered = cached.rendered;
-            rendered_w = cached.width;
-            rendered_h = cached.height;
-            graphics_mode = cached.graphics_mode;
+        cached = preloader_ref_cached_image(app->preloader, filepath, context->content_width,
+                                             context->content_height, &rendered_w, &rendered_h, &graphics_mode);
+        if (cached) {
+            view.str = (gchar *)g_bytes_get_data(cached, &view.len);
+            rendered = &view;
         }
-        rendered_from_preload = (rendered != NULL);
-        rendered_owned = rendered_from_preload;
     }
 
     if (!rendered) {
@@ -86,12 +82,10 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
                                                       frame_height,
                                                       frame_rowstride,
                                                       4);
-                rendered_owned = (rendered != NULL);
             }
             av_free(frame_pixels);
         } else {
             rendered = renderer_render_image_file(render_ctx->renderer, filepath);
-            rendered_owned = (rendered != NULL);
         }
     }
 
@@ -103,25 +97,14 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
             gint label_col = cell->content_x + (context->content_width - label_len) / 2;
             if (label_row < cell->content_y) label_row = cell->content_y;
             if (label_col < cell->content_x) label_col = cell->content_x;
-            printf("\033[%d;%dH\033[35m%s\033[0m", label_row, label_col, label);
+            terminal_output_printf("\033[%d;%dH\033[35m%s\033[0m", label_row, label_col, label);
         }
         return GRID_RENDER_CONTINUE;
     }
 
-    if (!rendered_from_preload) {
+    if (!cached) {
         renderer_get_rendered_dimensions(render_ctx->renderer, &rendered_w, &rendered_h);
         graphics_mode = renderer_is_graphics_mode(render_ctx->renderer);
-    }
-
-    if (!rendered_from_preload && before.valid) {
-        preloader_cache_add(app->preloader,
-                            filepath,
-                            rendered,
-                            rendered_w,
-                            rendered_h,
-                            graphics_mode,
-                            context->content_width,
-                            context->content_height, before);
     }
 
     app_draw_preview_content(cell->content_x,
@@ -132,26 +115,32 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
                              rendered_h,
                              graphics_mode,
                              rendered);
-    if (rendered_owned) {
+    if (cached) {
+        g_bytes_unref(cached);
+    } else if (before.valid) {
+        preloader_cache_take(app->preloader,
+                            filepath,
+                            rendered,
+                            rendered_w,
+                            rendered_h,
+                            graphics_mode,
+                            context->content_width,
+                            context->content_height, before);
+    } else {
         g_string_free(rendered, TRUE);
     }
 
     return GRID_RENDER_CONTINUE;
 }
 
-void app_preview_render_cells(const GridRenderContext *context,
-                              PixelTermApp *app,
-                              ImageRenderer *renderer,
-                              GList *cursor) {
+void app_preview_render_cells(const GridRenderContext *context, PixelTermApp *app,
+                              ImageRenderer *renderer, gint start_index) {
     if (!context || !app || !renderer) {
         return;
     }
 
     PreviewGridRenderContext render_ctx = {
-        .app = app,
-        .renderer = renderer,
-        .cursor = cursor
-    };
+        .app = app, .renderer = renderer, .next_index = start_index};
     grid_render_cells(context, app_preview_render_cell, &render_ctx);
 }
 
@@ -179,47 +168,29 @@ void app_preview_render_selected_filename(PixelTermApp *app) {
     g_free(base);
 }
 
-void app_preview_clear_cell_border(const PixelTermApp *app,
-                                   const PreviewLayout *layout,
-                                   gint index,
-                                   gint start_row,
-                                   gint vertical_offset) {
+void app_preview_clear_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                   gint index) {
     if (!app || !layout) {
         return;
     }
 
     gint cell_x = 0;
     gint cell_y = 0;
-    if (!app_grid_get_cell_origin(layout,
-                                  index,
-                                  app->total_images,
-                                  start_row,
-                                  vertical_offset,
-                                  &cell_x,
-                                  &cell_y)) {
+    if (!preview_layout_cell_origin(layout, index, &cell_x, &cell_y)) {
         return;
     }
     app_grid_clear_cell_border(layout, cell_x, cell_y);
 }
 
-void app_preview_draw_cell_border(const PixelTermApp *app,
-                                  const PreviewLayout *layout,
-                                  gint index,
-                                  gint start_row,
-                                  gint vertical_offset) {
+void app_preview_draw_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                  gint index) {
     if (!app || !layout) {
         return;
     }
 
     gint cell_x = 0;
     gint cell_y = 0;
-    if (!app_grid_get_cell_origin(layout,
-                                  index,
-                                  app->total_images,
-                                  start_row,
-                                  vertical_offset,
-                                  &cell_x,
-                                  &cell_y)) {
+    if (!preview_layout_cell_origin(layout, index, &cell_x, &cell_y)) {
         return;
     }
     const char *border_style = (app->return_to_mode == RETURN_MODE_PREVIEW_VIRTUAL)
@@ -237,6 +208,9 @@ ErrorCode app_preview_print_info(PixelTermApp *app) {
     }
     if (!app_has_images(app)) {
         return ERROR_INVALID_IMAGE;
+    }
+    if (!terminal_output_ready(g_get_monotonic_time())) {
+        return ERROR_OUTPUT_IO;
     }
 
     const gchar *filepath = app_preview_get_selected_filepath(app);
@@ -283,16 +257,17 @@ ErrorCode app_preview_print_info(PixelTermApp *app) {
 
     for (gint i = 0; i < 7; i++) {
         gint row = start_row + i;
-        printf("\033[%d;1H", row);
-        for (gint c = 0; c < app->term_width; c++) putchar(' ');
-        printf("\033[%d;1H\033[36m%s\033[0m %s", row, labels[i], values[i]);
+        terminal_output_printf("\033[%d;1H", row);
+        for (gint c = 0; c < app->term_width; c++)
+            terminal_output_putc(' ');
+        terminal_output_printf("\033[%d;1H\033[36m%s\033[0m %s", row, labels[i], values[i]);
     }
-    printf("\033[0m");
-    fflush(stdout);
+    terminal_output_printf("\033[0m");
+    gboolean output_ok = terminal_output_flush();
 
     g_free(safe_basename);
     g_free(safe_dirname);
     g_free(basename);
     g_free(dirname);
-    return ERROR_NONE;
+    return output_ok ? ERROR_NONE : ERROR_OUTPUT_IO;
 }

@@ -1,12 +1,10 @@
-#include "input_dispatch_mouse_modes_internal.h"
-#include "input_dispatch_helpers.h"
-#include "app_preview_transaction_internal.h"
-
 #include <math.h>
 
+#include "app_preview_transaction_internal.h"
 #include "input_dispatch_book_internal.h"
 #include "input_dispatch_key_modes_internal.h"
 #include "input_dispatch_media_internal.h"
+#include "input_dispatch_mouse_modes_internal.h"
 
 static const gdouble k_image_zoom_step = 0.2;
 
@@ -42,26 +40,26 @@ static gboolean image_get_mouse_anchor(PixelTermApp *app, gdouble *rel_px_x, gdo
     return TRUE;
 }
 
-static void image_adjust_zoom(PixelTermApp *app, gdouble delta) {
+static ErrorCode image_adjust_zoom(PixelTermApp *app, gdouble delta) {
     if (!app_is_single_mode(app)) {
-        return;
+        return ERROR_NONE;
     }
     const gchar *filepath = app_get_current_filepath(app);
     if (!filepath) {
-        return;
+        return ERROR_NONE;
     }
     if (input_dispatch_current_is_video(app) || input_dispatch_current_is_animated_image(app)) {
-        return;
+        return ERROR_NONE;
     }
     if (delta < 0.0 && app->image_zoom <= 1.0 + 0.001) {
-        return;
+        return ERROR_NONE;
     }
 
     gdouble old_zoom = app->image_zoom;
     gdouble new_zoom = old_zoom + delta;
     if (new_zoom < 1.0) new_zoom = 1.0;
     if (fabs(new_zoom - old_zoom) < 0.001) {
-        return;
+        return ERROR_NONE;
     }
 
     if (new_zoom <= 1.0) {
@@ -86,160 +84,202 @@ static void image_adjust_zoom(PixelTermApp *app, gdouble delta) {
     }
 
     app->suppress_full_clear = TRUE;
-    input_dispatch_record_output_error(app, app_render_current_image(app));
+    return app_render_current_image(app);
 }
 
-void input_dispatch_handle_mouse_press_single(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_press_single(PixelTermApp *app, const InputEvent *event) {
     if (event->mouse_button == MOUSE_BUTTON_LEFT && input_dispatch_current_is_video(app)) {
-        input_dispatch_key_modes_toggle_video_playback(app);
+        ErrorCode result = input_dispatch_key_modes_toggle_video_playback(app);
         app->input.single_click.pending = FALSE;
-        return;
+        return result;
     }
     app->input.single_click.pending = TRUE;
     app->input.single_click.pending_time = g_get_monotonic_time();
+    return ERROR_NONE;
 }
 
-void input_dispatch_handle_mouse_press_preview(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_press_preview(PixelTermApp *app, const InputEvent *event) {
     app->input.preview_click.pending = TRUE;
     app->input.preview_click.pending_time = g_get_monotonic_time();
     app->input.preview_click.x = event->mouse_x;
     app->input.preview_click.y = event->mouse_y;
+    return ERROR_NONE;
 }
 
-void input_dispatch_handle_mouse_press_file_manager(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_press_file_manager(PixelTermApp *app,
+                                                         const InputEvent *event) {
     app->input.file_manager_click.pending = TRUE;
     app->input.file_manager_click.pending_time = g_get_monotonic_time();
     app->input.file_manager_click.x = event->mouse_x;
     app->input.file_manager_click.y = event->mouse_y;
+    return ERROR_NONE;
 }
 
-void input_dispatch_handle_mouse_press_book(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_press_book(PixelTermApp *app, const InputEvent *event) {
     (void)event;
     app->input.single_click.pending = TRUE;
     app->input.single_click.pending_time = g_get_monotonic_time();
+    return ERROR_NONE;
 }
 
-void input_dispatch_handle_mouse_double_click_single(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_double_click_single(PixelTermApp *app,
+                                                          const InputEvent *event) {
     (void)event;
     app->input.single_click.pending = FALSE;
 
-    input_dispatch_record_output_error(app, app_enter_preview_and_render(app));
+    return app_enter_preview_and_render(app);
 }
 
-void input_dispatch_handle_mouse_double_click_preview(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_double_click_preview(PixelTermApp *app,
+                                                           const InputEvent *event) {
     app->input.preview_click.pending = FALSE;
 
     gboolean redraw_needed = FALSE;
     gboolean hit = FALSE;
-    if (input_dispatch_record_output_error(app, app_handle_mouse_click_preview(app, event->mouse_x, event->mouse_y, &redraw_needed, &hit)) != ERROR_NONE) return;
+    ErrorCode result =
+        app_handle_mouse_click_preview(app, event->mouse_x, event->mouse_y, &redraw_needed, &hit);
+    if (result != ERROR_NONE)
+        return result;
     if (!hit) {
-        return;
+        return ERROR_NONE;
     }
 
     if (app->return_to_mode == RETURN_MODE_PREVIEW_VIRTUAL) {
         app->return_to_mode = RETURN_MODE_PREVIEW;
     }
-    if (input_dispatch_record_output_error(app, app_transition_mode(app, APP_MODE_SINGLE)) != ERROR_NONE) return;
-    input_dispatch_record_output_error(app, app_render_current_image(app));
+    result = app_transition_mode(app, APP_MODE_SINGLE);
+    if (result != ERROR_NONE)
+        return result;
+    return app_render_current_image(app);
 }
 
-void input_dispatch_handle_mouse_double_click_book_preview(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_double_click_book_preview(PixelTermApp *app,
+                                                                const InputEvent *event) {
     app->input.preview_click.pending = FALSE;
     gboolean redraw_needed = FALSE;
     gboolean hit = FALSE;
-    app_handle_mouse_click_book_preview(app, event->mouse_x, event->mouse_y, &redraw_needed, &hit);
+    ErrorCode result = app_handle_mouse_click_book_preview(app, event->mouse_x, event->mouse_y,
+                                                           &redraw_needed, &hit);
+    if (result != ERROR_NONE)
+        return result;
     if (!hit) {
-        return;
+        return ERROR_NONE;
     }
-    if (input_dispatch_record_output_error(app, app_enter_book_page(app, app->book.preview_selected)) == ERROR_NONE) {
-        input_dispatch_record_output_error(app, app_render_book_page(app));
-    }
+    result = app_enter_book_page(app, app->book.preview_selected);
+    if (result != ERROR_NONE)
+        return result;
+    return app_render_book_page(app);
 }
 
-void input_dispatch_handle_mouse_double_click_file_manager(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_double_click_file_manager(PixelTermApp *app,
+                                                                const InputEvent *event) {
     app->input.file_manager_click.pending = FALSE;
-    ErrorCode err = input_dispatch_record_output_error(app, app_file_manager_enter_at_position(app, event->mouse_x, event->mouse_y));
+    ErrorCode err = app_file_manager_enter_at_position(app, event->mouse_x, event->mouse_y);
     if (err == ERROR_NONE && app_is_file_manager_mode(app)) {
-        input_dispatch_record_output_error(app, app_render_file_manager(app));
+        return app_render_file_manager(app);
     }
+    return err;
 }
 
-void input_dispatch_handle_mouse_double_click_book(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_double_click_book(PixelTermApp *app,
+                                                        const InputEvent *event) {
     (void)event;
     app->input.single_click.pending = FALSE;
-    if (input_dispatch_record_output_error(app, app_enter_book_preview(app)) == ERROR_NONE) {
-        input_dispatch_record_output_error(app, app_render_book_preview(app));
-    }
+    ErrorCode result = app_enter_book_preview(app);
+    if (result != ERROR_NONE)
+        return result;
+    return app_render_book_preview(app);
 }
 
-void input_dispatch_handle_mouse_scroll_single(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_scroll_single(PixelTermApp *app, const InputEvent *event) {
     if (input_dispatch_current_is_video(app)) {
         gboolean inside = video_player_contains_frame_cell(app->video_player, event->mouse_x, event->mouse_y);
-        if (inside && event->mouse_button == MOUSE_SCROLL_UP) input_dispatch_scroll_video_seek(app, -1);
-        if (inside && event->mouse_button == MOUSE_SCROLL_DOWN) input_dispatch_scroll_video_seek(app, 1);
-        return;
+        if (inside && event->mouse_button == MOUSE_SCROLL_UP)
+            return input_dispatch_scroll_video_seek(app, -1);
+        if (inside && event->mouse_button == MOUSE_SCROLL_DOWN)
+            return input_dispatch_scroll_video_seek(app, 1);
+        return ERROR_NONE;
     }
     if (input_dispatch_current_is_animated_image(app)) {
-        return;
+        return ERROR_NONE;
     }
     gdouble rel_px_x = 0.0;
     gdouble rel_px_y = 0.0;
     if (!image_get_mouse_anchor(app, &rel_px_x, &rel_px_y)) {
-        return;
+        return ERROR_NONE;
     }
     if (event->mouse_button == MOUSE_SCROLL_UP) {
-        image_adjust_zoom(app, k_image_zoom_step);
+        return image_adjust_zoom(app, k_image_zoom_step);
     } else if (event->mouse_button == MOUSE_SCROLL_DOWN) {
-        image_adjust_zoom(app, -k_image_zoom_step);
+        return image_adjust_zoom(app, -k_image_zoom_step);
     }
+    return ERROR_NONE;
 }
 
-void input_dispatch_handle_mouse_scroll_preview(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_scroll_preview(PixelTermApp *app, const InputEvent *event) {
     gint old_selected = app->preview.selected;
     gint old_scroll = app->preview.scroll;
+    ErrorCode result = ERROR_NONE;
     if (event->mouse_button == MOUSE_SCROLL_UP) {
-        app_preview_page_move(app, -1);
+        result = app_preview_page_move(app, -1);
     } else if (event->mouse_button == MOUSE_SCROLL_DOWN) {
-        app_preview_page_move(app, 1);
+        result = app_preview_page_move(app, 1);
+    }
+    if (result != ERROR_NONE) {
+        return result;
     }
     if (app->preview.scroll != old_scroll) {
-        input_dispatch_record_output_error(app, app_render_preview_grid(app));
+        return app_render_preview_grid(app);
     } else if (app->preview.selected != old_selected) {
-        input_dispatch_record_output_error(app, app_render_preview_selection_change(app, old_selected));
+        return app_render_preview_selection_change(app, old_selected);
     }
+    return ERROR_NONE;
 }
 
-void input_dispatch_handle_mouse_scroll_book_preview(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_scroll_book_preview(PixelTermApp *app,
+                                                          const InputEvent *event) {
     gint old_scroll = app->book.preview_scroll;
+    ErrorCode result = ERROR_NONE;
     if (event->mouse_button == MOUSE_SCROLL_UP) {
-        app_book_preview_scroll_pages(app, -1);
+        result = app_book_preview_scroll_pages(app, -1);
     } else if (event->mouse_button == MOUSE_SCROLL_DOWN) {
-        app_book_preview_scroll_pages(app, 1);
+        result = app_book_preview_scroll_pages(app, 1);
+    }
+    if (result != ERROR_NONE) {
+        return result;
     }
     if (app->book.preview_scroll != old_scroll) {
-        input_dispatch_record_output_error(app, app_render_book_preview(app));
+        return app_render_book_preview(app);
     }
+    return ERROR_NONE;
 }
 
-void input_dispatch_handle_mouse_scroll_file_manager(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_scroll_file_manager(PixelTermApp *app,
+                                                          const InputEvent *event) {
     gint old_selected = app->file_manager.selected_entry;
     gint old_scroll = app->file_manager.scroll_offset;
+    ErrorCode result = ERROR_NONE;
     if (event->mouse_button == MOUSE_SCROLL_UP) {
-        app_file_manager_up(app);
+        result = app_file_manager_up(app);
     } else if (event->mouse_button == MOUSE_SCROLL_DOWN) {
-        app_file_manager_down(app);
+        result = app_file_manager_down(app);
+    }
+    if (result != ERROR_NONE) {
+        return result;
     }
     if (app->file_manager.selected_entry != old_selected || app->file_manager.scroll_offset != old_scroll) {
-        input_dispatch_record_output_error(app, app_render_file_manager(app));
+        return app_render_file_manager(app);
     }
+    return ERROR_NONE;
 }
 
-void input_dispatch_handle_mouse_scroll_book(PixelTermApp *app, const InputEvent *event) {
+ErrorCode input_dispatch_handle_mouse_scroll_book(PixelTermApp *app, const InputEvent *event) {
     if (event->mouse_button == MOUSE_SCROLL_UP) {
         gint page_step = app_book_use_double_page(app) ? 2 : 1;
-        if (input_dispatch_book_change_page(app, -page_step) == ERROR_OUTPUT_IO) return;
+        return input_dispatch_book_change_page(app, -page_step);
     } else if (event->mouse_button == MOUSE_SCROLL_DOWN) {
         gint page_step = app_book_use_double_page(app) ? 2 : 1;
-        if (input_dispatch_book_change_page(app, page_step) == ERROR_OUTPUT_IO) return;
+        return input_dispatch_book_change_page(app, page_step);
     }
+    return ERROR_NONE;
 }

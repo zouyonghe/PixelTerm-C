@@ -1,15 +1,13 @@
-#include <glib.h>
-#include <gio/gio.h>
-#include <glib/gstdio.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
+#include <gio/gio.h>
+#include <glib.h>
+#include <glib/gstdio.h>
 #include <string.h>
 #include <unistd.h>
-#include <fcntl.h>
-#include <stdlib.h>
-#include <sys/ioctl.h>
 
 #include "renderer.h"
 #include "renderer_test_internal.h"
+#include "pixbuf_utils.h"
 
 GdkPixbuf *gdk_pixbuf_new_from_stream(GInputStream *stream, GCancellable *cancellable, GError **error) {
     (void)cancellable;
@@ -177,48 +175,15 @@ static gboolean rendered_cell_is_left_half_split(const RenderedCell *cell) {
            (cell->code_point == 0x2590 && cell->raw_fg == 0x000000 && cell->raw_bg == 0xFFFFFF);
 }
 
-static void test_renderer_cache_roundtrip(void) {
-    ImageRenderer *renderer = renderer_create();
-    g_assert_nonnull(renderer);
-
-    GString *rendered = g_string_new("cached");
-    renderer_cache_add(renderer, "path", rendered);
-
-    GString *cached = renderer_cache_get(renderer, "path");
-    g_assert_nonnull(cached);
-    g_assert_cmpstr(cached->str, ==, "cached");
-
-    renderer_cache_clear(renderer);
-    g_assert_cmpstr(cached->str, ==, "cached");
-    g_string_free(cached, TRUE);
-    g_assert_null(renderer_cache_get(renderer, "path"));
-
-    g_string_free(rendered, TRUE);
-    renderer_destroy(renderer);
-}
-
-static void test_renderer_file_render_does_not_populate_cache(void) {
+static void test_renderer_file_render_rereads_path(void) {
     ImageRenderer *renderer = renderer_create();
     g_assert_cmpint(renderer_initialize(renderer, NULL), ==, ERROR_NONE);
     gchar *path = create_png_file();
     GString *result = renderer_render_image_file(renderer, path);
     g_assert_nonnull(result);
-    g_assert_null(renderer_cache_get(renderer, path));
+    g_assert_true(g_file_set_contents(path, "invalid image", -1, NULL));
+    g_assert_null(renderer_render_image_file(renderer, path));
     g_string_free(result, TRUE);
-    renderer_destroy(renderer);
-}
-
-static void test_renderer_cache_replaces_previous_path(void) {
-    ImageRenderer *renderer = renderer_create();
-    GString *rendered = g_string_new("cached");
-    renderer_cache_add(renderer, "first", rendered);
-    renderer_cache_add(renderer, "second", rendered);
-    g_assert_null(renderer_cache_get(renderer, "first"));
-    GString *result = renderer_render_image_file(renderer, "second");
-    g_assert_nonnull(result);
-    g_assert_cmpstr(result->str, ==, "cached");
-    g_string_free(result, TRUE);
-    g_string_free(rendered, TRUE);
     renderer_destroy(renderer);
 }
 
@@ -307,6 +272,25 @@ static void test_renderer_get_image_dimensions_valid(void) {
     g_assert_cmpint(height, ==, 1);
 }
 
+static void test_pixbuf_utils_load_from_stream_at_scale(void) {
+    gchar *path = create_temp_path(".png");
+    GdkPixbuf *source = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 8, 4);
+    g_assert_nonnull(source);
+    gdk_pixbuf_fill(source, 0xff336699);
+    GError *error = NULL;
+    g_assert_true(gdk_pixbuf_save(source, path, "png", &error, NULL));
+    g_assert_no_error(error);
+    g_object_unref(source);
+
+    GdkPixbuf *pixbuf = pixbuf_utils_load_from_stream_at_scale(path, 1, 1, &error);
+
+    g_assert_no_error(error);
+    g_assert_nonnull(pixbuf);
+    g_assert_cmpint(gdk_pixbuf_get_width(pixbuf), ==, 1);
+    g_assert_cmpint(gdk_pixbuf_get_height(pixbuf), ==, 1);
+    g_object_unref(pixbuf);
+}
+
 static void test_renderer_get_image_dimensions_invalid(void) {
     gint width = 0;
     gint height = 0;
@@ -370,6 +354,19 @@ static void test_renderer_color_enhance_vivid_boosts_color_separation(void) {
     g_free(adjusted);
 }
 
+static void test_renderer_color_enhance_unpadded_last_row(void) {
+    /* RGB rows have stride 4, but the final row has only three bytes. */
+    const guint8 pixels[] = {120, 80, 70, 0xee, 24, 171, 215};
+    const guint8 first[] = {125, 78, 66};
+    const guint8 last[] = {5, 178, 230};
+    guint8 *adjusted = renderer_color_enhance_copy_for_test(pixels, 1, 2, 4, 3,
+                                                            COLOR_ENHANCE_VIVID);
+    g_assert_nonnull(adjusted);
+    g_assert_cmpmem(adjusted, 3, first, sizeof(first));
+    g_assert_cmpmem(adjusted + 4, 3, last, sizeof(last));
+    g_free(adjusted);
+}
+
 static void test_renderer_color_enhance_skips_short_pixel_formats(void) {
     const guint8 pixels[] = {120, 80};
 
@@ -381,6 +378,16 @@ static void test_renderer_color_enhance_skips_short_pixel_formats(void) {
                                                             COLOR_ENHANCE_VIVID);
 
     g_assert_null(adjusted);
+}
+
+static void test_renderer_adjustments_apply_gamma_then_vivid_in_one_copy(void) {
+    const guint8 pixels[] = {64, 128, 192, 255};
+    const guint8 expected[] = {8, 65, 161, 255};
+    guint8 *adjusted = renderer_adjustments_copy_for_test(pixels, 1, 1, 4, 4, 2.0,
+                                                          COLOR_ENHANCE_VIVID);
+    g_assert_nonnull(adjusted);
+    g_assert_cmpmem(adjusted, sizeof(expected), expected, sizeof(expected));
+    g_free(adjusted);
 }
 
 static void test_renderer_validate_pixel_data_rejects_short_rowstride(void) {
@@ -492,77 +499,33 @@ static void test_renderer_canvas_reuse(gconstpointer data) {
     renderer_destroy(renderer);
 }
 
-static void test_terminal_refresh_invalidates_on_cell_change(void) {
-    int master = posix_openpt(O_RDWR | O_NOCTTY);
-    g_assert_cmpint(master, >=, 0);
-    g_assert_cmpint(grantpt(master), ==, 0);
-    g_assert_cmpint(unlockpt(master), ==, 0);
-    int slave = open(ptsname(master), O_RDWR | O_NOCTTY);
-    g_assert_cmpint(slave, >=, 0);
-    fflush(stdout);
-    int saved = dup(STDOUT_FILENO);
-    g_assert_cmpint(saved, >=, 0);
-    g_assert_cmpint(dup2(slave, STDOUT_FILENO), ==, STDOUT_FILENO);
-    struct winsize size = {.ws_col = 80, .ws_row = 24, .ws_xpixel = 800, .ws_ypixel = 480};
-    g_assert_cmpint(ioctl(slave, TIOCSWINSZ, &size), ==, 0);
+static void test_terminal_refresh_modes_and_override(void) {
     ImageRenderer *renderer = renderer_create();
     g_assert_cmpint(renderer_initialize(renderer, NULL), ==, ERROR_NONE);
-    g_assert_cmpint(renderer_update_terminal_size(renderer), ==, ERROR_NONE);
-    GString *cached = g_string_new("old output");
-    renderer_cache_add(renderer, "image", cached);
-    g_assert_cmpint(renderer_update_terminal_size(renderer), ==, ERROR_NONE);
-    GString *retained_entry = renderer_cache_get(renderer, "image");
-    gboolean retained = retained_entry != NULL;
-    if (retained_entry) {
-        g_assert_cmpstr(retained_entry->str, ==, "old output");
-        g_string_free(retained_entry, TRUE);
-    }
-    size.ws_xpixel *= 2;
-    size.ws_ypixel *= 2;
-    g_assert_cmpint(ioctl(slave, TIOCSWINSZ, &size), ==, 0);
-    g_assert_cmpint(renderer_update_terminal_size(renderer), ==, ERROR_NONE);
-    g_assert_cmpint(dup2(saved, STDOUT_FILENO), ==, STDOUT_FILENO);
-    close(saved);
-    close(slave);
-    close(master);
-    g_assert_true(retained);
-    g_assert_null(renderer_cache_get(renderer, "image"));
-    g_string_free(cached, TRUE);
-    renderer_destroy(renderer);
-}
-
-static void test_terminal_refresh_cache_and_override(void) {
-    ImageRenderer *renderer = renderer_create();
-    g_assert_cmpint(renderer_initialize(renderer, NULL), ==, ERROR_NONE);
-    GString *cached = g_string_new("old output");
-    renderer_cache_add(renderer, "image", cached);
     renderer->config.profile.protocol = RENDER_PROTOCOL_TEXT;
     renderer->config.color_space = CHAFA_COLOR_SPACE_DIN99D;
     g_assert_cmpint(renderer_update_terminal_size(renderer), ==, ERROR_NONE);
-    g_assert_null(renderer_cache_get(renderer, "image"));
+    g_assert_cmpint(chafa_canvas_config_get_color_space(renderer->canvas_config), ==,
+                    CHAFA_COLOR_SPACE_DIN99D);
 
     ChafaCanvasConfig *config = chafa_canvas_config_copy(renderer->canvas_config);
     chafa_canvas_config_set_pixel_mode(config, CHAFA_PIXEL_MODE_KITTY);
     renderer_set_canvas_config_for_test(renderer, config);
     chafa_canvas_config_unref(config);
     g_assert_cmpint(renderer_update_terminal_size(renderer), ==, ERROR_NONE);
-    g_assert_cmpint(chafa_canvas_config_get_pixel_mode(renderer->canvas_config), ==, CHAFA_PIXEL_MODE_KITTY);
-    renderer_cache_add(renderer, "image", cached);
+    g_assert_cmpint(chafa_canvas_config_get_pixel_mode(renderer->canvas_config), ==,
+                    CHAFA_PIXEL_MODE_KITTY);
     g_assert_cmpint(renderer_initialize(renderer, NULL), ==, ERROR_NONE);
-    g_assert_null(renderer_cache_get(renderer, "image"));
-    g_string_free(cached, TRUE);
     renderer_destroy(renderer);
 }
 
 void register_renderer_tests(void) {
-    g_test_add_func("/renderer/canvas/refresh_invalidates_on_cell_change", test_terminal_refresh_invalidates_on_cell_change);
-    g_test_add_func("/renderer/canvas/refresh_cache_and_override", test_terminal_refresh_cache_and_override);
+    g_test_add_func("/renderer/canvas/refresh_modes_and_override",
+                    test_terminal_refresh_modes_and_override);
     g_test_add_data_func("/renderer/canvas/reuse_text", NULL, test_renderer_canvas_reuse);
     g_test_add_data_func("/renderer/canvas/reuse_kitty", GINT_TO_POINTER(1), test_renderer_canvas_reuse);
     g_test_add_data_func("/renderer/canvas/reuse_sixel", GINT_TO_POINTER(2), test_renderer_canvas_reuse);
-    g_test_add_func("/renderer/cache_roundtrip", test_renderer_cache_roundtrip);
-    g_test_add_func("/renderer/file_render_does_not_populate_cache", test_renderer_file_render_does_not_populate_cache);
-    g_test_add_func("/renderer/cache_replaces_previous_path", test_renderer_cache_replaces_previous_path);
+    g_test_add_func("/renderer/file_render_rereads_path", test_renderer_file_render_rereads_path);
     g_test_add_func("/renderer/get_rendered_dimensions", test_renderer_get_rendered_dimensions_defaults);
     g_test_add_func("/renderer/is_graphics_mode/text_mode",
                     test_renderer_is_graphics_mode_false_for_text_mode);
@@ -575,14 +538,19 @@ void register_renderer_tests(void) {
     g_test_add_func("/renderer/text_symbol_mode/quarter_keeps_exact_half_split",
                     test_renderer_text_symbol_mode_quarter_keeps_exact_half_split);
     g_test_add_func("/renderer/get_image_dimensions/valid", test_renderer_get_image_dimensions_valid);
+    g_test_add_func("/pixbuf_utils/load_from_stream_at_scale", test_pixbuf_utils_load_from_stream_at_scale);
     g_test_add_func("/renderer/get_image_dimensions/invalid", test_renderer_get_image_dimensions_invalid);
     g_test_add_func("/renderer/is_image_supported", test_renderer_is_image_supported);
     g_test_add_func("/renderer/color_enhance/off_keeps_pixels_unchanged",
                     test_renderer_color_enhance_off_keeps_pixels_unchanged);
     g_test_add_func("/renderer/color_enhance/vivid_boosts_color_separation",
                     test_renderer_color_enhance_vivid_boosts_color_separation);
+    g_test_add_func("/renderer/color_enhance/unpadded_last_row",
+                    test_renderer_color_enhance_unpadded_last_row);
     g_test_add_func("/renderer/color_enhance/skips_short_pixel_formats",
                     test_renderer_color_enhance_skips_short_pixel_formats);
+    g_test_add_func("/renderer/adjustments/gamma_then_vivid",
+                    test_renderer_adjustments_apply_gamma_then_vivid_in_one_copy);
     g_test_add_func("/renderer/validate_pixel_data/rejects_short_rowstride",
                     test_renderer_validate_pixel_data_rejects_short_rowstride);
     g_test_add_func("/renderer/validate_pixel_data/rejects_unsupported_channels",

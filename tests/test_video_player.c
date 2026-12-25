@@ -10,11 +10,11 @@
 #include "gif_player.h"
 #include "gif_player_test_internal.h"
 #include "kitty_graphics.h"
+#include "media_playback.h"
 #include "process_env.h"
 #include "render_profile_fixture.h"
 #include "renderer_test_internal.h"
 #include "terminal_output.h"
-#include "test_output_stream.h"
 #include "video_player_clock_internal.h"
 #include "video_player_decode_internal.h"
 #include "video_player_playback_internal.h"
@@ -1620,6 +1620,9 @@ static void test_seek_relative_after_eof_stops_parked_workers_before_preview(voi
     g_assert_true(video_player_finalize_pending_eof_for_test(player));
     g_assert_true(player->eof_ended);
 
+    MediaPlayback playback = media_playback_for_video(player);
+    g_assert_true(playback.vtable->has_ended(player));
+    g_assert_true(playback.vtable->can_seek(player));
     player->worker_thread = start_parked_worker_for_test("parked-decode-seek-test", &decode_call, player);
     player->render_workers[0] = start_parked_worker_for_test("parked-render-a-seek-test", &render_a_call, player);
     player->render_workers[1] = start_parked_worker_for_test("parked-render-b-seek-test", &render_b_call, player);
@@ -1633,7 +1636,8 @@ static void test_seek_relative_after_eof_stops_parked_workers_before_preview(voi
     seek_preview_hook_frame_pts_offset_ms = 0;
     video_player_set_seek_preview_hook_for_test(test_seek_preview_hook);
 
-    g_assert_cmpint(video_player_seek_relative_ms(player, 1000), ==, ERROR_NONE);
+    g_assert_cmpint(playback.vtable->seek(playback.player, 1000), ==, ERROR_NONE);
+    g_assert_false(playback.vtable->has_ended(player));
     g_assert_cmpint(seek_preview_hook_call_count, ==, 1);
     g_assert_cmpint(seek_preview_hook_target_ms, ==, 5000);
     g_assert_cmpint(seek_preview_hook_return_count, ==, 1);
@@ -1879,6 +1883,8 @@ static void test_decode_worker_conversion_gating(gconstpointer data) {
         player->last_present_us = g_get_monotonic_time() - 10 * G_TIME_SPAN_SECOND;
     }
     player->rewind_needs_resync = mode == 3;
+    /* Queued conversions must not stage through the paused-seek buffer. */
+    memset(player->rgba_buffer, 0x5a, player->rgba_buffer_size);
     video_player_start_decode_worker_for_test(player);
 
     gboolean pending = FALSE;
@@ -1887,6 +1893,7 @@ static void test_decode_worker_conversion_gating(gconstpointer data) {
     do {
         DecodedFrame *decoded_frame = video_player_decode_queue_take(player);
         if (decoded_frame) {
+            g_assert_true(decoded_frame->known_opaque);
             assert_converted_fixture_pixels(decoded_frame);
             output_frames++;
         }
@@ -1900,11 +1907,13 @@ static void test_decode_worker_conversion_gating(gconstpointer data) {
     } while (!pending && g_get_monotonic_time() < deadline);
     DecodedFrame *tail;
     while ((tail = video_player_decode_queue_take(player))) {
+        g_assert_true(tail->known_opaque);
         assert_converted_fixture_pixels(tail);
         output_frames++;
         decoded_frame_destroy(tail);
     }
     video_player_stop(player);
+    g_assert_cmpuint(player->rgba_buffer[0], ==, 0x5a);
     video_player_destroy(player);
     video_player_debug_reset_for_test();
     pixelterm_env_unset_for_test("PIXELTERM_DEBUG_VIDEO");
@@ -1915,6 +1924,7 @@ static void test_decode_worker_conversion_gating(gconstpointer data) {
     g_test_message("decode trace:\n%s", log);
     guint decoded = count_debug_event(log, "worker-decode-time");
     guint converted = count_debug_event(log, "worker-convert-time");
+    g_assert_cmpuint(count_debug_event(log, "worker-copy-time"), ==, 0);
     guint dropped = count_debug_event(log, "worker-drop-late");
     g_free(log);
     g_assert_true(pending);
@@ -3289,7 +3299,6 @@ static void test_direct_kitty_worker_respects_transfer_mode(gconstpointer data) 
     pixelterm_env_reset_for_test();
 }
 
-#if defined(__GLIBC__) || defined(__APPLE__)
 typedef struct {
     guint attempts;
     GString *output;
@@ -3340,11 +3349,7 @@ static void test_failed_frame_retains_clear_bounds(gconstpointer data) {
     video_player_queue_push(player, frame);
 
     DeleteOutput output = {.output = g_string_new(NULL), .attempts = 1};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     g_assert_true(video_player_render_frame_for_test(player));
     g_assert_cmpint(player->last_frame_top_row, ==, 4);
     g_assert_cmpint(player->last_frame_height, ==, 8);
@@ -3391,8 +3396,45 @@ static void test_failed_frame_retains_clear_bounds(gconstpointer data) {
     g_assert_cmpint(player->last_frame_top_row, ==, next_top);
     g_assert_cmpint(player->last_frame_height, ==, 2);
     terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
+    video_player_destroy(player);
+    g_string_free(output.output, TRUE);
+}
+
+static void test_centered_text_diff_and_restoration(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_DIRECT);
+    g_assert_nonnull(player);
+    g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
+    video_player_set_render_area(player, 15, 12, 4, 2, 15, 2);
+    DeleteOutput output = {.output = g_string_new(NULL), .attempts = 1};
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
+    const gchar *frames[] = {"alpha\nbeta\nignored", "alpha\nbet", "alpha\nbet", "solo"};
+    for (guint i = 0; i < G_N_ELEMENTS(frames); i++) {
+        g_string_truncate(output.output, 0);
+        VideoFrame *frame = make_test_frame_with_generation(0, player->playback_generation);
+        g_string_assign(frame->rendered, frames[i]);
+        frame->rendered_height = i == 3 ? 1 : 2;
+        if (i == 2) frame->rendered_width = 7;
+        video_player_queue_push(player, frame);
+        g_assert_true(video_player_render_frame_for_test(player));
+        g_assert_true(terminal_output_flush());
+        if (i == 0) {
+            g_assert_null(strstr(output.output->str, "ignored"));
+            g_assert_null(video_player_dup_cached_line_at_row(player, 6));
+        } else if (i == 1) {
+            g_assert_null(strstr(output.output->str, "alpha"));
+            g_assert_nonnull(strstr(output.output->str, "\033[5;6H\033[2Kbet"));
+            gchar *line = video_player_dup_cached_line_at_row(player, 5);
+            g_assert_cmpstr(line, ==, "     bet");
+            g_free(line);
+        } else if (i == 2) {
+            g_assert_nonnull(strstr(output.output->str, "\033[4;5H\033[2Kalpha"));
+        } else {
+            g_assert_nonnull(strstr(output.output->str, "\033[4;6H\033[2Ksolo"));
+            g_assert_null(video_player_dup_cached_line_at_row(player, 4));
+        }
+    }
+    terminal_output_set_sink(NULL);
     video_player_destroy(player);
     g_string_free(output.output, TRUE);
 }
@@ -3406,11 +3448,7 @@ static void test_layout_replacement_clears_old_coverage(gconstpointer data) {
     player->fixed_frame_valid = TRUE;
     player->fixed_frame_top_row = 4;
     DeleteOutput output = {.output = g_string_new(NULL), .attempts = 1};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     VideoFrame *frame = make_test_frame_with_generation(0, player->playback_generation);
     g_string_assign(frame->rendered, "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
     frame->rendered_height = 8;
@@ -3458,26 +3496,18 @@ static void test_layout_replacement_clears_old_coverage(gconstpointer data) {
         g_free(erase);
     }
     g_assert_true(terminal_output_flush());
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     video_player_destroy(player);
     g_string_free(output.output, TRUE);
 }
 
 static void test_failed_delete_buffer_is_discarded(void) {
     DeleteOutput output = {.output = g_string_new(NULL), .attempted = g_string_new(NULL)};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    g_assert_nonnull(capture);
-    char buffer[256];
-    g_assert_cmpint(setvbuf(capture, buffer, _IOFBF, sizeof(buffer)), ==, 0);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     const char *deletion = "\033_Ga=d,d=I,i=42,q=2\033\\";
     gboolean submitted = terminal_output_write(deletion, strlen(deletion));
     gboolean recovered = terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_false(submitted);
     g_assert_true(recovered);
     g_assert_cmpstr(output.attempted->str, ==, "\033_Ga=d,d=I,i=42,q=2\033\\\033\\");
@@ -3488,11 +3518,7 @@ static void test_failed_delete_buffer_is_discarded(void) {
 
 static void test_deferred_cleanup_retry_deadline(void) {
     DeleteOutput output = {.output = g_string_new(NULL), .delivered_but_failed = TRUE};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     kitty_graphics_defer_image_delete(42);
     gint64 before_failure = g_get_monotonic_time();
     gboolean ready_after_failure = terminal_output_ready(before_failure);
@@ -3500,8 +3526,7 @@ static void test_deferred_cleanup_retry_deadline(void) {
     gboolean ready_before_deadline = terminal_output_ready(before_failure + 99999);
     guint before_deadline = output.attempts;
     gboolean ready_after_recovery = terminal_output_ready(g_get_monotonic_time() + 100000);
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_false(ready_after_failure);
     g_assert_false(ready_before_deadline);
     g_assert_true(ready_after_recovery);
@@ -3550,11 +3575,7 @@ static void test_background_frame_waits_for_restore_deadline(void) {
     ParkedWorkerCall worker;
     player->worker_thread = start_parked_worker_for_test("deferred-video-worker", &worker, player);
     DeleteOutput output = {.output = g_string_new(NULL), .attempted = g_string_new(NULL)};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     terminal_output_defer("\033[?25h", TERMINAL_OUTPUT_RESTORE);
     g_assert_false(terminal_output_ready(g_get_monotonic_time()));
     guint attempts = output.attempts;
@@ -3580,8 +3601,7 @@ static void test_background_frame_waits_for_restore_deadline(void) {
     g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 0);
     g_assert_cmpint(player->last_presented_pts_ms, ==, 0);
     g_assert_true(video_player_is_playing(player));
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpstr(output.output->str, ==,
         "\033\\\033[?25h\033\\\033[HDEFERRED-VIDEO-FRAME\033[J");
     const gchar *submitted = strstr(output.attempted->str, "DEFERRED-VIDEO-FRAME");
@@ -3607,17 +3627,12 @@ static void test_cleanup_failure_aborts_media_change(gconstpointer cycle) {
     player->worker_thread = start_parked_worker_for_test("failed-cleanup-worker", &worker, player);
     player->is_playing = TRUE;
     DeleteOutput output = {.output = g_string_new(NULL), .delivered_but_failed = TRUE};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     gboolean needs_redraw = TRUE;
     ErrorCode result = cycle ? video_player_cycle_protocol_checked(player, &needs_redraw) :
         video_player_load(player, "/nonexistent-pixelterm-replacement.mp4");
     gboolean recovered = terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_true(g_atomic_int_get(&worker.finished));
     clear_parked_worker_for_test(&worker);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
@@ -3649,21 +3664,15 @@ static void test_checked_protocol_cycle_reports_resume_failure(void) {
     player->worker_thread = start_parked_worker_for_test("failed-cycle-resume-worker", &worker, player);
     player->is_playing = TRUE;
     DeleteOutput output = {.output = g_string_new(NULL), .fail_all = TRUE};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    FILE *recovery = tmpfile();
-    g_assert_nonnull(capture);
-    g_assert_nonnull(recovery);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     terminal_output_defer_recovery();
     gboolean needs_redraw = TRUE;
     ErrorCode result = video_player_cycle_protocol_checked(player, &needs_redraw);
-    stdout = recovery;
+    GString *recovery = g_string_new(NULL);
+    TerminalSink target = terminal_sink_gstring(recovery);
+    terminal_output_set_sink(&target);
     gboolean recovered = terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
-    fclose(recovery);
+    terminal_output_set_sink(NULL);
     g_assert_true(g_atomic_int_get(&worker.finished));
     clear_parked_worker_for_test(&worker);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
@@ -3675,6 +3684,7 @@ static void test_checked_protocol_cycle_reports_resume_failure(void) {
     assert_renderer_protocol(player, FALSE, FALSE, FALSE, TRUE);
     video_player_destroy(player);
     g_string_free(output.output, TRUE);
+    g_string_free(recovery, TRUE);
 }
 
 static void test_set_renderer_preserves_kitty_image(gconstpointer data) {
@@ -3741,15 +3751,10 @@ static void test_set_renderer_cleanup_failure_preserves_renderer(gconstpointer d
     player->timer_id = g_timeout_add(10, timeout_source_noop, NULL);
     guint timer_id = player->timer_id;
     DeleteOutput output = {.output = g_string_new(NULL), .delivered_but_failed = TRUE};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     ErrorCode result = video_player_set_renderer(player, replacement);
     gboolean recovered = terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(player->renderer == original);
     g_assert_cmpint(player->owns_renderer, ==, owned);
@@ -3786,15 +3791,10 @@ static void test_hide_failure_does_not_emit_frame(void) {
     video_player_queue_push(player, frame);
     DeleteOutput output = {.output = g_string_new(NULL), .partial = TRUE, .fail_recovery = TRUE,
         .attempted = g_string_new(NULL)};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     gboolean rendered = video_player_render_frame_for_test(player);
     terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     player->kitty_direct_image_id = 0;
     video_player_destroy(player);
     g_assert_false(rendered);
@@ -3814,15 +3814,10 @@ static void test_gif_delete_failure_discards_buffer(void) {
     player->kitty_animation_prepared = TRUE;
     player->kitty_animation_id = 42;
     DeleteOutput output = {.output = g_string_new(NULL), .delivered_but_failed = TRUE};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     gif_player_stop(player);
     terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     gif_player_destroy(player);
     g_assert_cmpstr(output.output->str, ==, "\033\x5c\033_Ga=d,d=I,i=42,q=2\033\x5c\033\x5c");
     g_string_free(output.output, TRUE);
@@ -3835,15 +3830,10 @@ static void test_gif_frame_failure_recovers(gconstpointer data) {
     frame->command = g_string_new("\033_Ga=T,f=24,s=1,v=1;AAAA\033\\");
     frame->display_width_cells = frame->display_height_cells = 1;
     DeleteOutput output = {.output = g_string_new(NULL), .partial = TRUE};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     gboolean success = gif_player_submit_kitty_frame_for_test(player, frame, GPOINTER_TO_INT(data));
     guint attempts = output.attempts;
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     gif_player_destroy(player);
     g_assert_false(success);
     g_assert_cmpuint(attempts, >=, 2);
@@ -3855,22 +3845,17 @@ static void test_gif_fallback_waits_for_recovery(void) {
     GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     g_assert_nonnull(player);
     DeleteOutput output = {.output = g_string_new(NULL), .fail_all = TRUE};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     terminal_output_defer_recovery();
     GString *fallback = g_string_new("GIF-FALLBACK");
     gif_player_present_rendered_frame_for_test(player, fallback, 1, 1, FALSE);
     output.fail_all = FALSE;
-    fflush(capture);
+    terminal_output_flush_frame();
     gsize premature_length = output.output->len;
     gboolean recovered = terminal_output_flush();
     gif_player_present_rendered_frame_for_test(player, fallback, 1, 1, FALSE);
-    fflush(capture);
-    fclose(capture);
-    stdout = saved;
+    terminal_output_flush_frame();
+    terminal_output_set_sink(NULL);
     gif_player_destroy(player);
     g_assert_cmpuint(premature_length, ==, 0);
     g_assert_true(recovered);
@@ -3886,16 +3871,11 @@ static void test_direct_kitty_destroy_retries_failed_flush(gconstpointer data) {
     player->kitty_direct_image_id = 42;
     player->kitty_direct_image_present = TRUE;
     DeleteOutput output = {.output = g_string_new(NULL), .partial = GPOINTER_TO_INT(data)};
-    FILE *capture = test_output_stream(&output, delete_output_write);
-    g_assert_nonnull(capture);
-    FILE *saved_stdout = stdout;
-    fflush(saved_stdout);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
     video_player_destroy(player);
     guint attempts_before_return = output.attempts;
     terminal_output_flush();
-    fclose(capture);
-    stdout = saved_stdout;
+    terminal_output_set_sink(NULL);
     g_assert_cmpuint(attempts_before_return, ==, 2);
     g_assert_cmpuint(output.attempts, ==, 2);
     if (output.partial) {
@@ -3906,7 +3886,6 @@ static void test_direct_kitty_destroy_retries_failed_flush(gconstpointer data) {
     }
     g_string_free(output.output, TRUE);
 }
-#endif
 
 static void test_direct_kitty_output_errors_and_detach(gconstpointer data) {
     /* 0: delete failure, 1: detach, 2: resume failure, 3: text replacement,
@@ -4195,31 +4174,21 @@ static void test_refresh_paused_frame_submits_without_playing(void) {
     g_assert_cmpuint(expected->len, >, 0);
     /* ST and row-1 cursor prefix; the rendered payload includes its final SGR reset. */
     g_string_prepend(expected, "\033\\\033[1;1H");
-    FILE *capture = tmpfile();
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    GString *capture = g_string_new(NULL);
+    TerminalSink target = terminal_sink_gstring(capture);
+    terminal_output_set_sink(&target);
     ErrorCode result = video_player_refresh_paused_frame(player);
-    fflush(capture);
-    stdout = saved;
-    rewind(capture);
-    gchar bytes[4096] = {0};
-    gsize length = fread(bytes, 1, sizeof(bytes) - 1, capture);
-    gboolean read_failed = ferror(capture) != 0;
-    gboolean capture_complete = feof(capture) != 0;
+    terminal_output_set_sink(NULL);
     gboolean playing = video_player_is_playing(player);
     guint timer = player->timer_id;
     gint64 position = video_player_current_position_ms_for_test(player);
-    fclose(capture);
     video_player_destroy(player);
     g_assert_cmpint(result, ==, ERROR_NONE);
-    g_assert_false(read_failed);
-    g_assert_true(capture_complete);
     g_assert_false(playing);
     g_assert_cmpuint(timer, ==, 0);
     g_assert_cmpint(position, ==, 2100);
-    g_assert_cmpmem(bytes, length, expected->str, expected->len);
+    g_assert_cmpmem(capture->str, capture->len, expected->str, expected->len);
+    g_string_free(capture, TRUE);
     g_string_free(expected, TRUE);
     renderer_destroy(expected_renderer);
 }
@@ -4262,8 +4231,8 @@ void register_video_player_tests(void) {
     g_test_add_data_func("/video_player/output_bounds/failed_seek_preview", GINT_TO_POINTER(2), test_layout_replacement_clears_old_coverage);
     g_test_add_data_func("/video_player/output_bounds/failed_play_restart", GINT_TO_POINTER(3), test_layout_replacement_clears_old_coverage);
     g_test_add_func("/video_player/paused_refresh/submits_without_playing", test_refresh_paused_frame_submits_without_playing);
-    g_test_add_func("/video_player/seek_relative/paused_output_failure", test_paused_seek_reports_output_failure);
-#if defined(__GLIBC__) || defined(__APPLE__)
+    g_test_add_func("/video_player/seek_relative/paused_output_failure",
+                    test_paused_seek_reports_output_failure);
     g_test_add_data_func("/video_player/set_renderer/cleanup_failure_owned_detach", GINT_TO_POINTER(0), test_set_renderer_cleanup_failure_preserves_renderer);
     g_test_add_data_func("/video_player/set_renderer/cleanup_failure_owned_replace", GINT_TO_POINTER(1), test_set_renderer_cleanup_failure_preserves_renderer);
     g_test_add_data_func("/video_player/set_renderer/cleanup_failure_borrowed_detach", GINT_TO_POINTER(2), test_set_renderer_cleanup_failure_preserves_renderer);
@@ -4271,6 +4240,7 @@ void register_video_player_tests(void) {
     g_test_add_data_func("/video_player/load/cleanup_failure_preserves_media", NULL, test_cleanup_failure_aborts_media_change);
     g_test_add_data_func("/video_player/public_api/protocol_cycle_cleanup_failure", GINT_TO_POINTER(1), test_cleanup_failure_aborts_media_change);
     g_test_add_func("/video_player/public_api/protocol_cycle_resume_failure", test_checked_protocol_cycle_reports_resume_failure);
+    g_test_add_func("/video_player/output/centered_text_diff_and_restoration", test_centered_text_diff_and_restoration);
     g_test_add_func("/video_player/direct_kitty/deferred_cleanup_retry_deadline", test_deferred_cleanup_retry_deadline);
     g_test_add_func("/video_player/output/background_frame_waits_for_restore_deadline",
                     test_background_frame_waits_for_restore_deadline);
@@ -4282,9 +4252,8 @@ void register_video_player_tests(void) {
     g_test_add_func("/gif_player/native_animation/fallback_waits_for_recovery", test_gif_fallback_waits_for_recovery);
     g_test_add_data_func("/video_player/direct_kitty/destroy_retries_failed_flush", NULL,
                          test_direct_kitty_destroy_retries_failed_flush);
-    g_test_add_data_func("/video_player/direct_kitty/destroy_retries_partial_delete", GINT_TO_POINTER(1),
-                         test_direct_kitty_destroy_retries_failed_flush);
-#endif
+    g_test_add_data_func("/video_player/direct_kitty/destroy_retries_partial_delete",
+                         GINT_TO_POINTER(1), test_direct_kitty_destroy_retries_failed_flush);
     g_test_add_data_func("/video_player/direct_kitty/retry_failed_delete", GINT_TO_POINTER(0),
                          test_direct_kitty_output_errors_and_detach);
     g_test_add_data_func("/video_player/direct_kitty/destroy_retains_failed_release", GINT_TO_POINTER(4),

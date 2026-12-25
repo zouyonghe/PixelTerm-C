@@ -1,6 +1,7 @@
+#include <fcntl.h>
 #include <glib.h>
 #include <glib/gstdio.h>
-#include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 #include <utime.h>
 
@@ -492,6 +493,48 @@ static void test_preloader_has_pending_task_rejects_null_inputs(void) {
     preloader_destroy(preloader);
 }
 
+static void test_preloader_queue_clear_wakes_waiter(void) {
+    gint descriptors[2];
+    g_assert_cmpint(pipe(descriptors), ==, 0);
+    gint flags = fcntl(descriptors[0], F_GETFL);
+    g_assert_cmpint(fcntl(descriptors[0], F_SETFL, flags | O_NONBLOCK), ==, 0);
+    ImagePreloader *preloader = preloader_create();
+    g_assert_nonnull(preloader);
+    preloader_set_wakeup_fd(preloader, descriptors[1]);
+    g_assert_cmpint(preloader_add_task(preloader, "queued.png", 0, 10, 5), ==, ERROR_NONE);
+    g_assert_cmpint(preloader_clear_queue(preloader), ==, ERROR_NONE);
+    char byte;
+    g_assert_cmpint(read(descriptors[0], &byte, 1), ==, 1);
+    g_mutex_lock(&preloader->mutex);
+    g_assert_cmpuint(g_queue_get_length(preloader->task_queue), ==, 0);
+    g_mutex_unlock(&preloader->mutex);
+    g_assert_false(preloader_has_pending_task(preloader, "queued.png", 10, 5));
+    preloader_destroy(preloader);
+    close(descriptors[0]);
+    close(descriptors[1]);
+}
+
+static void test_preloader_completion_wakes_waiter(void) {
+    gint descriptors[2];
+    g_assert_cmpint(pipe(descriptors), ==, 0);
+    gint flags = fcntl(descriptors[0], F_GETFL);
+    g_assert_cmpint(fcntl(descriptors[0], F_SETFL, flags | O_NONBLOCK), ==, 0);
+    ImagePreloader *preloader = preloader_create();
+    g_assert_nonnull(preloader);
+    preloader_set_wakeup_fd(preloader, descriptors[1]);
+    g_assert_cmpint(preloader_add_task(preloader, "tests/fixtures/terminal-startup.png", 0, 10, 5),
+                    ==, ERROR_NONE);
+    g_assert_cmpint(preloader_start(preloader), ==, ERROR_NONE);
+    struct pollfd wakeup = {.fd = descriptors[0], .events = POLLIN};
+    g_assert_cmpint(poll(&wakeup, 1, 5000), ==, 1);
+    g_assert_true(wakeup.revents & POLLIN);
+    g_assert_false(
+        preloader_has_pending_task(preloader, "tests/fixtures/terminal-startup.png", 10, 5));
+    preloader_destroy(preloader);
+    close(descriptors[0]);
+    close(descriptors[1]);
+}
+
 static void test_cache_byte_budget(void) {
     ImagePreloader *p = preloader_create();
     GString *text = g_string_new("small");
@@ -542,12 +585,43 @@ static void test_cache_oversized_replacement(gconstpointer data) {
     preloader_destroy(p);
 }
 
+static void test_cache_ref_survives_eviction(void) {
+    ImagePreloader *p = preloader_create();
+    p->max_cache_size = 2;
+    PreloadFileSignature sig = {0};
+    GString *text = g_string_new_len("a\0b", 3);
+    const char *original = text->str;
+    preloader_cache_take(p, "a", text, 7, 3, TRUE, 10, 5, sig);
+    preloader_cache_take(p, "b", g_string_new("b"), 1, 1, FALSE, 10, 5, sig);
+    gint width, height;
+    gboolean graphics;
+    GBytes *ref = preloader_ref_cached_image(p, "a", 10, 5, &width, &height, &graphics);
+    g_assert_nonnull(ref);
+    g_assert_true(original == g_bytes_get_data(ref, NULL));
+    g_assert_cmpint(width, ==, 7);
+    g_assert_cmpint(height, ==, 3);
+    g_assert_true(graphics);
+    preloader_cache_take(p, "c", g_string_new("c"), 1, 1, FALSE, 10, 5, sig);
+    g_assert_null(preloader_get_cached_image(p, "b", 10, 5));
+    preloader_cache_take(p, "d", g_string_new("d"), 1, 1, FALSE, 10, 5, sig);
+    g_assert_null(preloader_get_cached_image(p, "a", 10, 5));
+    g_assert_cmpmem(g_bytes_get_data(ref, NULL), g_bytes_get_size(ref), "a\0b", 3);
+    preloader_cache_take(p, "a", g_string_new("replacement"), 1, 1, FALSE, 10, 5, sig);
+    preloader_cache_clear(p);
+    preloader_destroy(p);
+    g_assert_cmpmem(g_bytes_get_data(ref, NULL), g_bytes_get_size(ref), "a\0b", 3);
+    g_bytes_unref(ref);
+}
+
 void register_preloader_tests(void) {
+    g_test_add_func("/preloader/cache/ref_survives_eviction", test_cache_ref_survives_eviction);
     g_test_add_data_func("/preloader/cache/oversized_replacement", GUINT_TO_POINTER(750), test_cache_oversized_replacement);
     g_test_add_data_func("/preloader/cache/oversized_allocation", GUINT_TO_POINTER(800), test_cache_oversized_replacement);
     g_test_add_func("/preloader/cache/byte_budget", test_cache_byte_budget);
     g_test_add_func("/preloader/has_pending_task/rejects_null_inputs",
                     test_preloader_has_pending_task_rejects_null_inputs);
+    g_test_add_func("/preloader/queue_clear/wakes_waiter", test_preloader_queue_clear_wakes_waiter);
+    g_test_add_func("/preloader/completion/wakes_waiter", test_preloader_completion_wakes_waiter);
     g_test_add_func("/preloader/get_cached_image/caller_owned_copy",
                     test_preloader_get_cached_image_returns_caller_owned_copy);
     g_test_add_func("/preloader/get_cached_image/miss_returns_null",

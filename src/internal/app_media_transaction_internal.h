@@ -6,7 +6,7 @@
 
 /* Retain the old navigation and its worker until the first render succeeds. */
 typedef struct {
-    GList *files;
+    GPtrArray *files;
     gchar *directory;
     gint count, index;
     PreviewState preview;
@@ -23,8 +23,6 @@ static inline MediaTransaction app_begin_media_change(PixelTermApp *app) {
     app->image_files = NULL;
     app->current_directory = NULL;
     app->total_images = app->current_index = 0;
-    app->preview.selected_link = NULL;
-    app->preview.selected_link_index = -1;
     app->preloader = NULL;
     app->preload_enabled = FALSE;
     return old;
@@ -36,13 +34,13 @@ static inline void app_finish_media_change(PixelTermApp *app, MediaTransaction o
     app->preload_enabled = old.enabled;
     if (result == ERROR_NONE) {
         app_preloader_reset(app);
-        g_list_free_full(old.files, g_free);
+        g_clear_pointer(&old.files, g_ptr_array_unref);
         g_free(old.directory);
         if (app->preload_enabled)
             (void)app_preloader_enable(app, TRUE);
         return;
     }
-    g_list_free_full(app->image_files, g_free);
+    g_clear_pointer(&app->image_files, g_ptr_array_unref);
     g_free(app->current_directory);
     app->image_files = old.files;
     app->current_directory = old.directory;

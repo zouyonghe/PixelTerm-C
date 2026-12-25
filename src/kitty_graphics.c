@@ -122,7 +122,7 @@ guint32 kitty_graphics_allocate_image_id(void) {
                "\033_Ga=t,f=32,s=1,v=1,I=%u;AAAAAA==\033\\\033[5n", nonce);
     gint timeout = pixelterm_getenv("SSH_CONNECTION") || pixelterm_getenv("SSH_CLIENT") ?
         TERMINAL_PROBE_SSH_TIMEOUT_MS : TERMINAL_PROBE_DEFAULT_TIMEOUT_MS;
-    if (fflush(stdout) != 0) {
+    if (!terminal_output_flush_frame()) {
         return 0;
     }
     gssize response_length = terminal_probe_query_response_tracked(query, timeout,
@@ -359,17 +359,20 @@ static void kitty_graphics_copy_scaled_rgba(guint8 *dest,
                                             gint src_width,
                                             gint src_height,
                                             gint src_rowstride) {
+    guint32 *x_offsets = g_new(guint32, dest_width);
+    for (gint x = 0; x < dest_width; x++) {
+        x_offsets[x] = (guint32)(((gint64)x * src_width) / dest_width) * 4;
+    }
     for (gint y = 0; y < dest_height; y++) {
         gint src_y = (gint)(((gint64)y * src_height) / dest_height);
-        if (src_y >= src_height) src_y = src_height - 1;
         const guint8 *src_row = src + ((gsize)src_y * (gsize)src_rowstride);
-        guint8 *dest_row = dest + ((gsize)y * (gsize)dest_width * 4);
+        guint32 *dest_row = (guint32 *)dest + (gsize)y * dest_width;
         for (gint x = 0; x < dest_width; x++) {
-            gint src_x = (gint)(((gint64)x * src_width) / dest_width);
-            if (src_x >= src_width) src_x = src_width - 1;
-            memcpy(dest_row + ((gsize)x * 4), src_row + ((gsize)src_x * 4), 4);
+            /* Source pixels can be unaligned, even on alternating rows. */
+            memcpy(&dest_row[x], src_row + x_offsets[x], sizeof(guint32));
         }
     }
+    g_free(x_offsets);
 }
 
 void kitty_graphics_shm_unlink(const gchar *shm_name) {
@@ -567,29 +570,15 @@ static KittyGraphicsFrame *kitty_graphics_frame_new_direct(const guint8 *pixels,
         return NULL;
     }
 
-    GByteArray *packed = NULL;
-    if ((gsize)rowstride != min_rowstride) {
-        packed = g_byte_array_sized_new(payload_size);
-        for (gint y = 0; y < height; y++) {
-            g_byte_array_append(packed, pixels + (gsize)y * rowstride, (guint)min_rowstride);
-        }
-        pixels = packed->data;
-    }
-    gchar *encoded = g_base64_encode(pixels, payload_size);
-    if (packed) g_byte_array_unref(packed);
-    if (!encoded) {
-        return NULL;
-    }
-
-    GString *command = g_string_sized_new(strlen(encoded) + 128);
-    gsize encoded_len = strlen(encoded);
-    for (gsize offset = 0; offset < encoded_len;) {
-        gsize remaining = encoded_len - offset;
-        gsize chunk_size = MIN(remaining, (gsize)4096);
-        gboolean more = offset + chunk_size < encoded_len;
-        if (more) {
-            chunk_size -= chunk_size % 4;
-        }
+    /* Each full chunk encodes exactly 4096 characters without padding. */
+    const gsize chunk_bytes = 4096 / 4 * 3;
+    gsize encoded_len = (payload_size + 2) / 3 * 4;
+    gsize continuations = (payload_size - 1) / chunk_bytes;
+    GString *command = g_string_sized_new(encoded_len + 128 + continuations * (sizeof("\033_Ga=f,m=1;\033\\") - 1));
+    gint state = 0, save = 0;
+    for (gsize offset = 0; offset < payload_size;) {
+        gsize chunk_size = MIN(payload_size - offset, chunk_bytes);
+        gboolean more = offset + chunk_size < payload_size;
 
         if (offset == 0) {
             if (delay_ms > 0) {
@@ -603,13 +592,31 @@ static KittyGraphicsFrame *kitty_graphics_frame_new_direct(const guint8 *pixels,
                                        display_height_cells, image_id, more ? 1 : 0);
             }
         } else {
-            g_string_append_printf(command, delay_ms > 0 ? "\033_Ga=f,m=%d;" : "\033_Gm=%d;", more ? 1 : 0);
+            if (delay_ms > 0) {
+                g_string_append(command, more ? "\033_Ga=f,m=1;" : "\033_Ga=f,m=0;");
+            } else {
+                g_string_append(command, more ? "\033_Gm=1;" : "\033_Gm=0;");
+            }
         }
-        g_string_append_len(command, encoded + offset, chunk_size);
+        gsize start = command->len;
+        g_string_set_size(command, start + (chunk_size + 2) / 3 * 4);
+        gchar *out = command->str + start;
+        gsize end = offset + chunk_size;
+        while (offset < end) {
+            gsize n = end - offset;
+            gsize src_offset = offset;
+            if ((gsize)rowstride != min_rowstride) {
+                gsize column = offset % min_rowstride;
+                n = MIN(n, min_rowstride - column);
+                src_offset = (offset / min_rowstride) * rowstride + column;
+            }
+            out += g_base64_encode_step(pixels + src_offset, n, FALSE, out, &state, &save);
+            offset += n;
+        }
+        if (!more) out += g_base64_encode_close(FALSE, out, &state, &save);
+        g_assert(out == command->str + command->len);
         g_string_append(command, "\033\\");
-        offset += chunk_size;
     }
-    g_free(encoded);
 
     KittyGraphicsFrame *frame = g_new0(KittyGraphicsFrame, 1);
     if (!frame) {

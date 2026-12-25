@@ -38,18 +38,14 @@ typedef struct {
     gint selected;
     gint scroll;
     gint zoom;
-    GList *selected_link;
-    gint selected_link_index;
 } PreviewState;
 
 typedef struct {
     gchar *directory;
-    GList *entries;
+    GPtrArray *entries;
     gint entries_count;
     GHashTable *directory_media_cache;  // Lazy summaries for this listing only
     gint selected_entry;
-    GList *selected_link;
-    gint selected_link_index;
     gint scroll_offset;
     gint previous_selected_entry;
 } FileManagerState;
@@ -98,13 +94,14 @@ typedef struct {
 // Main application structure
 typedef struct {
     // File management
-    GList *image_files;
+    GPtrArray *image_files;
     gchar *current_directory;
     gint current_index;
     gint total_images;
 
     // Preloading
     ImagePreloader *preloader;
+    gint event_wakeup_fd;  // Reactor write descriptor; 0 until the event loop starts.
 
     // Animation support
     GifPlayer *gif_player;
@@ -151,6 +148,9 @@ typedef struct {
     gint image_view_height;      // Single image render height in cells
     gint image_viewport_px_w;    // Single image viewport width in pixels
     gint image_viewport_px_h;    // Single image viewport height in pixels
+    GdkPixbuf *image_source_cache;
+    gchar *image_source_cache_path;
+    PreloadFileSignature image_source_cache_signature;
 
     // Terminal info
     gint term_width;

@@ -4,9 +4,9 @@
 #include "app_media_session.h"
 #include "app_render.h"
 #include "app_runtime.h"
+#include "media_playback.h"
 #include "render_profile_fixture.h"
 #include "terminal_output.h"
-#include "test_output_stream.h"
 
 void app_preloader_clear_queue(PixelTermApp *app) {
     if (app && app->preloader) preloader_clear_queue(app->preloader);
@@ -32,7 +32,8 @@ static void test_failed_stop_is_reported_before_render(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
     gboolean gif = mode == 1;
     PixelTermApp app = {.mode = APP_MODE_SINGLE, .current_index = 0, .total_images = 1};
-    app.image_files = g_list_append(NULL, g_strdup("still.png"));
+    app.image_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.image_files, g_strdup("still.png"));
     app.gif_player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 1);
     app.video_player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(app.gif_player);
@@ -45,13 +46,7 @@ static void test_failed_stop_is_reported_before_render(gconstpointer data) {
         app.video_player->kitty_direct_image_present = TRUE;
     }
     MediaStopOutput output = {.failures = gif ? 1 : 2, .bytes = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&output, failed_media_stop_write);
-    FILE *recovery = tmpfile();
-    g_assert_nonnull(stream);
-    g_assert_nonnull(recovery);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = failed_media_stop_write});
     ErrorCode result;
     if (mode == 2) {
         result = app_transition_mode(&app, APP_MODE_PREVIEW);
@@ -62,24 +57,22 @@ static void test_failed_stop_is_reported_before_render(gconstpointer data) {
         result = app_render_current_image(&app);
     }
     guint attempts_before_recovery = output.attempts;
-    stdout = recovery;
+    GString *recovery = g_string_new(NULL);
+    TerminalSink target = terminal_sink_gstring(recovery);
+    terminal_output_set_sink(&target);
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
-    rewind(recovery);
-    gchar bytes[256] = {0};
-    gsize length = fread(bytes, 1, sizeof(bytes) - 1, recovery);
-    fclose(recovery);
+    terminal_output_set_sink(NULL);
     gif_player_destroy(app.gif_player);
     video_player_destroy(app.video_player);
-    g_list_free_full(app.image_files, g_free);
+    g_ptr_array_unref(app.image_files);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_cmpint(app.mode, ==, APP_MODE_SINGLE);
     g_assert_true(recovered);
-    g_assert_cmpmem(bytes, length, "\033\\", 2);
+    g_assert_cmpmem(recovery->str, recovery->len, "\033\\", 2);
     g_assert_cmpuint(attempts_before_recovery, ==, output.failures);
     g_assert_cmpuint(output.bytes->len, ==, 0);
     g_string_free(output.bytes, TRUE);
+    g_string_free(recovery, TRUE);
 }
 
 static void destroy_test_players(PixelTermApp *app) {
@@ -307,6 +300,31 @@ static void test_static_image_stops_all_players(void) {
     destroy_test_players(&app);
 }
 
+static void test_media_playback_capabilities(void) {
+    PixelTermApp app = {0};
+    if (!init_test_players(&app)) {
+        g_test_skip("media players unavailable");
+        return;
+    }
+    MediaPlayback gif = media_playback_for_gif(app.gif_player);
+    MediaPlayback video = media_playback_for_video(app.video_player);
+    g_assert_false(gif.vtable->can_seek(gif.player));
+    g_assert_false(video.vtable->can_seek(video.player));
+    g_assert_false(gif.vtable->has_ended(gif.player));
+    g_assert_false(video.vtable->has_ended(video.player));
+    g_assert_cmpint(gif.vtable->seek(gif.player, 1000), ==, ERROR_INVALID_ARGS);
+    g_assert_cmpint(gif.vtable->cycle_protocol(gif.player, NULL), ==, ERROR_INVALID_ARGS);
+    if (!app.video_player->renderer) {
+        destroy_test_players(&app);
+        g_test_skip("video player renderer unavailable");
+        return;
+    }
+    gboolean redraw = FALSE;
+    g_assert_cmpint(video.vtable->cycle_protocol(video.player, &redraw), ==, ERROR_NONE);
+    g_assert_true(redraw);
+    destroy_test_players(&app);
+}
+
 void register_app_media_session_tests(void) {
     g_test_add_data_func("/app_media_session/output/video_stop_aborts_render", NULL, test_failed_stop_is_reported_before_render);
     g_test_add_data_func("/app_media_session/output/gif_stop_aborts_render", GINT_TO_POINTER(1), test_failed_stop_is_reported_before_render);
@@ -332,4 +350,5 @@ void register_app_media_session_tests(void) {
                     test_video_keeps_video_and_stops_gif);
     g_test_add_func("/app_media_session/static_image/stops_all_players",
                     test_static_image_stops_all_players);
+    g_test_add_func("/app_media_session/playback/capabilities", test_media_playback_capabilities);
 }

@@ -4,6 +4,33 @@
 #include <glib.h>
 #include <sys/types.h>
 
+/* Borrowed, synchronous byte sink. write returns the number consumed; zero or
+ * a negative result stops submission. A NULL flush means no buffering. */
+typedef struct {
+    gpointer data;
+    gssize (*write)(gpointer data, const char *bytes, gsize length);
+    gboolean (*flush)(gpointer data);
+} TerminalSink;
+
+/* Main-context only. Uses the current terminal_output session and its recovery rules. */
+TerminalSink terminal_sink_stdout(void);
+/* Appends to a caller-owned buffer, which must outlive the sink. */
+TerminalSink terminal_sink_gstring(GString *buffer);
+/* Write up to G_MAXSSIZE bytes, continuing short writes at the first unsent byte.
+ * An empty write is a no-op. FALSE may mean partial delivery; never replay. */
+gboolean terminal_sink_write(const TerminalSink *sink, const char *bytes, gsize length);
+gboolean terminal_sink_flush(const TerminalSink *sink);
+
+/* Buffered UI fragments. Errors remain sticky until terminal_output_flush/discard. */
+gboolean terminal_output_append(const char *bytes, gsize length);
+void terminal_output_printf(const char *format, ...) G_GNUC_PRINTF(1, 2);
+void terminal_output_putc(char byte);
+gboolean terminal_output_flush_frame(void);
+/* Main-context only. Borrow a raw endpoint outside descriptor sessions; NULL
+ * restores stdout. Flush before switching: unsubmitted fragments are discarded.
+ * Queued controls follow the current endpoint. Do not pass terminal_sink_stdout(). */
+void terminal_output_set_sink(const TerminalSink *sink);
+
 typedef enum {
     TERMINAL_OUTPUT_ONCE,
     TERMINAL_OUTPUT_RESTORE
@@ -31,6 +58,8 @@ gboolean terminal_output_write_chunk(const char *bytes, gsize length);
 gboolean terminal_output_take_chunk_error(void);
 /* Monotonic timestamp of latest accepted chunk/progress; zero before any chunk. */
 gint64 terminal_output_chunk_progress_us(void);
+gint64 terminal_output_retry_deadline_us(void);
+gboolean terminal_output_chunk_pending(void);
 /* Internal main-owner transport: bounded write to an explicit descriptor,
  * independent of stdout sessions/queues. Returns exact progress or -1/errno.
  * Main owner only: callers must serialize all output on shared descriptors.

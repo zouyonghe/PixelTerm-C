@@ -22,6 +22,9 @@ typedef struct {
     void (*renderer_destroy)(ImageRenderer *renderer);
     ErrorCode (*renderer_initialize)(ImageRenderer *renderer, const RendererConfig *config);
     GString *(*renderer_render_image_file)(ImageRenderer *renderer, const char *filepath);
+    GString *(*renderer_render_image_data)(ImageRenderer *renderer, const guint8 *pixel_data,
+                                           gint width, gint height, gint rowstride,
+                                           gint n_channels);
     void (*renderer_get_rendered_dimensions)(ImageRenderer *renderer, gint *width, gint *height);
     gboolean (*ui_begin_sync_update)(void);
     void (*ui_end_sync_update)(void);
