@@ -369,8 +369,6 @@ jobs:
           README.md
           docs/i18n/README_zh.md
           docs/i18n/README_ja.md
-          docs/project/PROJECT_STATUS.md
-          docs/project/ROADMAP.md
           docs/development/DEVELOPMENT.md
         )
 

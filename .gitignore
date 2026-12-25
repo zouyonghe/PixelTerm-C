@@ -12,6 +12,7 @@ bin/
 docs/api/
 /docs/plans/
 /docs/**/plans/
+/docs/project/
 
 # CodeQL
 _codeql_detected_source_root

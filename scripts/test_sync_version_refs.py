@@ -19,8 +19,6 @@ APPROVED_TARGET_PATHS = (
     "README.md",
     "docs/i18n/README_zh.md",
     "docs/i18n/README_ja.md",
-    "docs/project/PROJECT_STATUS.md",
-    "docs/project/ROADMAP.md",
     "docs/development/DEVELOPMENT.md",
 )
 
@@ -107,25 +105,26 @@ class SyncVersionRefsCLITest(unittest.TestCase):
     def test_check_reports_outdated_tracked_files(self) -> None:
         root = self.create_fixture_root()
         expected_version = current_repo_version()
-        replace_version(root, "docs/project/ROADMAP.md", "v0.0.0")
+        replace_version(root, "docs/development/DEVELOPMENT.md", "v0.0.0")
 
         result = run_script(expected_version, "--check", "--root", str(root))
 
         self.assertEqual(result.returncode, 2, msg=result.stderr)
-        self.assertIn("docs/project/ROADMAP.md", result.stdout)
+        self.assertIn("docs/development/DEVELOPMENT.md", result.stdout)
         self.assertIn(
-            "v0.0.0", (root / "docs/project/ROADMAP.md").read_text(encoding="utf-8")
+            "v0.0.0",
+            (root / "docs/development/DEVELOPMENT.md").read_text(encoding="utf-8"),
         )
 
     def test_check_reports_hard_failure_separately_from_safe_drift(self) -> None:
         root = self.create_fixture_root()
-        break_tracked_reference(root, "docs/project/ROADMAP.md")
+        break_tracked_reference(root, "docs/development/DEVELOPMENT.md")
 
         result = run_script(current_repo_version(), "--check", "--root", str(root))
 
         self.assertEqual(result.returncode, 1, msg=result.stdout)
         self.assertIn(
-            "Expected exactly one tracked version reference in docs/project/ROADMAP.md",
+            "Expected exactly one tracked version reference in docs/development/DEVELOPMENT.md",
             result.stderr,
         )
 
@@ -133,7 +132,7 @@ class SyncVersionRefsCLITest(unittest.TestCase):
         root = self.create_fixture_root()
         expected_version = current_repo_version()
         replace_version(root, "README.md", "v0.0.0")
-        replace_version(root, "docs/project/PROJECT_STATUS.md", "v0.0.0")
+        replace_version(root, "docs/development/DEVELOPMENT.md", "v0.0.0")
 
         result = run_script(expected_version, "--root", str(root))
 
@@ -144,7 +143,7 @@ class SyncVersionRefsCLITest(unittest.TestCase):
         )
         self.assertIn(
             expected_version,
-            (root / "docs/project/PROJECT_STATUS.md").read_text(encoding="utf-8"),
+            (root / "docs/development/DEVELOPMENT.md").read_text(encoding="utf-8"),
         )
         self.assertIn("v1.7.13", (root / "docs/notes.md").read_text(encoding="utf-8"))
 
