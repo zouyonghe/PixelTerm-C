@@ -153,10 +153,10 @@ static void handle_video_scale_change(PixelTermApp *app, gdouble delta) {
         return;
     }
     gdouble next_scale = app->video_scale + delta;
-    if (next_scale < 0.3) {
-        next_scale = 0.3;
-    } else if (next_scale > 1.5) {
-        next_scale = 1.5;
+    if (next_scale < APP_VIDEO_SCALE_MIN) {
+        next_scale = APP_VIDEO_SCALE_MIN;
+    } else if (next_scale > APP_VIDEO_SCALE_MAX) {
+        next_scale = APP_VIDEO_SCALE_MAX;
     }
     if (delta > 0.0) {
         gint base_w = app->term_width > 0 ? app->term_width : 80;
