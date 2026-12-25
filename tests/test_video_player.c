@@ -1852,6 +1852,80 @@ static void assert_converted_fixture_pixels(const DecodedFrame *frame) {
     }
 }
 
+static gchar *write_decode_scale_video_fixture(void) {
+    enum { width = 256, height = 128 };
+    static const gchar header[] = "YUV4MPEG2 W256 H128 F25:1 Ip A1:1 C420jpeg\nFRAME\n";
+    gsize frame_size = width * height * 3 / 2;
+    gchar *contents = g_malloc(sizeof(header) - 1 + frame_size);
+    memcpy(contents, header, sizeof(header) - 1);
+    memset(contents + sizeof(header) - 1, 32, width * height / 2);
+    memset(contents + sizeof(header) - 1 + width * height / 2, 208, width * height / 2);
+    memset(contents + sizeof(header) - 1 + width * height, 128, frame_size - width * height);
+
+    gchar *path = NULL;
+    gint fd = g_file_open_tmp("pixelterm-decode-scale-XXXXXX.y4m", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, contents, sizeof(header) - 1 + frame_size, NULL));
+    g_free(contents);
+    g_test_queue_destroy(remove_path, path);
+    return path;
+}
+
+enum { SCALE_OFF, SCALE_VIVID, SCALE_SHM, SCALE_LARGE_AREA };
+
+static void test_decode_worker_vivid_scales_output(gconstpointer data) {
+    gint mode = GPOINTER_TO_INT(data);
+    VideoPlayer *player = fixture_video_player_new(
+        mode == SCALE_SHM ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
+    g_assert_nonnull(player);
+    gchar *path = write_decode_scale_video_fixture();
+    g_assert_cmpint(video_player_load(player, path), ==, ERROR_NONE);
+    if (mode == SCALE_SHM)
+        player->kitty_shm_enabled = TRUE;
+    if (mode == SCALE_LARGE_AREA)
+        video_player_set_render_area(player, 256, 128, 1, 128, 256, 128);
+    else
+        video_player_set_render_area(player, 80, 24, 1, 24, 2, 1);
+    if (mode != SCALE_OFF)
+        video_player_set_color_enhance(player, COLOR_ENHANCE_VIVID);
+    video_player_start_decode_worker_for_test(player);
+
+    DecodedFrame *frame = NULL;
+    gint64 deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    while (!frame && g_get_monotonic_time() < deadline) {
+        frame = video_player_decode_queue_take(player);
+        if (!frame)
+            g_usleep(1000);
+    }
+    video_player_stop(player);
+    g_assert_nonnull(frame);
+    if (mode == SCALE_VIVID) {
+        g_assert_cmpint(ABS(frame->width - 2 * frame->height), <=, 1);
+        g_assert_cmpint(frame->rowstride, ==, frame->width * 4);
+        gint cell_width = 0, cell_height = 0;
+        get_terminal_cell_geometry(&cell_width, &cell_height);
+        g_assert_cmpint(frame->width, <=, 2 * cell_width);
+        g_assert_cmpint(frame->height, <=, cell_height);
+        g_assert_cmpint(frame->width, <, player->video_width);
+        g_assert_cmpint(frame->height, <, player->video_height);
+    } else {
+        g_assert_cmpint(frame->rowstride, ==, player->rgba_frame->linesize[0]);
+        g_assert_cmpint(frame->width, ==, player->video_width);
+        g_assert_cmpint(frame->height, ==, player->video_height);
+    }
+    g_assert_cmpuint(frame->pixels[0], <, 64);
+    g_assert_cmpuint(frame->pixels[(frame->height - 1) * frame->rowstride], >, 160);
+    for (gint y = 0; y < frame->height; y++) {
+        for (gint x = 0; x < frame->width; x++) {
+            g_assert_cmpuint(frame->pixels[(gsize)y * frame->rowstride + (gsize)x * 4 + 3], ==,
+                             255);
+        }
+    }
+    decoded_frame_destroy(frame);
+    video_player_destroy(player);
+}
+
 static void test_decode_worker_conversion_gating(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
     gboolean late = mode == 1;
@@ -2953,7 +3027,12 @@ static void test_public_state_setters_update_player_configuration(void) {
     g_assert_true(player->show_stats);
     g_mutex_unlock(&player->state_mutex);
 
+    guint generation = video_player_generation_get(player);
     video_player_set_color_enhance(player, COLOR_ENHANCE_VIVID);
+    g_assert_cmpuint(video_player_generation_get(player), !=, generation);
+    generation = video_player_generation_get(player);
+    video_player_set_color_enhance(player, COLOR_ENHANCE_VIVID);
+    g_assert_cmpuint(video_player_generation_get(player), ==, generation);
     g_mutex_lock(&player->render_mutex);
     g_assert_cmpint(player->color_enhance, ==, COLOR_ENHANCE_VIVID);
     if (player->renderer) {
@@ -4312,6 +4391,14 @@ static void test_first_frame_bounds(void) {
 }
 
 void register_video_player_tests(void) {
+    g_test_add_data_func("/video_player/decode_worker/vivid_scales_output",
+                         GINT_TO_POINTER(SCALE_VIVID), test_decode_worker_vivid_scales_output);
+    g_test_add_data_func("/video_player/decode_worker/default_keeps_source_size",
+                         GINT_TO_POINTER(SCALE_OFF), test_decode_worker_vivid_scales_output);
+    g_test_add_data_func("/video_player/decode_worker/shm_keeps_source_size",
+                         GINT_TO_POINTER(SCALE_SHM), test_decode_worker_vivid_scales_output);
+    g_test_add_data_func("/video_player/decode_worker/vivid_never_upscales",
+                         GINT_TO_POINTER(SCALE_LARGE_AREA), test_decode_worker_vivid_scales_output);
     g_test_add_func("/video_player/first_frame/bounds", test_first_frame_bounds);
     g_test_add_data_func("/video_player/idle_worker/detach", GINT_TO_POINTER(FALSE),
                          test_idle_worker_wakes_for_control);

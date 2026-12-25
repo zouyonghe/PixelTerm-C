@@ -17,6 +17,7 @@ typedef struct {
     gint width;
     gint height;
     gint rowstride;
+    gsize buffer_size;
     gint64 pts_ms;
     guint generation;
     gboolean known_opaque; /* Unknown and palette sources still require an alpha check. */
