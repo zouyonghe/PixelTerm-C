@@ -438,8 +438,8 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
 
     // Check cache first
     g_mutex_lock(&renderer->cache_mutex);
+    guint64 cache_generation = renderer->cache_generation;
     GString *cached = renderer_cache_get_unlocked(renderer, filepath);
-    if (cached) cached = g_string_new_len(cached->str, cached->len);
     g_mutex_unlock(&renderer->cache_mutex);
 
     if (cached) {
@@ -469,7 +469,9 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
     GString *result = renderer_render_image_data(renderer, pixels, width, height, rowstride, n_channels);
     if (result) {
         g_mutex_lock(&renderer->cache_mutex);
-        renderer_cache_add_unlocked(renderer, filepath, result);
+        if (renderer->cache_generation == cache_generation) {
+            renderer_cache_add_unlocked(renderer, filepath, result);
+        }
         g_mutex_unlock(&renderer->cache_mutex);
     }
 
@@ -607,7 +609,8 @@ static GString *renderer_cache_get_unlocked(ImageRenderer *renderer, const char 
         return NULL;
     }
 
-    return g_hash_table_lookup(renderer->cache, filepath);
+    GString *cached = g_hash_table_lookup(renderer->cache, filepath);
+    return cached ? g_string_new_len(cached->str, cached->len) : NULL;
 }
 
 static void renderer_cache_clear_unlocked(ImageRenderer *renderer) {
@@ -615,12 +618,15 @@ static void renderer_cache_clear_unlocked(ImageRenderer *renderer) {
         return;
     }
 
+    renderer->cache_generation++;
     g_hash_table_remove_all(renderer->cache);
 }
 
 // Add rendered image to cache
 void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *rendered) {
-    if (!renderer) return;
+    if (!renderer) {
+        return;
+    }
     g_mutex_lock(&renderer->cache_mutex);
     renderer_cache_add_unlocked(renderer, filepath, rendered);
     g_mutex_unlock(&renderer->cache_mutex);
@@ -628,7 +634,9 @@ void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *
 
 // Get rendered image from cache
 GString *renderer_cache_get(ImageRenderer *renderer, const char *filepath) {
-    if (!renderer) return NULL;
+    if (!renderer) {
+        return NULL;
+    }
     g_mutex_lock(&renderer->cache_mutex);
     GString *rendered = renderer_cache_get_unlocked(renderer, filepath);
     g_mutex_unlock(&renderer->cache_mutex);
@@ -637,7 +645,9 @@ GString *renderer_cache_get(ImageRenderer *renderer, const char *filepath) {
 
 // Clear all cached images
 void renderer_cache_clear(ImageRenderer *renderer) {
-    if (!renderer) return;
+    if (!renderer) {
+        return;
+    }
     g_mutex_lock(&renderer->cache_mutex);
     renderer_cache_clear_unlocked(renderer);
     g_mutex_unlock(&renderer->cache_mutex);
@@ -749,7 +759,7 @@ ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
     renderer->cache_cell_aspect = aspect;
 
     if (width != renderer->config.max_width || height - 3 != renderer->config.max_height) invalidate_cache = TRUE;
-    if (!invalidate_cache && previous_term && g_hash_table_size(renderer->cache)) {
+    if (!invalidate_cache && previous_term) {
         for (gint seq = 0; seq < CHAFA_TERM_SEQ_MAX; seq++) {
             if (g_strcmp0(chafa_term_info_get_seq(previous_term, seq), chafa_term_info_get_seq(term_info, seq))) {
                 invalidate_cache = TRUE;
@@ -757,7 +767,9 @@ ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
             }
         }
     }
-    if (invalidate_cache) g_hash_table_remove_all(renderer->cache);
+    if (invalidate_cache) {
+        renderer_cache_clear_unlocked(renderer);
+    }
     if (previous_term) chafa_term_info_unref(previous_term);
     renderer->config.max_width = width;
     renderer->config.max_height = height - 3; // Leave space for UI
