@@ -480,7 +480,6 @@ Fixes #123
 - [Documentation Index](docs/README.md) - Documentation overview
 - [Development Guide](docs/development/DEVELOPMENT.md) - Detailed development information
 - [Architecture Documentation](docs/development/ARCHITECTURE.md) - System architecture
-- [Project Roadmap](docs/project/ROADMAP.md) - Future plans
 
 ## Getting Help
 
