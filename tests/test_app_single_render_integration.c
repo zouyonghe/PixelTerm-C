@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <gio/gio.h>
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <stdio.h>
@@ -33,6 +34,9 @@ typedef struct {
     gint video_play_calls;
     ErrorCode video_play_result;
     gint renderer_render_file_calls;
+    gint sync_end_calls;
+    gint renderer_destroy_calls;
+    gboolean fail_decode;
     ErrorCode video_load_result;
     gboolean last_force_text;
     gboolean last_force_kitty;
@@ -565,6 +569,77 @@ static void test_info_overlay_pauses_animated_gif_updates(void) {
     destroy_render_test_app(&app);
 }
 
+static void test_decode_failure_ends_frame(gconstpointer data) {
+    PixelTermApp app = {0};
+    app_single_render_reset_stubs();
+    g_assert_true(init_render_test_app(&app));
+    app.current_index = 2;
+    gboolean zoom = GPOINTER_TO_INT(data);
+    app.image_zoom = zoom ? 2.0 : 1.0;
+    g_app_single_render_stub_state.fail_decode = TRUE;
+    g_assert_cmpint(app_render_current_image(&app), ==, ERROR_INVALID_IMAGE);
+    g_assert_cmpint(g_app_single_render_stub_state.sync_end_calls, ==, 1);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, zoom ? 0 : 1);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_destroy_calls, ==, zoom ? 0 : 1);
+    destroy_render_test_app(&app);
+}
+
+static void test_still_frame_output_across_cache_zoom_and_help(void) {
+    PixelTermApp app = {0};
+    app_single_render_reset_stubs();
+    g_assert_true(init_render_test_app(&app));
+    app.image_files =
+        g_list_append(app.image_files, g_strdup("tests/fixtures/terminal-startup.png"));
+    app.current_index = app.total_images;
+    app.total_images++;
+    app.term_width = 48;
+    app.term_height = 18;
+    app.render_profile = fixture_render_profile(RENDER_PROTOCOL_TEXT, 1);
+    app.preloader = preloader_create();
+    g_assert_nonnull(app.preloader);
+    app.preload_enabled = TRUE;
+    AppSingleRenderTestHooks hooks = {.get_terminal_cell_geometry = test_get_terminal_cell_geometry,
+                                      .ui_begin_sync_update = test_ui_begin_sync_update,
+                                      .ui_end_sync_update = test_ui_end_sync_update,
+                                      .ui_clear_screen_for_refresh =
+                                          test_ui_clear_screen_for_refresh};
+    app_single_render_set_test_hooks(&hooks);
+
+    /* Keep the one-time GIO debug message out of the captured frame. */
+    g_vfs_get_default();
+    gchar *plain = capture_render_output(render_current_image_capture, &app);
+    g_assert_cmpstr(plain, !=, "");
+    hooks.renderer_render_image_file = test_renderer_render_image_file;
+    app.async.render_request = TRUE;
+    gchar *cached = capture_render_output(render_current_image_capture, &app);
+    g_assert_cmpstr(cached, ==, plain);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, 0);
+
+    app.image_zoom = 2.0;
+    app.image_pan_x = 10000;
+    gchar *zoom = capture_render_output(render_current_image_capture, &app);
+    g_assert_cmpstr(zoom, !=, "");
+    g_assert_cmpstr(zoom, !=, plain);
+    g_assert_cmpfloat(app.image_pan_x, <, 10000);
+    app.help_visible = TRUE;
+    gchar *help = capture_render_output(render_current_image_capture, &app);
+    g_assert_true(g_str_has_prefix(help, zoom));
+    g_assert_nonnull(strstr(help, "Image View Help"));
+    app.help_visible = FALSE;
+    app.image_zoom = 1.0;
+    gchar *restored = capture_render_output(render_current_image_capture, &app);
+    g_assert_cmpstr(restored, ==, plain);
+    g_assert_cmpfloat(app.image_pan_x, ==, 0.0);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, 0);
+    g_assert_cmpint(g_app_single_render_stub_state.sync_end_calls, ==, 5);
+    g_free(restored);
+    g_free(help);
+    g_free(zoom);
+    g_free(cached);
+    g_free(plain);
+    destroy_render_test_app(&app);
+}
+
 static void test_info_overlay_bypasses_preloader_cache(void) {
     PixelTermApp app = {0};
     if (!init_render_test_app(&app)) {
@@ -638,6 +713,8 @@ static void test_still_output_failure(gconstpointer data) {
     fclose(stream);
     stdout = saved;
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
+    g_assert_cmpint(g_app_single_render_stub_state.sync_end_calls, ==, stage == 1 ? 0 : 1);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_destroy_calls, ==, stage == 3 ? 1 : 0);
     g_assert_true(app.needs_redraw);
     g_assert_true(app.needs_screen_clear);
     g_assert_false(app.suppress_full_clear);
@@ -911,6 +988,8 @@ static void test_failed_async_frame_retries_after_recovery(gconstpointer data) {
     fclose(stream);
     stdout = saved;
     g_assert_true(pending_after_failure);
+    g_assert_cmpint(g_app_single_render_stub_state.sync_end_calls, ==, 2);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_destroy_calls, ==, evict ? 1 : 0);
     g_assert_true(redraw_after_failure);
     g_assert_true(clear_after_failure);
     g_assert_false(suppress_after_failure);
@@ -1110,6 +1189,12 @@ void register_app_single_render_integration_tests(void) {
                     test_info_overlay_uses_full_terminal_height_for_fit);
     g_test_add_func("/app_single_render/info_overlay/pauses_animated_gif_updates",
                     test_info_overlay_pauses_animated_gif_updates);
+    g_test_add_data_func("/app_single_render/output/zoom_decode_failure", GINT_TO_POINTER(TRUE),
+                         test_decode_failure_ends_frame);
+    g_test_add_data_func("/app_single_render/output/file_decode_failure", NULL,
+                         test_decode_failure_ends_frame);
+    g_test_add_func("/app_single_render/output/cache_zoom_help",
+                    test_still_frame_output_across_cache_zoom_and_help);
     g_test_add_func("/app_single_render/info_overlay/bypasses_preloader_cache",
                     test_info_overlay_bypasses_preloader_cache);
 }
@@ -1236,6 +1321,7 @@ static ImageRenderer *test_renderer_create(void) {
 }
 
 static void test_renderer_destroy(ImageRenderer *renderer) {
+    g_app_single_render_stub_state.renderer_destroy_calls++;
     g_free(renderer);
 }
 
@@ -1260,6 +1346,8 @@ static GString *test_renderer_render_image_file(ImageRenderer *renderer, const c
     (void)renderer;
     (void)filepath;
     g_app_single_render_stub_state.renderer_render_file_calls++;
+    if (g_app_single_render_stub_state.fail_decode)
+        return NULL;
     return g_string_new("");
 }
 
@@ -1277,6 +1365,7 @@ static gboolean test_ui_begin_sync_update(void) {
 }
 
 static void test_ui_end_sync_update(void) {
+    g_app_single_render_stub_state.sync_end_calls++;
 }
 
 static void test_ui_clear_screen_for_refresh(const PixelTermApp *app) {
