@@ -452,10 +452,10 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
     gint image_area_height = target_height;
     if (is_video) {
         gdouble scale = app->video_scale;
-        if (scale < 0.3) {
-            scale = 0.3;
-        } else if (scale > 1.5) {
-            scale = 1.5;
+        if (scale < APP_VIDEO_SCALE_MIN) {
+            scale = APP_VIDEO_SCALE_MIN;
+        } else if (scale > APP_VIDEO_SCALE_MAX) {
+            scale = APP_VIDEO_SCALE_MAX;
         }
         target_width = (gint)(target_width * scale + 0.5);
         target_height = (gint)(target_height * scale + 0.5);

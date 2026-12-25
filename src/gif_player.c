@@ -1,5 +1,3 @@
-#define _GNU_SOURCE
-
 #include "gif_player.h"
 #include "common.h"
 #include "kitty_graphics.h"

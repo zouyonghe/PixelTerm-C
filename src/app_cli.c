@@ -1,5 +1,3 @@
-#define _GNU_SOURCE
-
 #include "app_cli.h"
 #include "text_utils.h"
 #include "input.h"

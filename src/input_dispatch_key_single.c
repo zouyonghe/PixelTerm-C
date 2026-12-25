@@ -153,10 +153,10 @@ static void handle_video_scale_change(PixelTermApp *app, gdouble delta) {
         return;
     }
     gdouble next_scale = app->video_scale + delta;
-    if (next_scale < 0.3) {
-        next_scale = 0.3;
-    } else if (next_scale > 1.5) {
-        next_scale = 1.5;
+    if (next_scale < APP_VIDEO_SCALE_MIN) {
+        next_scale = APP_VIDEO_SCALE_MIN;
+    } else if (next_scale > APP_VIDEO_SCALE_MAX) {
+        next_scale = APP_VIDEO_SCALE_MAX;
     }
     if (delta > 0.0) {
         gint base_w = app->term_width > 0 ? app->term_width : 80;
@@ -244,7 +244,7 @@ void input_dispatch_scroll_video_seek(PixelTermApp *app, gint direction) {
 void input_dispatch_handle_key_press_single(PixelTermApp *app,
                                             InputHandler *input_handler,
                                             const InputEvent *event) {
-    switch (event->key_code) {
+    switch ((gint)event->key_code) {
         case (KeyCode)' ':
             input_dispatch_key_modes_toggle_video_playback(app);
             break;

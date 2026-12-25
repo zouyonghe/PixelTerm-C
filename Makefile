@@ -33,7 +33,7 @@ else
   HARDENING_LDFLAGS ?=
 endif
 FORTIFY_LEVEL ?= 2
-CFLAGS = -Wall -Wextra -std=c11 $(OPTIMIZATION_CFLAGS) -Wno-switch -DAPP_VERSION=\"$(VERSION)\"
+CFLAGS = -Wall -Wextra -std=c11 $(OPTIMIZATION_CFLAGS) -DAPP_VERSION=\"$(VERSION)\"
 DEBUG_CFLAGS = -g -DDEBUG -fsanitize=address
 DEPFLAGS = -MMD -MP
 # Prefer the locally installed Chafa when both system and /usr/local versions exist
@@ -62,9 +62,10 @@ LIBS = $(shell $(PKG_CONFIG_CMD) --libs $(PKG_DEPS)) -lpthread -lm
 INCLUDES = -Iinclude $(shell $(PKG_CONFIG_CMD) --cflags glib-2.0 $(PKG_DEPS))
 
 ifeq ($(UNAME_S),Linux)
-  CFLAGS += -ffunction-sections -fdata-sections
+  CFLAGS += -D_GNU_SOURCE -ffunction-sections -fdata-sections
   LDFLAGS += -Wl,--gc-sections
 else ifeq ($(UNAME_S),Darwin)
+  CFLAGS += -D_DARWIN_C_SOURCE
   LDFLAGS += -Wl,-dead_strip
 endif
 ifeq ($(ENABLE_HARDENING),1)

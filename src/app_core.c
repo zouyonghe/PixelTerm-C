@@ -1,6 +1,3 @@
-#define _GNU_SOURCE
-#define _DARWIN_C_SOURCE
-
 #include "app.h"
 
 #include "book.h"

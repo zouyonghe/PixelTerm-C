@@ -63,7 +63,7 @@ gboolean input_mouse_click_is_double(gint64 last_click_time_us,
                                      gint x,
                                      gint y) {
     return last_click_time_us > 0 &&
-           now_us - last_click_time_us < 400000 &&
+           now_us - last_click_time_us < INPUT_DOUBLE_CLICK_THRESHOLD_US &&
            abs(x - last_click_x) <= 1 &&
            y == last_click_y &&
            button == last_click_button;

@@ -36,6 +36,7 @@ typedef struct {
     ChafaTermInfo *term_info;
     RendererConfig config;
     GHashTable *cache;
+    guint64 cache_generation;
     gint cache_cell_width, cache_cell_height;
     gdouble cache_cell_aspect;
     GMutex cache_mutex;
@@ -134,7 +135,7 @@ ErrorCode renderer_setup_canvas(ImageRenderer *renderer, gint width, gint height
  * @param renderer A pointer to the `ImageRenderer` instance.
  * @param filepath The path to the image file.
  * @param rendered A `GString` containing the ANSI-rendered image. The cache
- *                 takes ownership of this `GString`.
+ *                 copies it; the caller retains ownership.
  */
 void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *rendered);
 /**
@@ -142,8 +143,8 @@ void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *
  * 
  * @param renderer A pointer to the `ImageRenderer` instance.
  * @param filepath The path to the image file.
- * @return A `GString` containing the ANSI-rendered image on cache hit, or NULL on cache miss.
- *         The returned `GString` is owned by the cache and should not be freed by the caller.
+ * @return A newly allocated `GString` containing the ANSI-rendered image on
+ *         cache hit, or NULL on cache miss. The caller owns the returned copy.
  */
 GString* renderer_cache_get(ImageRenderer *renderer, const char *filepath);
 /**

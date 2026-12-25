@@ -32,6 +32,7 @@ typedef struct {
     gint observed_items;
 } BookTocTraversal;
 
+#include <errno.h>
 #include <fcntl.h>
 #include <math.h>
 #include <mupdf/fitz.h>
@@ -48,7 +49,32 @@ typedef struct {
     int saved_fd;
     int null_fd;
     gboolean active;
+    gboolean mutex_locked;
 } StderrSilencer;
+
+static GMutex book_stderr_mutex;
+static int book_stderr_pending_restore_fd = -1;
+
+static gboolean book_dup2_retry(int oldfd, int newfd) {
+    while (dup2(oldfd, newfd) < 0) {
+        if (errno != EINTR) {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static gboolean book_stderr_retry_pending_restore_locked(void) {
+    if (book_stderr_pending_restore_fd < 0) {
+        return TRUE;
+    }
+    if (!book_dup2_retry(book_stderr_pending_restore_fd, STDERR_FILENO)) {
+        return FALSE;
+    }
+    close(book_stderr_pending_restore_fd);
+    book_stderr_pending_restore_fd = -1;
+    return TRUE;
+}
 
 static void book_mupdf_warn(void *user, const char *message) {
     (void)user;
@@ -72,39 +98,70 @@ static void book_stderr_silencer_begin(StderrSilencer *silencer) {
     silencer->active = FALSE;
     silencer->saved_fd = -1;
     silencer->null_fd = -1;
+    silencer->mutex_locked = FALSE;
+
+    g_mutex_lock(&book_stderr_mutex);
+    if (!book_stderr_retry_pending_restore_locked()) {
+        g_mutex_unlock(&book_stderr_mutex);
+        return;
+    }
 
     fflush(stderr);
+#ifdef F_DUPFD_CLOEXEC
+    int saved = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, 0);
+#else
     int saved = dup(STDERR_FILENO);
+#endif
     if (saved < 0) {
+        g_mutex_unlock(&book_stderr_mutex);
         return;
     }
-    int null_fd = open("/dev/null", O_WRONLY);
+    int null_fd;
+    do {
+#ifdef O_CLOEXEC
+        null_fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+#else
+        null_fd = open("/dev/null", O_WRONLY);
+#endif
+    } while (null_fd < 0 && errno == EINTR);
     if (null_fd < 0) {
         close(saved);
+        g_mutex_unlock(&book_stderr_mutex);
         return;
     }
-    if (dup2(null_fd, STDERR_FILENO) < 0) {
+    if (!book_dup2_retry(null_fd, STDERR_FILENO)) {
         close(saved);
         close(null_fd);
+        g_mutex_unlock(&book_stderr_mutex);
         return;
     }
 
     silencer->saved_fd = saved;
     silencer->null_fd = null_fd;
     silencer->active = TRUE;
+    silencer->mutex_locked = TRUE;
 }
 
 static void book_stderr_silencer_end(StderrSilencer *silencer) {
-    if (!silencer || !silencer->active) {
+    if (!silencer) {
         return;
     }
-    fflush(stderr);
-    dup2(silencer->saved_fd, STDERR_FILENO);
-    close(silencer->saved_fd);
-    close(silencer->null_fd);
-    silencer->saved_fd = -1;
-    silencer->null_fd = -1;
-    silencer->active = FALSE;
+    if (silencer->active) {
+        fflush(stderr);
+        if (book_dup2_retry(silencer->saved_fd, STDERR_FILENO)) {
+            close(silencer->saved_fd);
+        } else {
+            book_stderr_pending_restore_fd = silencer->saved_fd;
+        }
+        close(silencer->null_fd);
+        silencer->saved_fd = -1;
+        silencer->null_fd = -1;
+        silencer->active = FALSE;
+    }
+    if (silencer->mutex_locked) {
+        g_mutex_unlock(&book_stderr_mutex);
+        silencer->mutex_locked = FALSE;
+    }
 }
 
 static void book_set_error(ErrorCode *out_error, ErrorCode value) {

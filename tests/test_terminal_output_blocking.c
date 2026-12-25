@@ -1,5 +1,3 @@
-#define _GNU_SOURCE
-#define _DARWIN_C_SOURCE
 #include "terminal_output.h"
 #include <errno.h>
 #include <fcntl.h>

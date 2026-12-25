@@ -4,6 +4,8 @@
 #include "common.h"
 #include <termios.h>
 
+#define INPUT_DOUBLE_CLICK_THRESHOLD_US ((gint64)400000)
+
 // Input event types
 typedef enum {
     INPUT_KEY_PRESS,

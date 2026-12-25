@@ -1,5 +1,3 @@
-#define _GNU_SOURCE
-#define _DARWIN_C_SOURCE
 #include <glib.h>
 #include <stdio.h>
 #include <string.h>
