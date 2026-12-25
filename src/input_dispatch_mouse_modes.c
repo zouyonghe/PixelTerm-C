@@ -87,13 +87,49 @@ static ErrorCode image_adjust_zoom(PixelTermApp *app, gdouble delta) {
     return app_render_current_image(app);
 }
 
+static ErrorCode image_reset_zoom(PixelTermApp *app) {
+    if (!app_is_single_mode(app)) {
+        return ERROR_NONE;
+    }
+    const gchar *filepath = app_get_current_filepath(app);
+    if (!filepath) {
+        return ERROR_NONE;
+    }
+    if (input_dispatch_current_is_video(app) || input_dispatch_current_is_animated_image(app)) {
+        return ERROR_NONE;
+    }
+    if (app->image_zoom <= 1.0 + 0.001 && fabs(app->image_pan_x) < 0.001 &&
+        fabs(app->image_pan_y) < 0.001) {
+        return ERROR_NONE;
+    }
+
+    app->image_zoom = 1.0;
+    app->image_pan_x = 0.0;
+    app->image_pan_y = 0.0;
+    app->suppress_full_clear = TRUE;
+    return app_render_current_image(app);
+}
+
 ErrorCode input_dispatch_handle_mouse_press_single(PixelTermApp *app, const InputEvent *event) {
+    if (!event) {
+        return ERROR_NONE;
+    }
+    if (event->mouse_button == MOUSE_BUTTON_MIDDLE) {
+        app->input.single_click.pending = FALSE;
+        app->input.single_click.reverse = FALSE;
+        return image_reset_zoom(app);
+    }
+    if (event->mouse_button != MOUSE_BUTTON_LEFT && event->mouse_button != MOUSE_BUTTON_RIGHT) {
+        return ERROR_NONE;
+    }
     if (event->mouse_button == MOUSE_BUTTON_LEFT && input_dispatch_current_is_video(app)) {
         ErrorCode result = input_dispatch_key_modes_toggle_video_playback(app);
         app->input.single_click.pending = FALSE;
+        app->input.single_click.reverse = FALSE;
         return result;
     }
     app->input.single_click.pending = TRUE;
+    app->input.single_click.reverse = event->mouse_button == MOUSE_BUTTON_RIGHT;
     app->input.single_click.pending_time = g_get_monotonic_time();
     return ERROR_NONE;
 }
@@ -116,16 +152,23 @@ ErrorCode input_dispatch_handle_mouse_press_file_manager(PixelTermApp *app,
 }
 
 ErrorCode input_dispatch_handle_mouse_press_book(PixelTermApp *app, const InputEvent *event) {
-    (void)event;
+    if (!event ||
+        (event->mouse_button != MOUSE_BUTTON_LEFT && event->mouse_button != MOUSE_BUTTON_RIGHT)) {
+        return ERROR_NONE;
+    }
     app->input.single_click.pending = TRUE;
+    app->input.single_click.reverse = event->mouse_button == MOUSE_BUTTON_RIGHT;
     app->input.single_click.pending_time = g_get_monotonic_time();
     return ERROR_NONE;
 }
 
 ErrorCode input_dispatch_handle_mouse_double_click_single(PixelTermApp *app,
                                                           const InputEvent *event) {
-    (void)event;
+    if (event && event->mouse_button != MOUSE_BUTTON_LEFT) {
+        return ERROR_NONE;
+    }
     app->input.single_click.pending = FALSE;
+    app->input.single_click.reverse = FALSE;
 
     return app_enter_preview_and_render(app);
 }
@@ -183,8 +226,11 @@ ErrorCode input_dispatch_handle_mouse_double_click_file_manager(PixelTermApp *ap
 
 ErrorCode input_dispatch_handle_mouse_double_click_book(PixelTermApp *app,
                                                         const InputEvent *event) {
-    (void)event;
+    if (event && event->mouse_button != MOUSE_BUTTON_LEFT) {
+        return ERROR_NONE;
+    }
     app->input.single_click.pending = FALSE;
+    app->input.single_click.reverse = FALSE;
     ErrorCode result = app_enter_book_preview(app);
     if (result != ERROR_NONE)
         return result;

@@ -46,6 +46,7 @@ static void app_init_book_state(PixelTermApp *app) {
 
 static void app_init_input_state(PixelTermApp *app) {
     app->input.single_click.pending = FALSE;
+    app->input.single_click.reverse = FALSE;
     app->input.single_click.pending_time = 0;
     app->input.single_click.x = 0;
     app->input.single_click.y = 0;

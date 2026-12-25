@@ -70,6 +70,7 @@ typedef struct {
 
 typedef struct {
     gboolean pending;
+    gboolean reverse;
     gint64 pending_time;
     gint x;
     gint y;
