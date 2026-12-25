@@ -57,7 +57,7 @@ jobs:
             --inline-suppr \
             --suppress=missingIncludeSystem \
             --suppress=missingInclude \
-            -Iinclude -Isrc \
+            -Iinclude -Isrc -Isrc/internal \
             src
 
   build-and-test:

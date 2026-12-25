@@ -24,7 +24,8 @@ static inline void app_restore_mode(PixelTermApp *app, ModeSnapshot saved) {
 static inline ErrorCode app_try_enter_file_manager(PixelTermApp *app) {
     ModeSnapshot saved = app_save_mode(app);
     ErrorCode result = app_enter_file_manager(app);
-    if (result != ERROR_NONE) app_restore_mode(app, saved);
+    if (result != ERROR_NONE)
+        app_restore_mode(app, saved);
     return result;
 }
 

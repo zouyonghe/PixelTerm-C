@@ -17,10 +17,9 @@ typedef struct {
 } MediaTransaction;
 
 static inline MediaTransaction app_begin_media_change(PixelTermApp *app) {
-    MediaTransaction old = {
-        app->image_files, app->current_directory, app->total_images, app->current_index,
-        app->preview, app->return_to_mode, app_save_mode(app), app->preloader, app->preload_enabled
-    };
+    MediaTransaction old = {app->image_files,   app->current_directory, app->total_images,
+                            app->current_index, app->preview,           app->return_to_mode,
+                            app_save_mode(app), app->preloader,         app->preload_enabled};
     app->image_files = NULL;
     app->current_directory = NULL;
     app->total_images = app->current_index = 0;
@@ -29,14 +28,16 @@ static inline MediaTransaction app_begin_media_change(PixelTermApp *app) {
     return old;
 }
 
-static inline void app_finish_media_change(PixelTermApp *app, MediaTransaction old, ErrorCode result) {
+static inline void app_finish_media_change(PixelTermApp *app, MediaTransaction old,
+                                           ErrorCode result) {
     app->preloader = old.preloader;
     app->preload_enabled = old.enabled;
     if (result == ERROR_NONE) {
         app_preloader_reset(app);
         g_clear_pointer(&old.files, g_ptr_array_unref);
         g_free(old.directory);
-        if (app->preload_enabled) (void)app_preloader_enable(app, TRUE);
+        if (app->preload_enabled)
+            (void)app_preloader_enable(app, TRUE);
         return;
     }
     g_clear_pointer(&app->image_files, g_ptr_array_unref);

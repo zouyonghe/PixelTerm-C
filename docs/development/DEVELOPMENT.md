@@ -8,6 +8,8 @@ PixelTerm-C is a C implementation of the Python-based PixelTerm terminal image, 
 
 ## Technical Architecture
 
+Keep public headers in `include/` self-contained. Put private `*_internal.h` headers in `src/internal/`, which is on the include path for application and test builds.
+
 ### Core Components
 
 #### 1. Main Application (src/main.c, include/app_config_runtime.h, src/app_config_runtime.c)
@@ -93,14 +95,14 @@ Public API declarations are now split by module:
 - FFmpeg-backed playback coordination, decode/render queues, and render scheduling
 - Delegates clock, seek-preview, and debug/test helpers to focused internal modules
 
-#### 8.6 Video Player Clock Helpers (include/video_player_clock_internal.h, src/video_player_clock.c)
+#### 8.6 Video Player Clock Helpers (src/internal/video_player_clock_internal.h, src/video_player_clock.c)
 - Fallback PTS tracking and current-position clock helpers shared by playback and seek flows
 
-#### 8.7 Video Player Seek Helpers (include/video_player_seek_internal.h, src/video_player_seek.c)
+#### 8.7 Video Player Seek Helpers (src/internal/video_player_seek_internal.h, src/video_player_seek.c)
 - Seek target clamping plus seek-preview decode/render helpers
 - Preview-test hooks and decode-attempt controls used by the video test suite
 
-#### 8.8 Video Player Debug/Test Helpers (include/video_player_debug_internal.h, src/video_player_debug.c)
+#### 8.8 Video Player Debug/Test Helpers (src/internal/video_player_debug_internal.h, src/video_player_debug.c)
 - Debug log gating/output, stream lifecycle, queue-wait hooks, and seek test hooks
 
 #### 9. Input Handler (include/input.h, src/input.c)

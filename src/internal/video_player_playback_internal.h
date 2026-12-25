@@ -46,7 +46,8 @@ gboolean video_player_should_drop_late_frame(VideoPlayer *player, gint64 pts_ms)
 
 /* Nonnegative distance behind the target, clamped at G_MAXINT64. */
 static inline gint64 video_player_frame_lateness_ms(gint64 target_pts_ms, gint64 pts_ms) {
-    if (target_pts_ms <= pts_ms) return 0;
+    if (target_pts_ms <= pts_ms)
+        return 0;
     guint64 distance = (guint64)target_pts_ms - (guint64)pts_ms;
     return (gint64)MIN(distance, (guint64)G_MAXINT64);
 }

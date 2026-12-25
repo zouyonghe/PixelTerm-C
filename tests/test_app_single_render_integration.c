@@ -6,11 +6,11 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../src/app_single_render_internal.h"
 #include "app.h"
-#include "pixbuf_utils.h"
+#include "app_single_render_internal.h"
 #include "app_single_render_test_internal.h"
 #include "input_dispatch_test_support.h"
+#include "pixbuf_utils.h"
 #include "render_profile_fixture.h"
 #include "test_output.h"
 #include "ui_render_utils.h"

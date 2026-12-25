@@ -18,4 +18,4 @@ static inline gdouble app_single_render_file_size_mb_for_display(gint64 file_siz
     return file_size > 0 ? file_size / (1024.0 * 1024.0) : 0.0;
 }
 
-#endif // APP_SINGLE_RENDER_INTERNAL_H
+#endif  // APP_SINGLE_RENDER_INTERNAL_H

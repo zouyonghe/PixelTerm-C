@@ -37,4 +37,4 @@ typedef struct {
 void app_single_render_set_test_hooks(const AppSingleRenderTestHooks *hooks);
 void app_single_render_reset_test_hooks(void);
 
-#endif // APP_SINGLE_RENDER_TEST_INTERNAL_H
+#endif  // APP_SINGLE_RENDER_TEST_INTERNAL_H
