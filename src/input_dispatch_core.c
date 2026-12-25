@@ -3,6 +3,7 @@
 #include <glib.h>
 
 #include "common.h"
+#include "gif_player.h"
 #include "input_dispatch.h"
 #include "input_dispatch_book_internal.h"
 #include "input_dispatch_delete_internal.h"
@@ -11,8 +12,10 @@
 #include "input_dispatch_mouse_modes_internal.h"
 #include "input_dispatch_pending_clicks_internal.h"
 #include "input_dispatch_router_internal.h"
+#include "preload_control.h"
+#include "video_player.h"
 
-static const ModeInputHandlers* get_mode_input_handlers(const PixelTermApp *app);
+static const AppModeVTable *get_mode_vtable(const PixelTermApp *app);
 
 static ErrorCode app_pause_video_for_resize(PixelTermApp *app) {
     if (!app || !app->video_player) {
@@ -27,6 +30,28 @@ static ErrorCode app_pause_video_for_resize(PixelTermApp *app) {
         return video_player_pause(app->video_player);
     }
     return ERROR_NONE;
+}
+
+static ErrorCode render_single(PixelTermApp *app) {
+    get_terminal_size(&app->term_width, &app->term_height);
+    app_preloader_update_terminal(app);
+    if (app->gif_player)
+        gif_player_update_terminal_size(app->gif_player);
+    if (app->video_player)
+        video_player_update_terminal_size(app->video_player);
+    return app_render_current_image(app);
+}
+static ErrorCode render_preview(PixelTermApp *app) {
+    return app_render_preview_grid(app);
+}
+static ErrorCode render_file_manager(PixelTermApp *app) {
+    return app_render_file_manager(app);
+}
+static ErrorCode render_book(PixelTermApp *app) {
+    return app_render_book_page(app);
+}
+static ErrorCode render_book_preview(PixelTermApp *app) {
+    return app_render_book_preview(app);
 }
 
 static ErrorCode handle_mouse_press_book_toc(PixelTermApp *app, const InputEvent *event) {
@@ -45,7 +70,7 @@ static ErrorCode handle_mouse_press(PixelTermApp *app, const InputEvent *event) 
     if (app && app->book.toc_visible) {
         return handle_mouse_press_book_toc(app, event);
     }
-    const ModeInputHandlers *handlers = get_mode_input_handlers(app);
+    const AppModeVTable *handlers = get_mode_vtable(app);
     if (handlers && handlers->mouse_press) {
         return handlers->mouse_press(app, event);
     }
@@ -83,7 +108,7 @@ static ErrorCode handle_mouse_double_click(PixelTermApp *app, const InputEvent *
     if (app && app->book.toc_visible) {
         return handle_mouse_double_click_book_toc(app, event);
     }
-    const ModeInputHandlers *handlers = get_mode_input_handlers(app);
+    const AppModeVTable *handlers = get_mode_vtable(app);
     if (handlers && handlers->mouse_double_click) {
         return handlers->mouse_double_click(app, event);
     }
@@ -113,7 +138,7 @@ static ErrorCode handle_mouse_scroll(PixelTermApp *app, const InputEvent *event)
     if (app && app->book.toc_visible) {
         return handle_mouse_scroll_book_toc(app, event);
     }
-    const ModeInputHandlers *handlers = get_mode_input_handlers(app);
+    const AppModeVTable *handlers = get_mode_vtable(app);
     if (handlers && handlers->mouse_scroll) {
         return handlers->mouse_scroll(app, event);
     }
@@ -203,36 +228,46 @@ static ErrorCode handle_key_press_common(PixelTermApp *app, InputHandler *input_
     }
 }
 
-static const ModeInputHandlers* get_mode_input_handlers(const PixelTermApp *app) {
-    static const ModeInputHandlers k_single = {
+static const AppModeVTable *get_mode_vtable(const PixelTermApp *app) {
+    static const AppModeVTable k_single = {
         .key_press = input_dispatch_handle_key_press_single,
         .mouse_press = input_dispatch_handle_mouse_press_single,
         .mouse_double_click = input_dispatch_handle_mouse_double_click_single,
         .mouse_scroll = input_dispatch_handle_mouse_scroll_single,
+        .render = render_single,
+        .resize = render_single,
     };
-    static const ModeInputHandlers k_preview = {
+    static const AppModeVTable k_preview = {
         .key_press = input_dispatch_handle_key_press_preview,
         .mouse_press = input_dispatch_handle_mouse_press_preview,
         .mouse_double_click = input_dispatch_handle_mouse_double_click_preview,
         .mouse_scroll = input_dispatch_handle_mouse_scroll_preview,
+        .render = render_preview,
+        .resize = render_preview,
     };
-    static const ModeInputHandlers k_file_manager = {
+    static const AppModeVTable k_file_manager = {
         .key_press = input_dispatch_handle_key_press_file_manager,
         .mouse_press = input_dispatch_handle_mouse_press_file_manager,
         .mouse_double_click = input_dispatch_handle_mouse_double_click_file_manager,
         .mouse_scroll = input_dispatch_handle_mouse_scroll_file_manager,
+        .render = render_file_manager,
+        .resize = render_file_manager,
     };
-    static const ModeInputHandlers k_book = {
+    static const AppModeVTable k_book = {
         .key_press = input_dispatch_handle_key_press_book,
         .mouse_press = input_dispatch_handle_mouse_press_book,
         .mouse_double_click = input_dispatch_handle_mouse_double_click_book,
         .mouse_scroll = input_dispatch_handle_mouse_scroll_book,
+        .render = render_book,
+        .resize = render_book,
     };
-    static const ModeInputHandlers k_book_preview = {
+    static const AppModeVTable k_book_preview = {
         .key_press = input_dispatch_handle_key_press_book_preview,
         .mouse_press = input_dispatch_handle_mouse_press_preview,
         .mouse_double_click = input_dispatch_handle_mouse_double_click_book_preview,
         .mouse_scroll = input_dispatch_handle_mouse_scroll_book_preview,
+        .render = render_book_preview,
+        .resize = render_book_preview,
     };
 
     if (!app) {
@@ -253,19 +288,72 @@ static const ModeInputHandlers* get_mode_input_handlers(const PixelTermApp *app)
     return &k_single;
 }
 
+ErrorCode input_dispatch_core_render_mode(PixelTermApp *app) {
+    if (!app)
+        return ERROR_MEMORY_ALLOC;
+    const AppModeVTable *handlers = get_mode_vtable(app);
+    return handlers->render ? handlers->render(app) : ERROR_NONE;
+}
+
+ErrorCode input_dispatch_core_resize_mode(PixelTermApp *app) {
+    if (!app)
+        return ERROR_MEMORY_ALLOC;
+    const AppModeVTable *handlers = get_mode_vtable(app);
+    return handlers->resize ? handlers->resize(app) : ERROR_NONE;
+}
+
+typedef enum {
+    OVERLAY_NONE,
+    OVERLAY_DELETE,
+    OVERLAY_JUMP,
+    OVERLAY_CONTENTS,
+    OVERLAY_HELP
+} InputOverlay;
+
+// Help over contents is the only nested pair. Jump consumes all keys; delete
+// cancels before forwarding shortcuts. Derive both layers from their owners.
+typedef struct {
+    InputOverlay top;
+    InputOverlay below;
+} OverlayStack;
+
+static OverlayStack input_overlays(const PixelTermApp *app) {
+    OverlayStack stack = {0};
+    if (!app)
+        return stack;
+    if (app_is_book_mode(app) || app_is_book_preview_mode(app)) {
+        if (app->book.jump_active)
+            stack.top = OVERLAY_JUMP;
+        else if (app->book.toc_visible)
+            stack.top = OVERLAY_CONTENTS;
+    } else if (app->delete_pending) {
+        stack.top = OVERLAY_DELETE;
+    }
+    if (app->help_visible) {
+        stack.below = stack.top;
+        stack.top = OVERLAY_HELP;
+    }
+    return stack;
+}
+
 static ErrorCode handle_key_press(PixelTermApp *app, InputHandler *input_handler,
-                                  const InputEvent *event) {
+                                  const InputEvent *event, InputOverlay focus) {
     gboolean handled;
-    ErrorCode result = input_dispatch_handle_delete_request(app, event, &handled);
-    if (handled || result != ERROR_NONE)
-        return result;
-    if (app && app->book.jump_active && (app_is_book_mode(app) || app_is_book_preview_mode(app))) {
+    if (focus == OVERLAY_DELETE || focus == OVERLAY_NONE) {
+        ErrorCode result = input_dispatch_handle_delete_request(app, event, &handled);
+        if (handled || result != ERROR_NONE)
+            return result;
+    }
+    if (focus == OVERLAY_JUMP) {
         return input_dispatch_key_modes_handle_book_jump_input(app, event);
     }
-    result = handle_key_press_common(app, input_handler, event, &handled);
-    if (handled || result != ERROR_NONE)
-        return result;
-    const ModeInputHandlers *handlers = get_mode_input_handlers(app);
+    gboolean close_contents = focus == OVERLAY_CONTENTS && event->key_code == KEY_ESCAPE;
+    if (!close_contents) {
+        ErrorCode result = handle_key_press_common(app, input_handler, event, &handled);
+        if (handled || result != ERROR_NONE)
+            return result;
+    }
+    const AppModeVTable *handlers = get_mode_vtable(app);
     if (handlers && handlers->key_press) {
         return handlers->key_press(app, input_handler, event);
     }
@@ -289,17 +377,19 @@ ErrorCode input_dispatch_core_handle_event(PixelTermApp *app, InputHandler *inpu
         }
     }
 
-    if (app && app->help_visible &&
-        (event->type == INPUT_KEY_PRESS ||
-         event->type == INPUT_MOUSE_PRESS ||
-         event->type == INPUT_MOUSE_DOUBLE_CLICK ||
-         event->type == INPUT_MOUSE_SCROLL)) {
+    OverlayStack overlays = input_overlays(app);
+    if (overlays.top == OVERLAY_HELP &&
+        (event->type == INPUT_KEY_PRESS || event->type == INPUT_MOUSE_PRESS ||
+         event->type == INPUT_MOUSE_DOUBLE_CLICK || event->type == INPUT_MOUSE_SCROLL)) {
         if (event->type == INPUT_MOUSE_PRESS ||
             event->type == INPUT_MOUSE_DOUBLE_CLICK ||
             event->type == INPUT_MOUSE_SCROLL) {
             input_handler_reset_mouse_timing(input_handler);
         }
-        return app_display_help(app);
+        ErrorCode result = app_display_help(app);
+        if (result == ERROR_NONE && overlays.below == OVERLAY_CONTENTS)
+            return app_render_book_toc(app);
+        return result;
     }
 
     switch (event->type) {
@@ -310,7 +400,7 @@ ErrorCode input_dispatch_core_handle_event(PixelTermApp *app, InputHandler *inpu
         case INPUT_MOUSE_SCROLL:
             return handle_mouse_scroll(app, event);
         case INPUT_KEY_PRESS:
-            return handle_key_press(app, input_handler, event);
+            return handle_key_press(app, input_handler, event, overlays.top);
         default:
             break;
     }

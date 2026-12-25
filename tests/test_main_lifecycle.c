@@ -549,7 +549,8 @@ static void test_resize_render_failure_does_not_resume(gconstpointer data) {
 static void test_repeated_resize_preserves_playback_intent(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
     PixelTermApp app = {.running = TRUE, .mode = APP_MODE_SINGLE};
-    app.image_files = g_list_append(NULL, g_strdup(mode < 2 ? "clip.mp4" : "anim.gif"));
+    app.image_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.image_files, g_strdup(mode < 2 ? "clip.mp4" : "anim.gif"));
     app.total_images = 1;
     resize_expected_pause = mode % 2 == 0;
     if (mode < 2) {
@@ -581,7 +582,7 @@ static void test_repeated_resize_preserves_playback_intent(gconstpointer data) {
     g_assert_false(app.preserve_media_pause_on_redraw);
     if (app.video_player) video_player_destroy(app.video_player);
     if (app.gif_player) gif_player_destroy(app.gif_player);
-    g_list_free_full(app.image_files, g_free);
+    g_clear_pointer(&app.image_files, g_ptr_array_unref);
 }
 
 static void test_already_raw_retries_pending_probe_restore(void) {
@@ -684,7 +685,29 @@ static void test_raw_setup_failure_restores_stdout(void) {
     g_assert_cmpint(result, ==, ERROR_TERMINAL_SIZE);
 }
 
+static void test_loop_deadlines(void) {
+    PixelTermApp app = {0};
+    InputHandler input = {0};
+    const gint64 now = G_TIME_SPAN_SECOND;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, -1);
+    app.async.image_pending = TRUE;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, -1);
+    app.delete_pending = TRUE;
+    app.delete_deadline_us = now + 20000;
+    app.input.preview_click.pending = TRUE;
+    app.input.preview_click.pending_time = now - INPUT_DOUBLE_CLICK_THRESHOLD_US + 4000;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, 5);
+    app.input.file_manager_click.pending = TRUE;
+    app.input.file_manager_click.pending_time = now - INPUT_DOUBLE_CLICK_THRESHOLD_US + 1000;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, 2);
+    app.input.single_click.pending = TRUE;
+    app.input.single_click.pending_time = now - INPUT_DOUBLE_CLICK_THRESHOLD_US - 1;
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, 0);
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, TRUE, now + 100000, 0, now), ==, 100);
+}
+
 void register_main_lifecycle_tests(void) {
+    g_test_add_func("/main/loop/deadlines", test_loop_deadlines);
     g_test_add_func("/main/output/unknown_then_escape_exits", test_main_blocked_unknown_then_escape);
     g_test_add_func("/main/output/navigation_then_escape_exits", test_main_blocked_navigation_then_escape);
     g_test_add_func("/main/output/pending_chunk_escape_exits", test_main_blocked_output_escape);

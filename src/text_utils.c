@@ -3,8 +3,8 @@
 #include <string.h>
 
 gint compare_path_basenames_aabb(gconstpointer a, gconstpointer b) {
-    const gchar *path_a = (const gchar*)a;
-    const gchar *path_b = (const gchar*)b;
+    const gchar *path_a = *(const gchar *const *)a;
+    const gchar *path_b = *(const gchar *const *)b;
     if (!path_a || !path_b) {
         return path_a ? 1 : (path_b ? -1 : 0);
     }

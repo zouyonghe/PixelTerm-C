@@ -33,7 +33,8 @@ static void test_failed_stop_is_reported_before_render(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
     gboolean gif = mode == 1;
     PixelTermApp app = {.mode = APP_MODE_SINGLE, .current_index = 0, .total_images = 1};
-    app.image_files = g_list_append(NULL, g_strdup("still.png"));
+    app.image_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.image_files, g_strdup("still.png"));
     app.gif_player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 1);
     app.video_player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(app.gif_player);
@@ -73,7 +74,7 @@ static void test_failed_stop_is_reported_before_render(gconstpointer data) {
     fclose(recovery);
     gif_player_destroy(app.gif_player);
     video_player_destroy(app.video_player);
-    g_list_free_full(app.image_files, g_free);
+    g_ptr_array_unref(app.image_files);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_cmpint(app.mode, ==, APP_MODE_SINGLE);
     g_assert_true(recovered);

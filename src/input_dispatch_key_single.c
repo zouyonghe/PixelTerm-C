@@ -45,8 +45,9 @@ static ErrorCode drain_queued_video_seek_repeats(PixelTermApp *app, InputHandler
 
     InputEvent queued_event = {0};
     while (input_has_pending_input(input_handler)) {
-        if (input_get_event(input_handler, &queued_event) != ERROR_NONE) {
-            break;
+        ErrorCode input_error = input_get_event(input_handler, &queued_event);
+        if (input_error != ERROR_NONE) {
+            return input_error;
         }
         if (queued_event.type != INPUT_KEY_PRESS || queued_event.key_code != seek_key) {
             input_unget_event(input_handler, &queued_event);

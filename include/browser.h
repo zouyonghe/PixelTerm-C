@@ -6,8 +6,7 @@
 // File browser structure
 typedef struct {
     gchar *directory_path;
-    GList *image_files;
-    GList *current;
+    GPtrArray *image_files;
     gint current_index;
     gint total_files;
 } FileBrowser;
@@ -143,11 +142,11 @@ ErrorCode browser_delete_current_file(FileBrowser *browser);
  * @brief Retrieves a list of all file paths currently managed by the browser.
  *
  * @param browser A pointer to the constant `FileBrowser` instance.
- * @return A `GList` containing `gchar*` file paths. The returned list and
+ * @return A `GPtrArray` containing `gchar*` file paths. The returned array and
  *         its string elements are internal copies and should not be modified
  *         or freed by the caller.
  */
-GList* browser_get_all_files(const FileBrowser *browser);
+GPtrArray *browser_get_all_files(const FileBrowser *browser);
 
 // Utility functions
 /**
@@ -165,9 +164,7 @@ gboolean browser_is_at_first(const FileBrowser *browser);
  */
 gboolean browser_is_at_last(const FileBrowser *browser);
 /**
- * @brief Resets the browser's state, clearing the file list and directory path.
- *
- * After calling this function, the browser will be in its initial empty state.
+ * @brief Selects the first file, preserving the current directory and files.
  *
  * @param browser A pointer to the `FileBrowser` instance.
  */

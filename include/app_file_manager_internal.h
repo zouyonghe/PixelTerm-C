@@ -4,12 +4,7 @@
 #include "app.h"
 #include <glib.h>
 
-void app_file_manager_invalidate_selection_cache(PixelTermApp *app);
-GList* app_file_manager_find_link_with_hint(const PixelTermApp *app,
-                                            gint target_index,
-                                            GList *hint_link,
-                                            gint hint_index);
-GList* app_file_manager_get_selected_node(PixelTermApp *app);
+const gchar *app_file_manager_get_selected_path(PixelTermApp *app);
 gchar* app_file_manager_display_name(const PixelTermApp *app, const gchar *entry, gboolean *is_directory);
 void app_file_manager_layout(const PixelTermApp *app,
                              gint total_entries,

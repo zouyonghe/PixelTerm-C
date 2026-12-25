@@ -1,5 +1,6 @@
 #include "app.h"
 
+#include "input_dispatch_core.h"
 #include "media_playback.h"
 #include "preload_control.h"
 #include "text_utils.h"
@@ -18,16 +19,12 @@ void app_get_image_target_dimensions(const PixelTermApp *app, gint *max_width, g
 static void app_init_preview_state(PixelTermApp *app) {
     app->preview.selected = 0;
     app->preview.scroll = 0;
-    app->preview.zoom = 0; // 0 indicates uninitialized target cell width
-    app->preview.selected_link = NULL;
-    app->preview.selected_link_index = -1;
+    app->preview.zoom = 0;  // 0 indicates uninitialized target cell width
 }
 
 static void app_init_file_manager_state(PixelTermApp *app) {
     app->file_manager.entries_count = 0;
     app->file_manager.selected_entry = 0;
-    app->file_manager.selected_link = NULL;
-    app->file_manager.selected_link_index = -1;
     app->file_manager.scroll_offset = 0;
     app->file_manager.previous_selected_entry = 0;
 }
@@ -169,7 +166,7 @@ void app_destroy(PixelTermApp *app) {
 
     // Cleanup file list
     if (app->image_files) {
-        g_list_free_full(app->image_files, (GDestroyNotify)g_free);
+        g_ptr_array_free(app->image_files, TRUE);
     }
 
     // Cleanup directory path
@@ -227,19 +224,7 @@ ErrorCode app_render_by_mode(PixelTermApp *app) {
         return ERROR_MEMORY_ALLOC;
     }
 
-    if (app_is_book_preview_mode(app)) {
-        return app_render_book_preview(app);
-    }
-    if (app_is_book_mode(app)) {
-        return app_render_book_page(app);
-    }
-    if (app_is_preview_mode(app)) {
-        return app_render_preview_grid(app);
-    }
-    if (app_is_file_manager_mode(app)) {
-        return app_render_file_manager(app);
-    }
-    return app_refresh_display(app);
+    return input_dispatch_core_render_mode(app);
 }
 
 

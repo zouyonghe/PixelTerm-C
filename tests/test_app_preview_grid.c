@@ -48,11 +48,10 @@ static void init_preview_app(PixelTermApp *app,
     app->term_width = term_width;
     app->term_height = term_height;
     app->preview.zoom = zoom;
-    app->preview.selected_link_index = -1;
+    app->image_files = g_ptr_array_new_with_free_func(g_free);
 
     for (gint index = 0; index < total_images; index++) {
-        app->image_files = g_list_append(app->image_files,
-                                         g_strdup_printf("img-%d", index));
+        g_ptr_array_add(app->image_files, g_strdup_printf("img-%d", index));
     }
     app->total_images = total_images;
 
@@ -66,11 +65,9 @@ static void cleanup_preview_app(PixelTermApp *app) {
         return;
     }
 
-    g_list_free_full(app->image_files, g_free);
+    g_clear_pointer(&app->image_files, g_ptr_array_unref);
     app->image_files = NULL;
     app->total_images = 0;
-    app->preview.selected_link = NULL;
-    app->preview.selected_link_index = -1;
 }
 
 static gchar *capture_output(PreviewGridCaptureFunc draw_func, gpointer user_data) {
@@ -115,7 +112,7 @@ static void test_enter_preview_clears_kitty_before_screen(void) {
     app.mode = APP_MODE_SINGLE;
     app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
     app.current_index = 1;
-    GList *original = app.image_files;
+    GPtrArray *original = app.image_files;
     gchar *output = capture_output(enter_preview_capture, &app);
     g_assert_true(app.image_files == original);
     const char *delete_images = strstr(output, "\033_Ga=d,q=2\033\\");
@@ -169,7 +166,7 @@ static void test_enter_preview_output_failure_preserves_mode(gconstpointer data)
     app.current_index = 1;
     app.info_visible = TRUE;
     app.help_visible = TRUE;
-    GList *original_images = app.image_files;
+    GPtrArray *original_images = app.image_files;
     PreviewOutput sink = {.fail_at = GPOINTER_TO_UINT(data), .delivered = g_string_new(NULL)};
     FILE *stream = test_output_stream(&sink, preview_output_write);
     g_assert_nonnull(stream);
@@ -202,7 +199,7 @@ static void test_enter_preview_stop_failure_keeps_display(void) {
     init_preview_app(&app, 2, 20, 80, 30);
     app.mode = APP_MODE_SINGLE;
     app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
-    GList *images = app.image_files;
+    GPtrArray *images = app.image_files;
     g_preview_grid_stub_state.prepare_error = ERROR_OUTPUT_IO;
     PreviewOutput sink = {0};
     FILE *stream = test_output_stream(&sink, preview_output_write);
@@ -227,7 +224,7 @@ static void test_enter_preview_transition_failure_retains_list(void) {
     PixelTermApp app;
     init_preview_app(&app, 2, 20, 80, 30);
     app.mode = APP_MODE_SINGLE;
-    GList *images = app.image_files;
+    GPtrArray *images = app.image_files;
     g_preview_grid_stub_state.transition_error = ERROR_OUTPUT_IO;
     FILE *capture = tmpfile();
     g_assert_nonnull(capture);
@@ -250,19 +247,17 @@ static void test_preview_transaction(gconstpointer data) {
     gint scenario = GPOINTER_TO_INT(data);
     PixelTermApp app;
     init_preview_app(&app, 3, 20, 80, 30);
-    g_free(app.image_files->data);
-    app.image_files->data = g_strdup("invalid");
+    g_free(g_ptr_array_index(app.image_files, 0));
+    g_ptr_array_index(app.image_files, 0) = g_strdup("invalid");
     app.mode = APP_MODE_SINGLE;
     app.current_index = 2;
     app.preview.selected = 2;
     app.preview.scroll = 3;
-    app.preview.selected_link = g_list_last(app.image_files);
-    app.preview.selected_link_index = 2;
     app.info_visible = app.help_visible = TRUE;
     app.return_to_mode = RETURN_MODE_PREVIEW_VIRTUAL;
     app.preload_enabled = TRUE;
     app.preloader = (ImagePreloader *)0x1;
-    GList *images = app.image_files;
+    GPtrArray *images = app.image_files;
     PreviewState preview = app.preview;
     g_preview_grid_stub_state.renderer_error = scenario == 1 ? ERROR_MEMORY_ALLOC : ERROR_NONE;
     PreviewOutput sink = {.fail_at = scenario == 2 ? 2 : 0};
@@ -295,7 +290,7 @@ static void test_preview_transaction(gconstpointer data) {
         g_assert_cmpint(app.total_images, ==, 2);
         g_assert_cmpint(app.current_index, ==, 1);
         g_assert_cmpint(app.return_to_mode, ==, RETURN_MODE_PREVIEW);
-        g_assert_cmpstr(app.preview.selected_link->data, ==, "img-2");
+        g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, "img-2");
     }
     cleanup_preview_app(&app);
 }
@@ -376,7 +371,6 @@ static void test_move_selection_normalizes_selection_and_scroll_before_moving(vo
     g_assert_cmpint(app_preview_move_selection(&app, -1, 0), ==, ERROR_NONE);
     g_assert_cmpint(app.preview.selected, ==, 4);
     g_assert_cmpint(app.preview.scroll, ==, 2);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 4);
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, "img-4");
 
     cleanup_preview_app(&app);
@@ -424,7 +418,6 @@ static void test_change_zoom_normalizes_invalid_selection_and_scroll_before_refr
     g_assert_cmpint(g_preview_grid_stub_state.create_grid_renderer_calls, ==, 1);
     g_assert_cmpint(app.preview.selected, ==, 6);
     g_assert_cmpint(app.preview.scroll, ==, 2);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 6);
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, "img-6");
 
     cleanup_preview_app(&app);
@@ -439,7 +432,6 @@ static void test_page_move_preserves_relative_row_and_column(void) {
     g_assert_cmpint(app_preview_page_move(&app, 1), ==, ERROR_NONE);
     g_assert_cmpint(app.preview.selected, ==, 13);
     g_assert_cmpint(app.preview.scroll, ==, 2);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 13);
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, "img-13");
 
     cleanup_preview_app(&app);
@@ -457,7 +449,6 @@ static void test_page_move_round_trip_restores_selection_cache_state(void) {
     g_assert_cmpint(app_preview_page_move(&app, -1), ==, ERROR_NONE);
     g_assert_cmpint(app.preview.selected, ==, 5);
     g_assert_cmpint(app.preview.scroll, ==, 0);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 5);
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, initial_path);
 
     g_free(initial_path);
@@ -473,7 +464,6 @@ static void test_move_selection_advances_to_non_overlapping_last_page(void) {
     g_assert_cmpint(app_preview_move_selection(&app, 1, 0), ==, ERROR_NONE);
     g_assert_cmpint(app.preview.selected, ==, 7);
     g_assert_cmpint(app.preview.scroll, ==, 3);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 7);
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, "img-7");
 
     cleanup_preview_app(&app);
@@ -488,7 +478,6 @@ static void test_page_move_keeps_last_page_non_overlapping(void) {
     g_assert_cmpint(app_preview_page_move(&app, 1), ==, ERROR_NONE);
     g_assert_cmpint(app.preview.selected, ==, 9);
     g_assert_cmpint(app.preview.scroll, ==, 3);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 9);
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, "img-9");
 
     cleanup_preview_app(&app);
@@ -509,7 +498,6 @@ static void test_page_move_round_trip_restores_selection_on_short_last_page(void
     g_assert_cmpint(app_preview_page_move(&app, -1), ==, ERROR_NONE);
     g_assert_cmpint(app.preview.selected, ==, 5);
     g_assert_cmpint(app.preview.scroll, ==, 0);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 5);
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, initial_path);
 
     g_free(initial_path);
@@ -527,13 +515,11 @@ static void test_page_move_round_trip_restores_middle_row_on_short_last_page(voi
     g_assert_cmpint(app_preview_page_move(&app, 1), ==, ERROR_NONE);
     g_assert_cmpint(app.preview.selected, ==, 7);
     g_assert_cmpint(app.preview.scroll, ==, 3);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 7);
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, "img-7");
 
     g_assert_cmpint(app_preview_page_move(&app, -1), ==, ERROR_NONE);
     g_assert_cmpint(app.preview.selected, ==, 3);
     g_assert_cmpint(app.preview.scroll, ==, 0);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 3);
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, initial_path);
 
     g_free(initial_path);
@@ -549,13 +535,11 @@ static void test_page_move_clamps_top_slot_on_short_last_page_after_render(void)
     g_assert_cmpint(app_preview_page_move(&app, 1), ==, ERROR_NONE);
     g_assert_cmpint(app.preview.selected, ==, 7);
     g_assert_cmpint(app.preview.scroll, ==, 3);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 7);
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, "img-7");
 
     g_assert_cmpint(app_render_preview_grid(&app), ==, ERROR_NONE);
     g_assert_cmpint(app.preview.selected, ==, 7);
     g_assert_cmpint(app.preview.scroll, ==, 3);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 7);
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, "img-7");
 
     cleanup_preview_app(&app);
@@ -571,14 +555,12 @@ static void test_page_move_round_trip_uses_clamped_column_on_partial_final_row(v
     g_assert_cmpint(app_preview_page_move(&app, 1), ==, ERROR_NONE);
     g_assert_cmpint(app.preview.selected, ==, 14);
     g_assert_cmpint(app.preview.scroll, ==, 2);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 14);
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, "img-14");
     clamped_path = g_strdup(app_preview_get_selected_filepath(&app));
 
     g_assert_cmpint(app_preview_page_move(&app, -1), ==, ERROR_NONE);
     g_assert_cmpint(app.preview.selected, ==, 6);
     g_assert_cmpint(app.preview.scroll, ==, 0);
-    g_assert_cmpint(app.preview.selected_link_index, ==, 6);
     g_assert_nonnull(clamped_path);
     g_assert_cmpstr(clamped_path, ==, "img-14");
     g_assert_cmpstr(app_preview_get_selected_filepath(&app), ==, "img-6");
@@ -653,49 +635,26 @@ gint app_preview_bottom_reserved_lines(const PixelTermApp *app) {
     return 0;
 }
 
-void app_preview_clear_cell_border(const PixelTermApp *app,
-                                   const PreviewLayout *layout,
-                                   gint index,
-                                   gint start_row,
-                                   gint vertical_offset) {
+void app_preview_clear_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                   gint index) {
     (void)app;
     (void)layout;
     (void)index;
-    (void)start_row;
-    (void)vertical_offset;
 }
 
-gint app_preview_compute_vertical_offset(const PixelTermApp *app,
-                                         const PreviewLayout *layout,
-                                         gint start_row,
-                                         gint end_row) {
-    (void)app;
-    (void)layout;
-    (void)start_row;
-    (void)end_row;
-    return 0;
-}
-
-void app_preview_draw_cell_border(const PixelTermApp *app,
-                                  const PreviewLayout *layout,
-                                  gint index,
-                                  gint start_row,
-                                  gint vertical_offset) {
+void app_preview_draw_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                  gint index) {
     (void)app;
     (void)layout;
     (void)index;
-    (void)start_row;
-    (void)vertical_offset;
 }
 
-void app_preview_render_cells(const GridRenderContext *context,
-                              PixelTermApp *app,
-                              ImageRenderer *renderer,
-                              GList *cursor) {
+void app_preview_render_cells(const GridRenderContext *context, PixelTermApp *app,
+                              ImageRenderer *renderer, gint start_index) {
     (void)context;
     (void)app;
     (void)renderer;
-    (void)cursor;
+    (void)start_index;
 }
 
 void app_preview_render_selected_filename(PixelTermApp *app) {
@@ -771,8 +730,59 @@ ErrorCode video_player_stop(VideoPlayer *player) {
     return ERROR_NONE;
 }
 
+static void test_preview_viewport_boundary(void) {
+    PixelTermApp app;
+    gboolean hit, redraw;
+    init_preview_app(&app, 9, 40, 80, 63);
+    app.current_index = 2;
+    app.preview.selected = 5;
+    g_assert_cmpint(app_preview_move_selection(&app, 1, 0), ==, ERROR_NONE);
+    g_assert_cmpint(app.current_index, ==, 2);
+    g_assert_cmpint(app.preview.selected, ==, 7);
+    g_assert_cmpint(app.preview.scroll, ==, 3);
+    app_handle_mouse_click_preview(&app, 41, 32, &redraw, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_preview(&app, 1, 32, &redraw, &hit);
+    g_assert_true(hit);
+    g_assert_true(redraw);
+    g_assert_cmpint(app.preview.selected, ==, 8);
+    g_assert_cmpint(app.current_index, ==, 8);
+    app.term_width = 1;
+    app.preview.zoom = 0;
+    g_assert_cmpint(app_preview_change_zoom(&app, 0), ==, ERROR_NONE);
+    g_assert_cmpint(app.preview.zoom, ==, 1);
+    cleanup_preview_app(&app);
+}
+
+static void test_preview_hit_bounds(void) {
+    PixelTermApp app;
+    gboolean hit;
+    init_preview_app(&app, 3, 20, 41, 30);
+    app_handle_mouse_click_preview(&app, 0, 6, NULL, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_preview(&app, 21, 4, NULL, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_preview(&app, 21, 5, NULL, &hit);
+    g_assert_true(hit);
+    g_assert_cmpint(app.preview.selected, ==, 1);
+    app_handle_mouse_click_preview(&app, 41, 5, NULL, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_preview(&app, 21, 16, NULL, &hit);
+    g_assert_false(hit);
+    app.term_width = 1;
+    app_handle_mouse_click_preview(&app, 1, 15, NULL, &hit);
+    g_assert_true(hit);
+    cleanup_preview_app(&app);
+    init_preview_app(&app, 0, 20, 41, 30);
+    app_handle_mouse_click_preview(&app, 1, 15, NULL, &hit);
+    g_assert_false(hit);
+    cleanup_preview_app(&app);
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
+    g_test_add_func("/app_preview_grid/hit_bounds", test_preview_hit_bounds);
+    g_test_add_func("/app_preview_grid/viewport_boundary", test_preview_viewport_boundary);
     g_test_add_data_func("/app_preview_grid/transaction/success", GINT_TO_POINTER(0), test_preview_transaction);
     g_test_add_data_func("/app_preview_grid/transaction/renderer_failure", GINT_TO_POINTER(1), test_preview_transaction);
     g_test_add_data_func("/app_preview_grid/transaction/final_flush_failure", GINT_TO_POINTER(2), test_preview_transaction);
