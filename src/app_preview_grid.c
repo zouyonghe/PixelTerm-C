@@ -7,57 +7,11 @@
 #include "terminal_output.h"
 
 static PreviewLayout app_preview_calculate_layout(PixelTermApp *app) {
-    PreviewLayout layout = {1, 1, app ? app->term_width : 80, 10, ui_preview_header_lines(app), 1};
-    if (!app || app->total_images <= 0) {
-        return layout;
-    }
-
-    const gint header_lines = ui_preview_header_lines(app);
-    gint usable_width = app->term_width > 0 ? app->term_width : 80;
-    gint bottom_reserved = app_preview_bottom_reserved_lines(app);
-    gint usable_height = app->term_height > header_lines + bottom_reserved
-                             ? app->term_height - header_lines - bottom_reserved
-                             : 6;
-
-    // If preview_zoom (target cell width) is uninitialized, default to ~30 chars/col
-    if (app->preview.zoom <= 0) {
+    if (app->preview.zoom <= 0)
         app->preview.zoom = 30;
-    }
-
-    // Calculate columns based on target width
-    gint cols = usable_width / app->preview.zoom;
-
-    // Enforce minimum of 2 columns as requested
-    if (cols < 2) cols = 2;
-
-    // Enforce reasonable minimum width per column (e.g. 4 chars) to prevent garbage
-    if (usable_width / cols < 4) {
-        cols = usable_width / 4;
-        if (cols < 2) cols = 2; // Priority to min 2 columns if width allows
-    }
-
-    gint cell_width = usable_width / cols;
-
-    // Determine cell height based on aspect ratio (approx 2:1 char aspect)
-    // We add 1 to compensate for the border padding (2 chars) which affects height proportionately more than width
-    // Target: (w-2)/(h-2) = 2  =>  w-2 = 2h-4  =>  2h = w+2  =>  h = w/2 + 1
-    gint cell_height = cell_width / 2 + 1;
-    if (cell_height < 4) cell_height = 4;
-
-    // Calculate rows
-    gint rows = (app->total_images + cols - 1) / cols;
-    if (rows < 1) rows = 1;
-
-    gint visible_rows = usable_height / cell_height;
-    if (visible_rows < 1) visible_rows = 1;
-
-    layout.cols = cols;
-    layout.rows = rows;
-    layout.cell_width = cell_width;
-    layout.cell_height = cell_height;
-    layout.header_lines = header_lines;
-    layout.visible_rows = visible_rows;
-    return layout;
+    return preview_layout_new(app->term_width, app->term_height, ui_preview_header_lines(app),
+                              app_preview_bottom_reserved_lines(app), app->preview.zoom,
+                              app->total_images);
 }
 
 static gint app_preview_rows_per_page(const PreviewLayout *layout) {
@@ -498,32 +452,9 @@ ErrorCode app_handle_mouse_click_preview(PixelTermApp *app,
     if (out_hit) *out_hit = FALSE; // Default to no hit
 
     PreviewLayout layout = app_preview_calculate_layout(app);
-    gint start_row = app->preview.scroll;
-    gint end_row = MIN(layout.rows, start_row + layout.visible_rows);
-    gint vertical_offset = app_preview_compute_vertical_offset(app, &layout, start_row, end_row);
-    gint grid_top_y = layout.header_lines + 1 + vertical_offset;
-
-    // Check if click is in header area
-    if (mouse_y < grid_top_y) {
-        return ERROR_NONE; // Ignore clicks in header
-    }
-
-    // Calculate clicked cell position
-    gint col = (mouse_x - 1) / layout.cell_width;
-    gint row_in_visible = (mouse_y - grid_top_y) / layout.cell_height;
-    gint absolute_row = start_row + row_in_visible;
-
-    // Check bounds
-    gint rows_drawn = MAX(0, end_row - start_row);
-    if (col < 0 || col >= layout.cols || row_in_visible < 0 || row_in_visible >= rows_drawn) {
-        return ERROR_NONE; // Out of bounds
-    }
-
-    // Calculate image index
-    gint index = absolute_row * layout.cols + col;
-
-    // Check if index is valid
-    if (index >= 0 && index < app->total_images) {
+    preview_layout_scroll_to(&layout, app->preview.scroll);
+    gint index = preview_layout_index_at(&layout, mouse_x, mouse_y);
+    if (index >= 0) {
         if (out_hit) *out_hit = TRUE;
         if (app->preview.selected != index) { // Check if selection actually changed
             app_preview_set_selected_index(app, index);
@@ -705,24 +636,16 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
         ui_render_centered_row(3, app->term_width, page_text, NULL);
     }
 
-    gint start_row = app->preview.scroll;
-    gint end_row = MIN(layout.rows, start_row + layout.visible_rows);
-    gint vertical_offset = app_preview_compute_vertical_offset(app, &layout, start_row, end_row);
-    gint start_index = start_row * layout.cols;
+    preview_layout_scroll_to(&layout, app->preview.scroll);
+    gint start_index = layout.start_row * layout.cols;
     GList *cursor = app_preview_find_link_with_hint(app,
                                                     start_index,
                                                     app->preview.selected_link,
                                                     app->preview.selected_link_index);
-    GridRenderContext grid_context = {
-        .layout = &layout,
-        .start_row = start_row,
-        .end_row = end_row,
-        .vertical_offset = vertical_offset,
-        .content_width = content_width,
-        .content_height = content_height,
-        .total_items = app->total_images,
-        .selected_index = app->preview.selected
-    };
+    GridRenderContext grid_context = {.layout = &layout,
+                                      .content_width = content_width,
+                                      .content_height = content_height,
+                                      .selected_index = app->preview.selected};
     app_preview_render_cells(&grid_context, app, renderer, cursor);
 
     app_preview_render_selected_filename(app);
@@ -783,14 +706,12 @@ ErrorCode app_render_preview_selection_change(PixelTermApp *app, gint old_index)
 
     app_preview_queue_preloads(app, &layout);
 
-    gint start_row = app->preview.scroll;
-    gint end_row = MIN(layout.rows, start_row + layout.visible_rows);
-    gint vertical_offset = app_preview_compute_vertical_offset(app, &layout, start_row, end_row);
+    preview_layout_scroll_to(&layout, app->preview.scroll);
 
     if (old_index != app->preview.selected) {
-        app_preview_clear_cell_border(app, &layout, old_index, start_row, vertical_offset);
+        app_preview_clear_cell_border(app, &layout, old_index);
     }
-    app_preview_draw_cell_border(app, &layout, app->preview.selected, start_row, vertical_offset);
+    app_preview_draw_cell_border(app, &layout, app->preview.selected);
     app_preview_render_selected_filename(app);
 
     ui_end_sync_update();

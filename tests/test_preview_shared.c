@@ -442,7 +442,27 @@ static void test_ui_render_panel_tolerates_null_line_and_row_arrays(void) {
     g_free(output);
 }
 
+static void test_layout_last_page_coordinates(void) {
+    PreviewLayout layout = preview_layout_new(61, 30, 3, 3, 20, 11);
+    preview_layout_scroll_to(&layout, 2);
+    g_assert_cmpint(layout.cols, ==, 3);
+    g_assert_cmpint(layout.end_row, ==, 4);
+    gint x, y;
+    g_assert_false(preview_layout_cell_origin(&layout, 5, &x, &y));
+    for (gint i = 6; i < 11; i++) {
+        g_assert_true(preview_layout_cell_origin(&layout, i, &x, &y));
+        g_assert_cmpint(preview_layout_index_at(&layout, x, y), ==, i);
+        g_assert_cmpint(preview_layout_index_at(&layout, x + 19, y + 10), ==, i);
+    }
+    g_assert_false(preview_layout_cell_origin(&layout, 11, &x, &y));
+    g_assert_cmpint(preview_layout_index_at(&layout, 1, 4), ==, -1);
+    g_assert_cmpint(preview_layout_index_at(&layout, 1, 27), ==, -1);
+    layout = preview_layout_new(61, 10, 3, 3, 20, 3);
+    g_assert_cmpint(preview_layout_index_at(&layout, 1, 8), ==, -1);
+}
+
 void register_preview_shared_tests(void) {
+    g_test_add_func("/preview_shared/layout/last_page", test_layout_last_page_coordinates);
     g_test_add_func("/preview_shared/draw_rendered_lines/centers_both_axes",
                     test_draw_rendered_lines_centers_both_axes);
     g_test_add_func("/preview_shared/draw_rendered_lines/trailing_newline_does_not_shift_center",
