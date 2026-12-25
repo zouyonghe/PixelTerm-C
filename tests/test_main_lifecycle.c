@@ -98,36 +98,38 @@ static void lifecycle_async_render(PixelTermApp *app) {
         }
     }
 }
-static void lifecycle_dispatch(PixelTermApp *app) {
+static ErrorCode lifecycle_dispatch(PixelTermApp *app) {
     if (dispatch_output_error) {
-        app->last_error = ERROR_OUTPUT_IO;
         if (++error_dispatches > 1) app->running = FALSE;
-        return;
+        return ERROR_OUTPUT_IO;
     }
     if (gate_test) {
         if (inject_stage) {
             if (inject_stage == 1 && !recovery_injected) recovery_injected = recovery_blocked = TRUE;
             else if (recovery_blocked) premature_dispatches++;
-            return;
+            return ERROR_NONE;
         }
         if (gate_attempts < 3) premature_dispatches++;
         app->running = FALSE;
     }
+    return ERROR_NONE;
 }
 static void lifecycle_animation(PixelTermApp *app) {
-    if (dispatch_output_error && app->last_error != ERROR_NONE) premature_dispatches++;
+    if (dispatch_output_error)
+        premature_dispatches++;
     if (gate_test && inject_stage == 2 && !recovery_injected) {
         recovery_injected = recovery_blocked = TRUE;
     } else if (gate_test && inject_stage) {
         if (recovery_blocked) premature_dispatches++;
     } else if (!inject_stage) lifecycle_dispatch(app);
 }
-static void lifecycle_event(PixelTermApp *app, InputHandler *input, const InputEvent *event) {
+static ErrorCode lifecycle_event(PixelTermApp *app, InputHandler *input, const InputEvent *event) {
     (void)input; (void)event;
     if (gate_test && (inject_stage == 1 || inject_stage == 3)) {
         if (recovery_blocked) premature_dispatches++;
         app->running = FALSE;
     }
+    return ERROR_NONE;
 }
 static ErrorCode lifecycle_get_event(InputHandler *handler, InputEvent *event) {
     if (blocked_escape) {

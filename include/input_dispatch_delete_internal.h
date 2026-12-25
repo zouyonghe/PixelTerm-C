@@ -8,6 +8,7 @@
 ErrorCode input_dispatch_cancel_delete_request(PixelTermApp *app);
 #include "input.h"
 
-gboolean input_dispatch_handle_delete_request(PixelTermApp *app, const InputEvent *event);
+ErrorCode input_dispatch_handle_delete_request(PixelTermApp *app, const InputEvent *event,
+                                               gboolean *handled);
 
 #endif

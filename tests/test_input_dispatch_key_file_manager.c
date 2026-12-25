@@ -109,8 +109,7 @@ static void test_enter_error_boundary(gconstpointer data) {
     InputEvent event = make_key_event(KEY_ENTER);
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.file_manager_enter_result = result;
-    input_dispatch_handle_key_press_file_manager(&app, NULL, &event);
-    g_assert_cmpint(app.last_error, ==, result == ERROR_OUTPUT_IO ? ERROR_OUTPUT_IO : ERROR_NONE);
+    g_assert_cmpint(input_dispatch_handle_key_press_file_manager(&app, NULL, &event), ==, result);
     g_assert_cmpint(g_input_dispatch_stub_state.file_manager_render_calls, ==, 0);
     g_assert_cmpint(app.mode, ==, APP_MODE_FILE_MANAGER);
 }
@@ -122,17 +121,17 @@ static void test_enter_error_redraw_once(gconstpointer data) {
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.file_manager_enter_result = ERROR_INVALID_IMAGE;
     g_input_dispatch_stub_state.file_manager_enter_renders_error = TRUE;
-    input_dispatch_handle_key_press_file_manager(&app, NULL, &event);
+    g_assert_cmpint(input_dispatch_handle_key_press_file_manager(&app, NULL, &event), ==,
+                    ERROR_INVALID_IMAGE);
     g_assert_cmpint(g_input_dispatch_stub_state.file_manager_render_calls, ==, 1);
     g_assert_cmpint(app.mode, ==, APP_MODE_FILE_MANAGER);
-    g_assert_cmpint(app.last_error, ==, ERROR_NONE);
 
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.file_manager_enter_renders_error = TRUE;
     g_input_dispatch_stub_state.file_manager_render_result = ERROR_OUTPUT_IO;
-    input_dispatch_handle_key_press_file_manager(&app, NULL, &event);
+    g_assert_cmpint(input_dispatch_handle_key_press_file_manager(&app, NULL, &event), ==,
+                    ERROR_OUTPUT_IO);
     g_assert_cmpint(g_input_dispatch_stub_state.file_manager_render_calls, ==, 1);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
 }
 
 static void test_tab_preserves_source_until_destination_entry(gconstpointer data) {
@@ -183,7 +182,11 @@ static void test_tab_preserves_source_until_destination_entry(gconstpointer data
         g_input_dispatch_stub_state.book_preview_render_result = render_failure ? results[i] : ERROR_NONE;
         g_input_dispatch_stub_state.preview_render_result = render_failure ? results[i] : ERROR_NONE;
         g_input_dispatch_stub_state.file_manager_render_result = redraw_failure ? ERROR_OUTPUT_IO : ERROR_NONE;
-        input_dispatch_handle_key_press_file_manager(&app, NULL, &event);
+        g_assert_cmpint(input_dispatch_handle_key_press_file_manager(&app, NULL, &event), ==,
+                        results[i] == ERROR_OUTPUT_IO ||
+                                (redraw_failure && results[i] != ERROR_NONE)
+                            ? ERROR_OUTPUT_IO
+                            : ERROR_NONE);
         gboolean success = results[i] == ERROR_NONE;
         g_assert_cmpint(g_input_dispatch_stub_state.exit_file_manager_calls, ==, 0);
         g_assert_cmpint(g_input_dispatch_stub_state.clear_listing_calls, ==, success);
@@ -242,7 +245,6 @@ static void test_tab_preserves_source_until_destination_entry(gconstpointer data
             g_assert_cmpint(g_input_dispatch_stub_state.preloader_reset_calls, ==, 1);
             g_assert_cmpint(g_input_dispatch_stub_state.preloader_enable_calls, ==, 1);
         }
-        g_assert_cmpint(app.last_error, ==, results[i] == ERROR_OUTPUT_IO || (redraw_failure && !success) ? ERROR_OUTPUT_IO : ERROR_NONE);
         g_list_free_full(app.image_files, g_free);
         g_free(app.current_directory);
         cleanup_file_manager_app(&app);
@@ -265,9 +267,9 @@ static void test_navigation_render_result_controls_queue(gconstpointer data) {
     input_unget_event(&handler, &event);
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.file_manager_render_result = failure ? ERROR_OUTPUT_IO : ERROR_NONE;
-    input_dispatch_handle_key_press_file_manager(&app, &handler, &event);
+    g_assert_cmpint(input_dispatch_handle_key_press_file_manager(&app, &handler, &event), ==,
+                    failure ? ERROR_OUTPUT_IO : ERROR_NONE);
     g_assert_cmpint(g_input_dispatch_stub_state.file_manager_render_calls, ==, 1);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     g_assert_cmpint(handler.has_pending_event, ==, failure);
     if (failure) g_assert_cmpint(handler.pending_event.key_code, ==, key);
     cleanup_file_manager_app(&app);
@@ -284,7 +286,8 @@ static void test_tab_book_open_failure_stops_entry(gconstpointer data) {
     InputEvent event = make_key_event(KEY_TAB);
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.open_book_result = result;
-    input_dispatch_handle_key_press_file_manager(&app, NULL, &event);
+    g_assert_cmpint(input_dispatch_handle_key_press_file_manager(&app, NULL, &event), ==,
+                    result == ERROR_OUTPUT_IO ? ERROR_OUTPUT_IO : ERROR_NONE);
     g_assert_cmpint(g_input_dispatch_stub_state.open_book_calls, ==, 1);
     g_assert_cmpint(g_input_dispatch_stub_state.close_book_calls, ==, 0);
     g_assert_cmpint(g_input_dispatch_stub_state.enter_book_preview_calls, ==, 0);
@@ -292,7 +295,6 @@ static void test_tab_book_open_failure_stops_entry(gconstpointer data) {
     g_assert_cmpint(g_input_dispatch_stub_state.clear_listing_calls, ==, 0);
     g_assert_cmpint(g_input_dispatch_stub_state.file_manager_render_calls, ==, result != ERROR_OUTPUT_IO);
     g_assert_cmpint(app.mode, ==, APP_MODE_FILE_MANAGER);
-    g_assert_cmpint(app.last_error, ==, result == ERROR_OUTPUT_IO ? ERROR_OUTPUT_IO : ERROR_NONE);
     g_free(app.current_directory);
     cleanup_file_manager_app(&app);
     g_remove(path);
