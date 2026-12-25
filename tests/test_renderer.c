@@ -447,7 +447,19 @@ static void test_renderer_validate_pixel_data_accepts_extra_channels(void) {
 }
 
 static void test_renderer_color_enhance_preserves_extra_channels_and_padding(void) {
-    const guint8 pixels[] = {32, 96, 160, 17, 231, 0, 0, 0};
+    const guint8 rgba_pixels[] = {
+        32, 96, 160, 17, 160, 96, 32, 231, 0xdd, 0xdd,
+    };
+    guint8 *rgba_adjusted =
+        renderer_color_enhance_copy_for_test(rgba_pixels, 2, 1, 10, 4, COLOR_ENHANCE_VIVID);
+    g_assert_nonnull(rgba_adjusted);
+    g_assert_cmpuint(rgba_adjusted[3], ==, 17);
+    g_assert_cmpuint(rgba_adjusted[7], ==, 231);
+    g_assert_cmpuint(rgba_adjusted[8], ==, 0);
+    g_assert_cmpuint(rgba_adjusted[9], ==, 0);
+    g_free(rgba_adjusted);
+
+    const guint8 pixels[] = {32, 96, 160, 17, 231, 0xee, 0xee, 0xee};
     guint8 *adjusted =
         renderer_color_enhance_copy_for_test(pixels, 1, 1, 8, 5, COLOR_ENHANCE_VIVID);
     g_assert_nonnull(adjusted);
