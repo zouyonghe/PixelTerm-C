@@ -53,20 +53,6 @@ TARGETS = (
         ),
     ),
     VersionTarget(
-        "docs/project/PROJECT_STATUS.md",
-        re.compile(
-            rf"^(?P<prefix>- \*\*Current Version\*\*: )(?P<version>{RELEASE_VERSION_PATTERN})$",
-            re.MULTILINE,
-        ),
-    ),
-    VersionTarget(
-        "docs/project/ROADMAP.md",
-        re.compile(
-            rf"^(?P<prefix>PixelTerm-C is production-ready as of )(?P<version>{RELEASE_VERSION_PATTERN})(?P<suffix>\. The current short-term baseline)$",
-            re.MULTILINE,
-        ),
-    ),
-    VersionTarget(
         "docs/development/DEVELOPMENT.md",
         re.compile(
             rf"^(?P<prefix>\*\*Current Status\*\*: ✅ \*\*PRODUCTION READY\*\* - )(?P<version>{RELEASE_VERSION_PATTERN})(?P<suffix> with .*)$",

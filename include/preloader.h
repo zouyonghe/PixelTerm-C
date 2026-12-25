@@ -115,8 +115,10 @@ ErrorCode preloader_initialize(ImagePreloader *preloader, const RenderProfile *p
 ErrorCode preloader_start(ImagePreloader *preloader);
 void preloader_set_wakeup_fd(ImagePreloader *preloader, gint fd);
 gboolean preloader_can_notify(ImagePreloader *preloader);
-gboolean preloader_consume_failed_render(ImagePreloader *preloader, const char *filepath,
-                                         gint target_width, gint target_height);
+gboolean preloader_has_failed_render(ImagePreloader *preloader, const char *filepath,
+                                     gint target_width, gint target_height);
+void preloader_clear_failed_render(ImagePreloader *preloader, const char *filepath,
+                                   gint target_width, gint target_height);
 /**
  * @brief Stops the preloader's worker thread and clears its task queue.
  * 

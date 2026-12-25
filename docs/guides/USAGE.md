@@ -73,7 +73,7 @@ pixelterm -- --config=gallery.txt
 ## Notes
 
 - `pixelterm` with no `PATH` starts in file manager mode for the current directory.
-- `--` stops option parsing, so anything after it is treated as `PATH`.
+- `--` stops option parsing and treats the following argument as a single `PATH`; any extra argument is rejected as an error.
 - CLI flags override config file values because config loading happens before argument parsing.
 - `--preload` and `--alt-screen` accept `true/false`, `yes/no`, `on/off`, and `1/0`.
 - `--text-symbols` only affects text rendering, whether selected explicitly with `--protocol text` or chosen by the automatic fallback.

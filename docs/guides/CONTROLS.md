@@ -12,24 +12,27 @@
 
 ### Mouse Controls
 
-Mouse interaction significantly enhances navigation and selection across different modes.
+Mouse actions work alongside keyboard shortcuts across all modes.
 
 | Control | Function | Applicable Modes | Notes |
 |---------|----------|------------------|-------|
 | Left Click | Advance to next image | Image View (Single Image Mode) | In Video View, toggles play/pause. |
+| Right Click | Go to previous image | Image View (Single Image Mode) | Also switches to the previous media item in Video View. |
+| Middle Click | Reset zoom to original size | Image View (Single Image Mode) | Resets zoom to 1.0 and pan offsets to 0.0 for still images; ignored for video/animated images. |
 | Double Left Click | Switch to Grid Preview | Image View (Single Image Mode) | |
-| Mouse Scroll Up/Down | Zoom in/out (cursor over image) | Image View (Single Image Mode) | Not for video/animated; ignored outside image. |
+| Mouse Scroll Up/Down | Zoom in/out (cursor over image) | Image View (Single Image Mode) | Seeks backward/forward in Video View; ignored for animated images or outside the media area. |
 | Left Click | Select image | Grid Preview | Selects the image under the cursor. |
 | Double Left Click | Open selected image in Image View | Grid Preview | Opens the image at the cursor position. |
 | Mouse Scroll Up/Down | Page Up/Down | Grid Preview | Scroll through pages of images. |
 | Left Click | Select page | Book Preview | Selects the page under the cursor. |
 | Double Left Click | Open selected page in Book Reader | Book Preview | Opens the page at the cursor position. |
 | Mouse Scroll Up/Down | Page Up/Down | Book Preview | Scroll through pages. |
-| Left Click | Advance page | Book Reader | Advances by 1 or 2 pages depending on layout. |
+| Left Click | Next page | Book Reader | Advances by 1 or 2 pages depending on layout. |
+| Right Click | Previous page | Book Reader | Goes back by 1 or 2 pages depending on layout. |
 | Double Left Click | Switch to Book Preview | Book Reader | |
 | Mouse Scroll Up/Down | Previous/Next page | Book Reader | |
 | Left Click | Select entry | File Manager Mode | Selects the file or directory under the cursor. |
-| Double Left Click | Open selected entry (directory/file) | File Manager Mode | Navigates into a directory or opens an image. |
+| Double Left Click | Open selected entry (directory/file) | File Manager Mode | Navigates into a directory or opens a media file. |
 | Mouse Scroll Up/Down | Navigate entries up/down | File Manager Mode | Scroll through the list of files and directories. |
 
 ### Image View (Single Image Mode)
@@ -42,9 +45,9 @@ This is the default mode when viewing a single image.
 | ↑/↓ | Previous/next image |
 | h/k | Vim-style navigation (previous image) |
 | l/j | Vim-style navigation (next image) |
-| Enter | Toggle into Grid Preview mode |
+| Enter | Switch to Grid Preview |
 | TAB | Cycle between Image View / Grid Preview / File Manager |
-| i | Toggle image information display |
+| i | Toggle image information overlay |
 | `~` / `` ` `` | Toggle Zen mode (hide/show all UI text) |
 | r | Request deletion; press y within 5 seconds to confirm, or Esc to cancel |
 | d/D | Toggle dithering on/off |
@@ -53,9 +56,11 @@ This is the default mode when viewing a single image.
 
 These shortcuts apply when the current item in Image View is a video.
 
-| Key | Function |
-|-----|----------|
+| Key / Control | Function |
+|---------------|----------|
 | Left Click | Toggle play/pause |
+| Right Click | Switch to previous media item |
+| Mouse Scroll Up/Down | Seek backward/forward 5 seconds (cursor over video) |
 | Space | Toggle play/pause |
 | ←/→ | Seek backward/forward 5 seconds |
 | ↑/↓ | Switch to previous/next media item |
@@ -65,7 +70,7 @@ These shortcuts apply when the current item in Image View is a video.
 
 ### Grid Preview (Thumbnail Mode)
 
-This mode displays multiple image thumbnails in a grid.
+Displays multiple media thumbnails in a grid.
 
 | Key | Function |
 |-----|----------|
@@ -73,7 +78,7 @@ This mode displays multiple image thumbnails in a grid.
 | ↑/↓ | Move selection up/down |
 | h/j/k/l | Vim-style navigation (left/down/up/right) |
 | PgUp/PgDn | Page up/down through the grid |
-| Enter | Open selected image in Image View |
+| Enter | Open selected item in Image View |
 | TAB | Cycle between Image View / Grid Preview / File Manager |
 | `~` / `` ` `` | Toggle Zen mode (hide/show all UI text) |
 | r | Request deletion; press y within 5 seconds to confirm, or Esc to cancel |
@@ -86,15 +91,16 @@ This mode displays multiple image thumbnails in a grid.
 | Key | Function |
 |-----|----------|
 | ←/→ | Previous/Next page |
-| ↑/↓ | Page up/down (single page: 1; double page: 2) |
+| ↑/↓ | Previous/Next page (single page: 1; double page: 2) |
 | h/j/k/l | Vim-style navigation (left/down/up/right) |
-| PgUp/PgDn | Page up/down |
+| PgUp/PgDn | Jump backward/forward 10 page turns (single page: 10; double page: 20) |
 | P | Jump to page (type digits, Enter to jump, P/ESC to cancel) |
+| T | Toggle table of contents |
 | Enter | Switch to Book Preview |
 | TAB | Return to File Manager |
 | `~` / `` ` `` | Toggle Zen mode (hide/show all UI text) |
 
-Note: Book view automatically switches between single-page and double-page layout based on terminal aspect ratio.
+Note: Book Reader automatically switches between single-page and double-page layout based on terminal aspect ratio.
 
 ### Book Preview (Page Grid)
 
@@ -105,6 +111,7 @@ Note: Book view automatically switches between single-page and double-page layou
 | h/j/k/l | Vim-style navigation (left/down/up/right) |
 | PgUp/PgDn | Page up/down through the grid |
 | P | Jump to page (type digits, Enter to jump, P/ESC to cancel) |
+| T | Toggle table of contents |
 | Enter | Open selected page in Book Reader |
 | TAB | Switch to Book Reader for the selected page |
 | +/= | Zoom in |
@@ -112,13 +119,13 @@ Note: Book view automatically switches between single-page and double-page layou
 
 ### File Manager Mode
 
-This mode allows browsing through directories and files. English letter keys jump to matching file entries by first letter.
+Browse directories and files. Press any English letter key to jump to the next entry starting with that letter.
 
 | Key | Function |
 |-----|----------|
-| ←/→ | Go to parent directory / Open selected directory/file |
-| ↑/↓ | Navigate entries up/down |
+| ←/→ | Go to parent directory / Open selected directory or file |
+| ↑/↓ | Move selection up/down |
 | Enter | Open selected directory or file |
-| TAB | Open image preview/book preview or return |
-| Backspace | Toggle hidden files |
+| TAB | Open Grid Preview / Book Preview, or return |
+| Backspace | Show/hide hidden files |
 | Any Letter (a-z/A-Z) | Jump to next entry starting with that letter |

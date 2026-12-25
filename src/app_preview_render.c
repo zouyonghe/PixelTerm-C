@@ -85,8 +85,8 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
         if (is_video) {
             gboolean worker_failed =
                 render_ctx->completing &&
-                preloader_consume_failed_render(app->preloader, filepath, context->content_width,
-                                                context->content_height);
+                preloader_has_failed_render(app->preloader, filepath, context->content_width,
+                                            context->content_height);
             if (!worker_failed)
                 rendered = video_player_render_thumbnail(render_ctx->renderer, filepath);
         } else {
@@ -196,6 +196,7 @@ void app_process_preview_completions(PixelTermApp *app) {
     PreviewGridRenderContext render = {.app = app, .completing = TRUE};
     gboolean async = app->preload_enabled && preloader_can_notify(p);
     GArray *remaining = g_array_new(FALSE, FALSE, sizeof(PendingCell));
+    GPtrArray *completed_paths = g_ptr_array_new();
     for (guint i = 0; i < pending->len; i++) {
         PendingCell item = g_array_index(pending, PendingCell, i);
         gint idx = item.cell.index;
@@ -219,6 +220,7 @@ void app_process_preview_completions(PixelTermApp *app) {
                     PendingCell tail = g_array_index(pending, PendingCell, j);
                     g_array_append_val(remaining, tail);
                 }
+                g_ptr_array_unref(completed_paths);
                 g_array_unref(p->preview_pending);
                 p->preview_pending = remaining;
                 app->needs_redraw = TRUE;
@@ -229,17 +231,23 @@ void app_process_preview_completions(PixelTermApp *app) {
             idx == app->preview.selected && layout.cell_width >= 4 && layout.cell_height >= 4;
         render.next_index = idx;
         app_preview_render_cell(&grid, &item.cell, &render);
+        g_ptr_array_add(completed_paths, (gpointer)path);
     }
     if (render.renderer) {
         renderer_destroy(render.renderer);
         if (!terminal_output_flush()) {
-            /* Retain pending cells so output recovery repaints them automatically. */
+            /* Retain pending cells and failure markers so output recovery repaints cleanly. */
+            g_ptr_array_unref(completed_paths);
             g_array_unref(remaining);
             app->needs_redraw = TRUE;
             app->needs_screen_clear = TRUE;
             return;
         }
     }
+    for (guint i = 0; i < completed_paths->len; i++) {
+        preloader_clear_failed_render(p, g_ptr_array_index(completed_paths, i), w, h);
+    }
+    g_ptr_array_unref(completed_paths);
     g_array_unref(p->preview_pending);
     p->preview_pending = remaining;
 }
