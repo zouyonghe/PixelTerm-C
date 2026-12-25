@@ -3,6 +3,6 @@
 
 #include "app.h"
 
-void input_dispatch_process_pending_clicks(PixelTermApp *app);
+ErrorCode input_dispatch_process_pending_clicks(PixelTermApp *app);
 
 #endif
