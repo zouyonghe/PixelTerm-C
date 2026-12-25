@@ -13,7 +13,7 @@ The installer downloads a prebuilt binary. Install compatible shared libraries s
 | macOS · Apple Silicon | Homebrew | Libraries under `/opt/homebrew` |
 | macOS · Intel | Source build only | Prebuilt binaries discontinued starting with v1.9.0 |
 | Linux · amd64 | Arch Linux | Check library versions on other distributions. |
-| Linux · arm64 | Arch Linux ARM | The v1.9.0 binary omits MuPDF. Video playback is available. |
+| Linux · arm64 | Arch Linux ARM | The v1.9.1 binary omits MuPDF. Video playback is available. |
 
 ### Intel Macs
 
@@ -41,7 +41,7 @@ Choose one of the following commands.
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 
 # Specific release (example)
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.0
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.1
 
 # Custom destination
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"

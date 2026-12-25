@@ -13,7 +13,7 @@
 | macOS · Apple Silicon | Homebrew | ライブラリの場所： `/opt/homebrew` |
 | macOS · Intel | ソースビルドのみ | v1.9.0 以降、ビルド済みバイナリの配布を終了 |
 | Linux · amd64 | Arch Linux | 他のディストリビューションではライブラリのバージョンを確認してください。 |
-| Linux · arm64 | Arch Linux ARM | v1.9.0 は MuPDF 非対応です。動画は再生できます。 |
+| Linux · arm64 | Arch Linux ARM | v1.9.1 は MuPDF 非対応です。動画は再生できます。 |
 
 ### Intel Mac について
 
@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 
 # バージョン指定の例
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.0
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.1
 
 # インストール先の指定
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"

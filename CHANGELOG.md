@@ -1,5 +1,9 @@
 # Changelog
 
+- v1.9.1: Faster opaque VIVID video playback with lower memory usage.
+    - **Video Playback**: Scale opaque video frames to fit the render area during FFmpeg RGBA conversion before VIVID color adjustment runs, reusing a decoder-local scaler and checking spare frame capacity across layout changes. Full-resolution conversion is preserved for seek previews, default (`off`) color enhancement, potential transparency, Kitty SHM, small viewports, scaler failures, and rounding that would change terminal canvas dimensions.
+    - **Color Changes**: Invalidate queued video frames immediately when toggling color enhancement, matching terminal resize behavior.
+
 - v1.9.0: Asynchronous preview grids, faster rendering and playback, mouse navigation updates, and core architecture refactoring.
     - **Preview & Video Performance**: Render visible image and video grid thumbnails asynchronously in a bounded worker pool, drop stale queued previews on page, zoom, resize, or layout changes, scale video thumbnails directly during FFmpeg RGBA conversion, park idle video decoders, and reuse video frames and output buffers.
     - **Rendering & Event Loop**: Bound JPEG decoding to display size, fuse fixed-point gamma/vivid color passes, specialize RGBA alpha copies, share cached render buffers with O(1) LRU relinking, stream Kitty graphics payloads, reuse terminal metrics and file probes, and wake the idle event loop on events and deadlines instead of polling.

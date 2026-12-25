@@ -13,7 +13,7 @@
 | macOS · Apple Silicon | Homebrew | 库路径为 `/opt/homebrew` |
 | macOS · Intel | 仅支持源码构建 | 自 v1.9.0 起不再提供预编译二进制 |
 | Linux · amd64 | Arch Linux | 其他发行版请核对库版本。 |
-| Linux · arm64 | Arch Linux ARM | v1.9.0 预编译版未启用 MuPDF，仍支持视频播放。 |
+| Linux · arm64 | Arch Linux ARM | v1.9.1 预编译版未启用 MuPDF，仍支持视频播放。 |
 
 ### Intel Mac 说明
 
@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 
 # 指定版本（示例）
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.0
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.1
 
 # 自定义目录
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"
