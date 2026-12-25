@@ -2189,6 +2189,12 @@ ErrorCode video_player_get_first_frame(const gchar *filepath,
                                        gint *width,
                                        gint *height,
                                        gint *rowstride) {
+    return video_player_get_first_frame_at_scale(filepath, 0, 0, pixels, width, height, rowstride);
+}
+
+ErrorCode video_player_get_first_frame_at_scale(const gchar *filepath, gint max_width,
+                                                gint max_height, guint8 **pixels, gint *width,
+                                                gint *height, gint *rowstride) {
     if (!filepath || !pixels || !width || !height || !rowstride) {
         return ERROR_INVALID_IMAGE;
     }
@@ -2254,8 +2260,15 @@ ErrorCode video_player_get_first_frame(const gchar *filepath,
 
     video_w = codec_context->width;
     video_h = codec_context->height;
-    if (video_w <= 0 || video_h <= 0) {
+    if (!video_player_dimensions_within_limits(video_w, video_h)) {
         goto cleanup;
+    }
+
+    gint out_w = video_w, out_h = video_h;
+    if (max_width > 0 && max_height > 0 && (video_w > max_width || video_h > max_height)) {
+        double scale = MIN((double)max_width / video_w, (double)max_height / video_h);
+        out_w = MAX(1, (gint)(video_w * scale + 0.5));
+        out_h = MAX(1, (gint)(video_h * scale + 0.5));
     }
 
     decode_frame = av_frame_alloc();
@@ -2266,12 +2279,12 @@ ErrorCode video_player_get_first_frame(const gchar *filepath,
         goto cleanup;
     }
 
-    int buffer_size = video_player_alloc_rgba_buffer(rgba_frame, video_w, video_h, &rgba_buffer);
+    int buffer_size = video_player_alloc_rgba_buffer(rgba_frame, out_w, out_h, &rgba_buffer);
     if (buffer_size <= 0) {
         goto cleanup;
     }
 
-    sws_context = video_player_create_sws_context(codec_context, video_w, video_h);
+    sws_context = video_player_create_sws_context(codec_context, out_w, out_h);
     if (!sws_context) {
         goto cleanup;
     }
@@ -2295,13 +2308,11 @@ ErrorCode video_player_get_first_frame(const gchar *filepath,
                     decode_frame->format != codec_context->pix_fmt) {
                     break;
                 }
-                sws_scale(sws_context,
-                          (const uint8_t * const *)decode_frame->data,
-                          decode_frame->linesize,
-                          0,
-                          codec_context->height,
-                          rgba_frame->data,
-                          rgba_frame->linesize);
+                int rows = sws_scale(sws_context, (const uint8_t *const *)decode_frame->data,
+                                     decode_frame->linesize, 0, codec_context->height,
+                                     rgba_frame->data, rgba_frame->linesize);
+                if (rows != out_h)
+                    goto cleanup;
                 frame_ready = TRUE;
                 break;
             }
@@ -2324,8 +2335,8 @@ ErrorCode video_player_get_first_frame(const gchar *filepath,
 
     if (frame_ready) {
         *pixels = rgba_buffer;
-        *width = video_w;
-        *height = video_h;
+        *width = out_w;
+        *height = out_h;
         *rowstride = rgba_frame->linesize[0];
         rgba_buffer = NULL;
         error = ERROR_NONE;

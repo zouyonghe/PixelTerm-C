@@ -23,7 +23,7 @@ struct SwsContext;
 /* One-shot FFmpeg log/callback init (idempotent) */
 void video_player_ffmpeg_init_once(void);
 
-/* Create sws context from codec context dimensions */
+/* Convert codec source dimensions to the requested RGBA output dimensions. */
 struct SwsContext *video_player_create_sws_context(const struct AVCodecContext *codec_context,
                                                    gint width, gint height);
 

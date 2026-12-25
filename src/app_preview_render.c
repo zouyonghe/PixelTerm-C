@@ -88,11 +88,13 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
             gint frame_width = 0;
             gint frame_height = 0;
             gint frame_rowstride = 0;
-            if (video_player_get_first_frame(filepath,
-                                             &frame_pixels,
-                                             &frame_width,
-                                             &frame_height,
-                                             &frame_rowstride) == ERROR_NONE) {
+            gint cell_w, cell_h;
+            get_terminal_cell_geometry(&cell_w, &cell_h);
+            gint64 max_w = (gint64)context->content_width * cell_w * 2;
+            gint64 max_h = (gint64)context->content_height * cell_h * 2;
+            if (video_player_get_first_frame_at_scale(
+                    filepath, CLAMP(max_w, 0, G_MAXINT), CLAMP(max_h, 0, G_MAXINT), &frame_pixels,
+                    &frame_width, &frame_height, &frame_rowstride) == ERROR_NONE) {
                 rendered = renderer_render_image_data(render_ctx->renderer,
                                                       frame_pixels,
                                                       frame_width,
