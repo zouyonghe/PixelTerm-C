@@ -530,7 +530,7 @@ GString* renderer_render_image_data(ImageRenderer *renderer,
     g_free(enhanced);
     g_free(adjusted);
 
-    // Generate output - use NULL for term_info to force generic ANSI output with RGB
+    // Generate output using detected terminal capabilities.
     GString *output = chafa_canvas_print(renderer->canvas, renderer->term_info);
 
     return output;
