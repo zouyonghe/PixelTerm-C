@@ -10,6 +10,35 @@ on:
   workflow_dispatch:
 
 jobs:
+  clang-format:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.0.2
+        with:
+          fetch-depth: 0
+
+      - name: Install clang-format
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-format
+
+      - name: Check changed C files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          files=$(git diff --name-only --diff-filter=ACMR "$BASE_SHA" "$GITHUB_SHA" -- '*.c' '*.h')
+          if [ -z "$files" ]; then
+            echo "No changed C or header files"
+            exit 0
+          fi
+          while IFS= read -r file; do
+            clang-format --dry-run --Werror "$file"
+          done <<EOF
+          $files
+          EOF
+
   cppcheck:
     runs-on: ubuntu-24.04
     steps:
