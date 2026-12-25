@@ -134,7 +134,7 @@ ErrorCode renderer_setup_canvas(ImageRenderer *renderer, gint width, gint height
  * @param renderer A pointer to the `ImageRenderer` instance.
  * @param filepath The path to the image file.
  * @param rendered A `GString` containing the ANSI-rendered image. The cache
- *                 takes ownership of this `GString`.
+ *                 copies it; the caller retains ownership.
  */
 void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *rendered);
 /**
@@ -143,7 +143,7 @@ void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *
  * @param renderer A pointer to the `ImageRenderer` instance.
  * @param filepath The path to the image file.
  * @return A `GString` containing the ANSI-rendered image on cache hit, or NULL on cache miss.
- *         The returned `GString` is owned by the cache and should not be freed by the caller.
+ *         The returned value is owned by the cache and should not be freed by the caller.
  */
 GString* renderer_cache_get(ImageRenderer *renderer, const char *filepath);
 /**
