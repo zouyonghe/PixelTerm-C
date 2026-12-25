@@ -138,6 +138,17 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
     return GRID_RENDER_CONTINUE;
 }
 
+static gboolean preview_pending_layout_matches(const PixelTermApp *app) {
+    return app && app->image_files && app->image_files == app->preview_pending_files &&
+           app->total_images == app->preview_pending_total &&
+           (gint)app->image_files->len == app->preview_pending_total &&
+           app->ui_text_hidden == app->preview_pending_ui_hidden &&
+           app->preview.scroll == app->preview_pending_scroll &&
+           app->preview.zoom == app->preview_pending_zoom &&
+           app->term_width == app->preview_pending_width &&
+           app->term_height == app->preview_pending_height;
+}
+
 void app_preview_render_cells(const GridRenderContext *context, PixelTermApp *app,
                               ImageRenderer *renderer, gint start_index) {
     if (!context || !app || !renderer) {
@@ -150,6 +161,9 @@ void app_preview_render_cells(const GridRenderContext *context, PixelTermApp *ap
     if (p && p->preview_pending)
         g_array_set_size(p->preview_pending, 0);
     if (app->preload_enabled && !app->help_visible && preloader_can_notify(p)) {
+        // Old visible tasks have equal priority and can fill the entire queue.
+        if (p->preview_pending && !preview_pending_layout_matches(app))
+            preloader_clear_queue(p);
         if (!p->preview_pending)
             p->preview_pending = g_array_new(FALSE, FALSE, sizeof(PendingCell));
         render_ctx.pending = p->preview_pending;
@@ -169,15 +183,7 @@ void app_process_preview_completions(PixelTermApp *app) {
     GArray *pending = p ? p->preview_pending : NULL;
     if (!pending || !pending->len)
         return;
-    if (!app_is_preview_mode(app) || app->help_visible || !app->image_files ||
-        app->image_files != app->preview_pending_files ||
-        app->total_images != app->preview_pending_total ||
-        (gint)app->image_files->len != app->preview_pending_total ||
-        app->ui_text_hidden != app->preview_pending_ui_hidden ||
-        app->preview.scroll != app->preview_pending_scroll ||
-        app->preview.zoom != app->preview_pending_zoom ||
-        app->term_width != app->preview_pending_width ||
-        app->term_height != app->preview_pending_height) {
+    if (!app_is_preview_mode(app) || app->help_visible || !preview_pending_layout_matches(app)) {
         g_array_set_size(pending, 0);
         return;
     }
