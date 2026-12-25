@@ -13,15 +13,15 @@ void ui_render_centered_row(gint row, gint term_width, const char *text, const c
     gint text_width = utf8_display_width(display);
     gint pad = (term_width > text_width) ? (term_width - text_width) / 2 : 0;
 
-    printf("\033[%d;1H\033[2K", row);
+    terminal_output_printf("\033[%d;1H\033[2K", row);
     for (gint i = 0; i < pad; i++) {
-        putchar(' ');
+        terminal_output_putc(' ');
     }
     if (display[0] != '\0') {
         if (style) {
-            printf("%s%s\033[0m", style, display);
+            terminal_output_printf("%s%s\033[0m", style, display);
         } else {
-            printf("%s", display);
+            terminal_output_printf("%s", display);
         }
     }
 
@@ -92,7 +92,7 @@ void ui_print_centered_help_line(gint row, gint term_width, const HelpSegment *s
     if (term_width <= 0 || row <= 0) {
         return;
     }
-    printf("\033[%d;1H\033[2K", row);
+    terminal_output_printf("\033[%d;1H\033[2K", row);
 
     if (!segments || n == 0) {
         return;
@@ -135,7 +135,7 @@ void ui_print_centered_help_line(gint row, gint term_width, const HelpSegment *s
                      : ui_help_segments_visible_width(segments, visible_n);
     gint pad = (help_w > 0 && term_width > help_w) ? (term_width - help_w) / 2 : 0;
     for (gint i = 0; i < pad; i++) {
-        putchar(' ');
+        terminal_output_putc(' ');
     }
 
     gint col = 1 + pad;
@@ -145,10 +145,10 @@ void ui_print_centered_help_line(gint row, gint term_width, const HelpSegment *s
         if (col + seg_w + trailing - 1 > term_width) {
             break;
         }
-        printf("\033[36m%s\033[0m %s", segments[i].key, segments[i].label);
+        terminal_output_printf("\033[36m%s\033[0m %s", segments[i].key, segments[i].label);
         col += seg_w;
         if (i + 1 < visible_n || append_help) {
-            printf("  ");
+            terminal_output_printf("  ");
             col += 2;
         }
     }
@@ -156,7 +156,8 @@ void ui_print_centered_help_line(gint row, gint term_width, const HelpSegment *s
     if (append_help && help_index >= 0) {
         gint seg_w = utf8_display_width(segments[help_index].key) + 1 + utf8_display_width(segments[help_index].label);
         if (col + seg_w - 1 <= term_width) {
-            printf("\033[36m%s\033[0m %s", segments[help_index].key, segments[help_index].label);
+            terminal_output_printf("\033[36m%s\033[0m %s", segments[help_index].key,
+                                   segments[help_index].label);
         }
     }
 }
@@ -175,24 +176,24 @@ void ui_end_sync_update(void) {
 
 void ui_clear_screen_for_refresh(const PixelTermApp *app) {
     if (!app) {
-        printf("\033[2J\033[H\033[0m");
+        terminal_output_printf("\033[2J\033[H\033[0m");
         return;
     }
 
     if (!app->clear_workaround_enabled || app->term_height <= 0) {
-        printf("\033[2J\033[H\033[0m");
+        terminal_output_printf("\033[2J\033[H\033[0m");
         return;
     }
 
     // Some terminals can leave stale content artifacts after clears/mode switches.
     // Optional workaround: clear -> print blank lines at bottom -> clear again.
-    printf("\033[2J\033[H\033[0m");
+    terminal_output_printf("\033[2J\033[H\033[0m");
     const gint blank_lines = 10;
-    printf("\033[%d;1H", app->term_height);
+    terminal_output_printf("\033[%d;1H", app->term_height);
     for (gint i = 0; i < blank_lines; i++) {
-        printf("\033[2K\n");
+        terminal_output_printf("\033[2K\n");
     }
-    printf("\033[2J\033[H\033[0m");
+    terminal_output_printf("\033[2J\033[H\033[0m");
 }
 
 gboolean ui_clear_kitty_images(const PixelTermApp *app) {
@@ -215,14 +216,14 @@ void ui_clear_single_view_lines(const PixelTermApp *app) {
         if (row > app->term_height) {
             continue;
         }
-        printf("\033[%d;1H\033[2K", row);
+        terminal_output_printf("\033[%d;1H\033[2K", row);
     }
 
     for (gint row = app->term_height - 2; row <= app->term_height; row++) {
         if (row < 1) {
             continue;
         }
-        printf("\033[%d;1H\033[2K", row);
+        terminal_output_printf("\033[%d;1H\033[2K", row);
     }
 }
 
@@ -234,24 +235,24 @@ void ui_clear_area(const PixelTermApp *app, gint top_row, gint height) {
     gint start_row = MAX(1, top_row);
     gint end_row = MIN(app->term_height, top_row + height - 1);
     for (gint row = start_row; row <= end_row; row++) {
-        printf("\033[%d;1H\033[2K", row);
+        terminal_output_printf("\033[%d;1H\033[2K", row);
     }
 }
 
 static void ui_panel_border(gint row, gint start_col, gint inner_width) {
-    printf("\033[%d;%dH\033[97;48;5;236m+", row, start_col);
+    terminal_output_printf("\033[%d;%dH\033[97;48;5;236m+", row, start_col);
     for (gint i = 0; i < inner_width; i++) {
-        putchar('-');
+        terminal_output_putc('-');
     }
-    printf("+\033[0m");
+    terminal_output_printf("+\033[0m");
 }
 
 static void ui_panel_blank_row(gint row, gint start_col, gint inner_width) {
-    printf("\033[%d;%dH\033[97;48;5;236m|", row, start_col);
+    terminal_output_printf("\033[%d;%dH\033[97;48;5;236m|", row, start_col);
     for (gint i = 0; i < inner_width; i++) {
-        putchar(' ');
+        terminal_output_putc(' ');
     }
-    printf("|\033[0m");
+    terminal_output_printf("|\033[0m");
 }
 
 static void ui_panel_text_row(gint row,
@@ -267,7 +268,8 @@ static void ui_panel_text_row(gint row,
         offset = 1;
     }
     ui_panel_blank_row(row, start_col, inner_width);
-    printf("\033[%d;%dH%s%s\033[0m", row, start_col + offset, style ? style : "\033[97;48;5;236m", truncated);
+    terminal_output_printf("\033[%d;%dH%s%s\033[0m", row, start_col + offset,
+                           style ? style : "\033[97;48;5;236m", truncated);
     g_free(truncated);
 }
 
@@ -291,8 +293,9 @@ static void ui_panel_pair_row(gint row,
     gchar *left = truncate_utf8_for_display(panel_row && panel_row->left ? panel_row->left : "", left_width);
     gchar *right = truncate_utf8_middle_keep_suffix(panel_row && panel_row->right ? panel_row->right : "", right_width);
     ui_panel_blank_row(row, start_col, inner_width);
-    printf("\033[%d;%dH\033[36;48;5;236m%s\033[0m", row, start_col + 2, left);
-    printf("\033[%d;%dH\033[97;48;5;236m%s\033[0m", row, start_col + left_width + 5, right);
+    terminal_output_printf("\033[%d;%dH\033[36;48;5;236m%s\033[0m", row, start_col + 2, left);
+    terminal_output_printf("\033[%d;%dH\033[97;48;5;236m%s\033[0m", row, start_col + left_width + 5,
+                           right);
     g_free(right);
     g_free(left);
 }

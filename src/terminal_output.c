@@ -1,10 +1,12 @@
 #include "terminal_output.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <fcntl.h>
-#include <errno.h>
-#include <poll.h>
 #include <unistd.h>
 #ifdef __linux__
 #include <stdio_ext.h>
@@ -22,6 +24,9 @@ static gint64 next_cleanup_retry_us = 0;
 static gint64 next_detached_retry_us = 0;
 static FILE *session_stdout;
 static FILE *session_stream;
+static const TerminalSink *endpoint;
+static GString *frame;
+static gboolean frame_failed;
 static int session_fd = -1;
 static int detached_fd = -1;
 static guint detached_pending;
@@ -159,6 +164,8 @@ static ssize_t terminal_output_session_write(void *data, const char *bytes, size
 
 gboolean terminal_output_begin_session(void) {
     if (session_stream) return FALSE;
+    if (endpoint)
+        return TRUE;
     if (fileno(stdout) < 0) return TRUE;
     if (!terminal_output_flush()) return FALSE;
     session_fd = fcntl(fileno(stdout), F_DUPFD_CLOEXEC, 0);
@@ -241,10 +248,86 @@ gboolean terminal_output_end_session(void) {
     return success;
 }
 
+static gssize stdout_sink_write(gpointer data, const char *bytes, gsize length);
+
+void terminal_output_set_sink(const TerminalSink *sink) {
+    g_return_if_fail(!session_stream);
+    g_return_if_fail(!sink || (sink->write && sink->write != stdout_sink_write));
+    if (frame)
+        g_string_free(frame, TRUE);
+    frame = sink ? g_string_new(NULL) : NULL;
+    endpoint = sink;
+    frame_failed = FALSE;
+}
+
+static gssize append_stdout(gpointer data, const char *bytes, gsize length) {
+    /* A short stdio write can leave an unknown prefix buffered. Never retry it. */
+    return fwrite(bytes, 1, length, data) == length ? (gssize)length : -1;
+}
+
+gboolean terminal_output_append(const char *bytes, gsize length) {
+    if (frame_failed)
+        return FALSE;
+    TerminalSink sink = frame ? terminal_sink_gstring(frame)
+                              : (TerminalSink){.data = stdout, .write = append_stdout};
+    frame_failed = !terminal_sink_write(&sink, bytes, length);
+    return !frame_failed;
+}
+
+void terminal_output_putc(char byte) {
+    terminal_output_append(&byte, 1);
+}
+
+void terminal_output_printf(const char *format, ...) {
+    if (frame_failed)
+        return;
+    char local[256];
+    va_list args;
+    va_start(args, format);
+    int length = vsnprintf(local, sizeof(local), format, args);
+    va_end(args);
+    if (length < 0) {
+        frame_failed = TRUE;
+    } else if ((gsize)length < sizeof(local)) {
+        terminal_output_append(local, length);
+    } else {
+        char *text = g_malloc((gsize)length + 1);
+        va_start(args, format);
+        if (vsnprintf(text, (gsize)length + 1, format, args) == length)
+            terminal_output_append(text, length);
+        else
+            frame_failed = TRUE;
+        va_end(args);
+        g_free(text);
+    }
+}
+
+gboolean terminal_output_flush_frame(void) {
+    if (frame_failed)
+        return FALSE;
+    if (!endpoint) {
+        frame_failed = fflush(stdout) != 0 || ferror(stdout);
+        return !frame_failed;
+    }
+    frame_failed =
+        !terminal_sink_write(endpoint, frame->str, frame->len) || !terminal_sink_flush(endpoint);
+    g_string_truncate(frame, 0);
+    return !frame_failed;
+}
+
 /* Bound kernel writes without changing descriptor flags between submissions. */
 static gboolean terminal_output_submit(const char *bytes, gsize length, gboolean *attempted) {
     if (attempted) *attempted = FALSE;
     if (!restore_descriptor_flags()) return FALSE;
+    if (endpoint) {
+        if (!terminal_output_flush_frame())
+            return FALSE;
+        if (!length)
+            return TRUE;
+        if (attempted)
+            *attempted = TRUE;
+        return terminal_sink_write(endpoint, bytes, length) && terminal_sink_flush(endpoint);
+    }
     int fd = fileno(stdout);
     int flags = fd >= 0 ? output_fcntl(fd, F_GETFL, 0) : -1;
     gboolean changed = flags >= 0 && !(flags & O_NONBLOCK);
@@ -296,6 +379,11 @@ static gboolean terminal_output_submit_pending(const PendingOutput *pending, gbo
 }
 
 void terminal_output_discard(void) {
+    frame_failed = FALSE;
+    if (endpoint) {
+        g_string_truncate(frame, 0);
+        return;
+    }
     if (stdout == session_stream) session_write_failed = FALSE;
 #ifdef __linux__
     __fpurge(stdout);
@@ -338,7 +426,7 @@ gboolean terminal_output_write_chunk(const char *bytes, gsize length) {
 
 static gboolean terminal_output_drain_chunk(void) {
     if (!pending_chunk) return TRUE;
-    int fd = stdout == session_stream ? session_fd : fileno(stdout);
+    int fd = endpoint ? -1 : (stdout == session_stream ? session_fd : fileno(stdout));
     if (fd < 0) {
         if (!terminal_output_submit(pending_chunk->str + pending_chunk_offset,
                                    pending_chunk->len - pending_chunk_offset, NULL))
@@ -419,7 +507,7 @@ gboolean terminal_output_flush(void) {
     if (!terminal_output_drain_chunk()) return FALSE;
     if (recovery_pending) terminal_output_discard();
     /* Check buffered UI bytes before clearing errors or submitting queued controls. */
-    if (ferror(stdout) || !terminal_output_submit(NULL, 0, NULL)) {
+    if (frame_failed || (!endpoint && ferror(stdout)) || !terminal_output_submit(NULL, 0, NULL)) {
         terminal_output_discard();
         terminal_output_defer_recovery();
         next_cleanup_retry_us = g_get_monotonic_time() + 100000;
@@ -491,18 +579,21 @@ void terminal_output_defer_recovery(void) {
     terminal_output_queue(g_string_new("\033\\"), TRUE);
 }
 
-
-gboolean terminal_output_write(const char *bytes, gsize length) {
-    if (!terminal_output_flush()) return FALSE;
-    clearerr(stdout);
-    if (terminal_output_submit(bytes, length, NULL)) return TRUE;
-    terminal_output_recover();
-    return FALSE;
-}
-
 static gssize stdout_sink_write(gpointer data, const char *bytes, gsize length) {
     (void)data;
-    return terminal_output_write(bytes, length) ? (gssize)length : -1;
+    if (!terminal_output_flush())
+        return -1;
+    if (!endpoint)
+        clearerr(stdout);
+    if (terminal_output_submit(bytes, length, NULL))
+        return (gssize)length;
+    terminal_output_recover();
+    return -1;
+}
+
+gboolean terminal_output_write(const char *bytes, gsize length) {
+    TerminalSink sink = terminal_sink_stdout();
+    return length ? terminal_sink_write(&sink, bytes, length) : terminal_sink_flush(&sink);
 }
 
 static gboolean stdout_sink_flush(gpointer data) {

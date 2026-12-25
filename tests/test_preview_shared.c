@@ -4,10 +4,9 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "ui_render_utils.h"
 #include "app_preview_shared_internal.h"
-
-typedef void (*PreviewDrawFunc)(gpointer user_data);
+#include "test_output.h"
+#include "ui_render_utils.h"
 
 typedef struct {
     gint content_x;
@@ -39,33 +38,6 @@ typedef struct {
     gint term_height;
     UIPanel panel;
 } UIPanelCaptureArgs;
-
-static gchar *capture_output(PreviewDrawFunc draw_func, gpointer user_data) {
-    gchar *template = g_strdup_printf("%s/pixelterm-preview-shared-XXXXXX", g_get_tmp_dir());
-    int fd = g_mkstemp(template);
-    g_assert_cmpint(fd, >=, 0);
-
-    int saved_stdout = dup(STDOUT_FILENO);
-    g_assert_cmpint(saved_stdout, >=, 0);
-
-    fflush(stdout);
-    g_assert_cmpint(dup2(fd, STDOUT_FILENO), >=, 0);
-    close(fd);
-
-    draw_func(user_data);
-
-    fflush(stdout);
-    g_assert_cmpint(dup2(saved_stdout, STDOUT_FILENO), >=, 0);
-    close(saved_stdout);
-
-    gchar *output = NULL;
-    GError *error = NULL;
-    g_assert_true(g_file_get_contents(template, &output, NULL, &error));
-    g_assert_no_error(error);
-    g_remove(template);
-    g_free(template);
-    return output;
-}
 
 static void draw_lines_capture(gpointer user_data) {
     PreviewCaptureArgs *args = (PreviewCaptureArgs *)user_data;

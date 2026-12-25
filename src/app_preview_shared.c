@@ -1,4 +1,5 @@
 #include "app_preview_shared_internal.h"
+#include "terminal_output.h"
 
 gint app_preview_bottom_reserved_lines(const PixelTermApp *app) {
     if (app && app->ui_text_hidden) {
@@ -59,18 +60,20 @@ void app_grid_clear_cell_border(const PreviewLayout *layout, gint cell_x, gint c
         return;
     }
 
-    printf("\033[0m");
-    printf("\033[%d;%dH", cell_y, cell_x);
-    for (gint c = 0; c < layout->cell_width; c++) putchar(' ');
+    terminal_output_printf("\033[0m");
+    terminal_output_printf("\033[%d;%dH", cell_y, cell_x);
+    for (gint c = 0; c < layout->cell_width; c++)
+        terminal_output_putc(' ');
 
     gint bottom_y = cell_y + layout->cell_height - 1;
-    printf("\033[%d;%dH", bottom_y, cell_x);
-    for (gint c = 0; c < layout->cell_width; c++) putchar(' ');
+    terminal_output_printf("\033[%d;%dH", bottom_y, cell_x);
+    for (gint c = 0; c < layout->cell_width; c++)
+        terminal_output_putc(' ');
 
     for (gint line = 1; line < layout->cell_height - 1; line++) {
         gint y = cell_y + line;
-        printf("\033[%d;%dH ", y, cell_x);
-        printf("\033[%d;%dH ", y, cell_x + layout->cell_width - 1);
+        terminal_output_printf("\033[%d;%dH ", y, cell_x);
+        terminal_output_printf("\033[%d;%dH ", y, cell_x + layout->cell_width - 1);
     }
 }
 
@@ -85,20 +88,23 @@ void app_grid_draw_cell_border(const PreviewLayout *layout,
         return;
     }
 
-    printf("\033[%d;%dH%s+", cell_y, cell_x, border_style);
-    for (gint c = 0; c < layout->cell_width - 2; c++) putchar('-');
-    printf("+\033[0m");
+    terminal_output_printf("\033[%d;%dH%s+", cell_y, cell_x, border_style);
+    for (gint c = 0; c < layout->cell_width - 2; c++)
+        terminal_output_putc('-');
+    terminal_output_printf("+\033[0m");
 
     for (gint line = 1; line < layout->cell_height - 1; line++) {
         gint y = cell_y + line;
-        printf("\033[%d;%dH%s|\033[0m", y, cell_x, border_style);
-        printf("\033[%d;%dH%s|\033[0m", y, cell_x + layout->cell_width - 1, border_style);
+        terminal_output_printf("\033[%d;%dH%s|\033[0m", y, cell_x, border_style);
+        terminal_output_printf("\033[%d;%dH%s|\033[0m", y, cell_x + layout->cell_width - 1,
+                               border_style);
     }
 
     gint bottom_y = cell_y + layout->cell_height - 1;
-    printf("\033[%d;%dH%s+", bottom_y, cell_x, border_style);
-    for (gint c = 0; c < layout->cell_width - 2; c++) putchar('-');
-    printf("+\033[0m");
+    terminal_output_printf("\033[%d;%dH%s+", bottom_y, cell_x, border_style);
+    for (gint c = 0; c < layout->cell_width - 2; c++)
+        terminal_output_putc('-');
+    terminal_output_printf("+\033[0m");
 }
 
 static gint app_preview_visible_width(const char *str, gint len) {
@@ -185,19 +191,21 @@ void app_draw_grid_cell_background(const PreviewLayout *layout,
     }
     for (gint line = 0; line < layout->cell_height; line++) {
         gint y = cell_y + line;
-        printf("\033[%d;%dH", y, cell_x);
+        terminal_output_printf("\033[%d;%dH", y, cell_x);
         for (gint c = 0; c < layout->cell_width; c++) {
-            putchar(' ');
+            terminal_output_putc(' ');
         }
 
         if (use_border && border_style) {
             if (line == 0 || line == layout->cell_height - 1) {
-                printf("\033[%d;%dH%s+", y, cell_x, border_style);
-                for (gint c = 0; c < layout->cell_width - 2; c++) putchar('-');
-                printf("+\033[0m");
+                terminal_output_printf("\033[%d;%dH%s+", y, cell_x, border_style);
+                for (gint c = 0; c < layout->cell_width - 2; c++)
+                    terminal_output_putc('-');
+                terminal_output_printf("+\033[0m");
             } else {
-                printf("\033[%d;%dH%s|\033[0m", y, cell_x, border_style);
-                printf("\033[%d;%dH%s|\033[0m", y, cell_x + layout->cell_width - 1, border_style);
+                terminal_output_printf("\033[%d;%dH%s|\033[0m", y, cell_x, border_style);
+                terminal_output_printf("\033[%d;%dH%s|\033[0m", y, cell_x + layout->cell_width - 1,
+                                       border_style);
             }
         }
     }
@@ -229,8 +237,8 @@ void app_draw_rendered_lines(gint content_x,
             pad_left = (content_width - visible_len) / 2;
         }
 
-        printf("\033[%d;%dH", content_y + pad_top + line_no, content_x + pad_left);
-        fwrite(cursor, 1, line_len, stdout);
+        terminal_output_printf("\033[%d;%dH", content_y + pad_top + line_no, content_x + pad_left);
+        terminal_output_append(cursor, line_len);
 
         if (!newline) {
             break;
@@ -238,7 +246,7 @@ void app_draw_rendered_lines(gint content_x,
         cursor = newline + 1;
         line_no++;
     }
-    printf("\033[0m");
+    terminal_output_printf("\033[0m");
 }
 
 void app_draw_rendered_graphics(gint content_x,
@@ -270,11 +278,11 @@ void app_draw_rendered_graphics(gint content_x,
         pad_top = (content_height - effective_height) / 2;
     }
 
-    printf("\033[%d;%dH", content_y + pad_top, content_x + pad_left);
+    terminal_output_printf("\033[%d;%dH", content_y + pad_top, content_x + pad_left);
     if (rendered->len > 0) {
-        fwrite(rendered->str, 1, rendered->len, stdout);
+        terminal_output_append(rendered->str, rendered->len);
     }
-    printf("\033[0m");
+    terminal_output_printf("\033[0m");
 }
 
 void app_draw_preview_content(gint content_x,

@@ -1,17 +1,15 @@
+#include <errno.h>
 #include <glib.h>
 #include <glib/gstdio.h>
-
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
 #include "app.h"
-#include "app_preview_transaction_internal.h"
 #include "app_preview_render_internal.h"
+#include "app_preview_transaction_internal.h"
+#include "test_output.h"
 #include "ui_render_utils.h"
-#include "terminal_output.h"
-#include "test_output_stream.h"
-#include <errno.h>
 
 typedef struct {
     gint create_grid_renderer_calls;
@@ -24,8 +22,6 @@ typedef struct {
     ErrorCode renderer_error;
     gint preload_mutations;
 } PreviewGridStubState;
-
-typedef void (*PreviewGridCaptureFunc)(gpointer user_data);
 
 static PreviewGridStubState g_preview_grid_stub_state;
 
@@ -71,33 +67,6 @@ static void cleanup_preview_app(PixelTermApp *app) {
     app->total_images = 0;
     app->preview.selected_link = NULL;
     app->preview.selected_link_index = -1;
-}
-
-static gchar *capture_output(PreviewGridCaptureFunc draw_func, gpointer user_data) {
-    gchar *template = g_strdup_printf("%s/pixelterm-preview-grid-XXXXXX", g_get_tmp_dir());
-    int fd = g_mkstemp(template);
-    g_assert_cmpint(fd, >=, 0);
-
-    int saved_stdout = dup(STDOUT_FILENO);
-    g_assert_cmpint(saved_stdout, >=, 0);
-
-    fflush(stdout);
-    g_assert_cmpint(dup2(fd, STDOUT_FILENO), >=, 0);
-    close(fd);
-
-    draw_func(user_data);
-
-    fflush(stdout);
-    g_assert_cmpint(dup2(saved_stdout, STDOUT_FILENO), >=, 0);
-    close(saved_stdout);
-
-    gchar *output = NULL;
-    GError *error = NULL;
-    g_assert_true(g_file_get_contents(template, &output, NULL, &error));
-    g_assert_no_error(error);
-    g_remove(template);
-    g_free(template);
-    return output;
 }
 
 static void render_preview_grid_capture(gpointer user_data) {
@@ -171,15 +140,10 @@ static void test_enter_preview_output_failure_preserves_mode(gconstpointer data)
     app.help_visible = TRUE;
     GList *original_images = app.image_files;
     PreviewOutput sink = {.fail_at = GPOINTER_TO_UINT(data), .delivered = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, preview_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = preview_output_write});
     ErrorCode result = app_enter_preview(&app);
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(recovered);
     g_assert_cmpstr(sink.delivered->str, ==, GPOINTER_TO_UINT(data) == 1 ?
@@ -205,15 +169,10 @@ static void test_enter_preview_stop_failure_keeps_display(void) {
     GList *images = app.image_files;
     g_preview_grid_stub_state.prepare_error = ERROR_OUTPUT_IO;
     PreviewOutput sink = {0};
-    FILE *stream = test_output_stream(&sink, preview_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = preview_output_write});
     ErrorCode result = app_enter_preview(&app);
     g_assert_true(terminal_output_flush());
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_cmpuint(sink.writes, ==, 0);
     g_assert_cmpint(app.mode, ==, APP_MODE_SINGLE);
@@ -229,14 +188,12 @@ static void test_enter_preview_transition_failure_retains_list(void) {
     app.mode = APP_MODE_SINGLE;
     GList *images = app.image_files;
     g_preview_grid_stub_state.transition_error = ERROR_OUTPUT_IO;
-    FILE *capture = tmpfile();
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    GString *capture = g_string_new(NULL);
+    TerminalSink target = terminal_sink_gstring(capture);
+    terminal_output_set_sink(&target);
     ErrorCode result = app_enter_preview(&app);
-    stdout = saved;
-    fclose(capture);
+    terminal_output_set_sink(NULL);
+    g_string_free(capture, TRUE);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_cmpint(g_preview_grid_stub_state.transition_calls, ==, 1);
     g_assert_true(app.image_files == images);
@@ -266,15 +223,10 @@ static void test_preview_transaction(gconstpointer data) {
     PreviewState preview = app.preview;
     g_preview_grid_stub_state.renderer_error = scenario == 1 ? ERROR_MEMORY_ALLOC : ERROR_NONE;
     PreviewOutput sink = {.fail_at = scenario == 2 ? 2 : 0};
-    FILE *stream = test_output_stream(&sink, preview_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = preview_output_write});
     ErrorCode result = app_enter_preview_and_render(&app);
     g_assert_true(terminal_output_flush());
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, scenario == 1 ? ERROR_MEMORY_ALLOC : scenario == 2 ? ERROR_OUTPUT_IO : ERROR_NONE);
     g_assert_true(app.preloader == (ImagePreloader *)0x1);
     g_assert_true(app.preload_enabled);
@@ -319,15 +271,10 @@ static void test_full_preview_output_failure_is_reported(gconstpointer data) {
         GPOINTER_TO_INT(data) ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_AUTO;
     app.needs_screen_clear = TRUE;
     PreviewOutput sink = {.fail_at = 1, .delivered = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, preview_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = preview_output_write});
     ErrorCode result = app_render_preview_grid(&app);
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(app.needs_screen_clear);
     g_assert_true(app.needs_redraw);
@@ -345,10 +292,7 @@ static void test_preview_backoff_blocks_ui(gconstpointer data) {
     init_preview_app(&app, 2, 20, 80, 30);
     app.ui_text_hidden = FALSE;
     PreviewOutput sink = {.fail_at = 1, .delivered = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, preview_output_write);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = preview_output_write});
     terminal_output_defer("pending-preview", TERMINAL_OUTPUT_RESTORE);
     g_assert_false(terminal_output_flush());
     guint writes = sink.writes;
@@ -359,8 +303,7 @@ static void test_preview_backoff_blocks_ui(gconstpointer data) {
     g_assert_true(app.needs_redraw);
     g_assert_true(app.needs_screen_clear);
     g_assert_true(terminal_output_flush());
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpstr(sink.delivered->str, ==, "\033\\pending-preview");
     g_string_free(sink.delivered, TRUE);
     cleanup_preview_app(&app);

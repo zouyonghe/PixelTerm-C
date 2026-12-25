@@ -11,8 +11,7 @@
 #include "media_utils.h"
 #include "preload_control.h"
 #include "render_profile_fixture.h"
-#include "terminal_output.h"
-#include "test_output_stream.h"
+#include "test_output.h"
 
 static const guint8 k_png_data[] = {
     0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A
@@ -82,35 +81,6 @@ static gboolean candidate_tick(gpointer data) {
 static void candidate_source_removed(gpointer data) {
     (void)data;
     g_candidate_sources--;
-}
-
-typedef void (*RenderCaptureFunc)(gpointer user_data);
-
-static gchar *capture_render_output(RenderCaptureFunc render_func, gpointer user_data) {
-    gchar *template = g_strdup_printf("%s/pixelterm-file-manager-render-XXXXXX", g_get_tmp_dir());
-    int fd = g_mkstemp(template);
-    g_assert_cmpint(fd, >=, 0);
-
-    int saved_stdout = dup(STDOUT_FILENO);
-    g_assert_cmpint(saved_stdout, >=, 0);
-
-    fflush(stdout);
-    g_assert_cmpint(dup2(fd, STDOUT_FILENO), >=, 0);
-    close(fd);
-
-    render_func(user_data);
-
-    fflush(stdout);
-    g_assert_cmpint(dup2(saved_stdout, STDOUT_FILENO), >=, 0);
-    close(saved_stdout);
-
-    gchar *output = NULL;
-    GError *error = NULL;
-    g_assert_true(g_file_get_contents(template, &output, NULL, &error));
-    g_assert_no_error(error);
-    g_remove(template);
-    g_free(template);
-    return output;
 }
 
 static void render_file_manager_capture(gpointer user_data) {
@@ -868,7 +838,7 @@ static void test_render_selected_row_uses_full_width_highlight_with_size(void) {
     g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
     g_assert_cmpint(app_file_manager_select_path(&app, a_png), ==, ERROR_NONE);
 
-    gchar *output = capture_render_output(render_file_manager_capture, &app);
+    gchar *output = capture_output(render_file_manager_capture, &app);
 
     g_assert_nonnull(g_strstr_len(output, -1, "\033[47;30m[IMG]  a.png"));
     g_assert_nonnull(g_strstr_len(output, -1, "8 B"));
@@ -897,11 +867,11 @@ static void test_render_retries_unreadable_directory(void) {
         g_assert_cmpint(g_chmod(child, 0700), ==, 0);
         g_test_skip("Directory permissions do not prevent reads for this user");
     } else {
-        gchar *output = capture_render_output(render_file_manager_capture, &app);
+        gchar *output = capture_output(render_file_manager_capture, &app);
         g_assert_cmpint(g_chmod(child, 0700), ==, 0);
         g_assert_nonnull(strstr(output, "\033[34m[DIR]  child/"));
         g_free(output);
-        output = capture_render_output(render_file_manager_capture, &app);
+        output = capture_output(render_file_manager_capture, &app);
         g_assert_nonnull(strstr(output, "\033[33m[DIR]  child/"));
         g_free(output);
     }
@@ -925,18 +895,18 @@ static void test_render_marks_directory_containing_media(void) {
     g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
     g_assert_cmpint(app_file_manager_select_path(&app, a_png), ==, ERROR_NONE);
 
-    gchar *output = capture_render_output(render_file_manager_capture, &app);
+    gchar *output = capture_output(render_file_manager_capture, &app);
 
     g_assert_nonnull(g_strstr_len(output, -1, "\033[33m[DIR]  child/"));
 
     g_free(output);
     // Navigation uses the current listing; refresh observes filesystem changes.
     g_assert_cmpint(g_remove(child_png), ==, 0);
-    output = capture_render_output(render_file_manager_capture, &app);
+    output = capture_output(render_file_manager_capture, &app);
     g_assert_nonnull(strstr(output, "\033[33m[DIR]  child/"));
     g_free(output);
     g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
-    output = capture_render_output(render_file_manager_capture, &app);
+    output = capture_output(render_file_manager_capture, &app);
     g_assert_null(strstr(output, "\033[33m[DIR]  child/"));
     g_free(output);
     cleanup_file_manager_app(&app);
@@ -980,18 +950,13 @@ static void test_enter_output_failure_preserves_state(void) {
     gint entries_count = app.file_manager.entries_count;
 
     FileManagerOutput sink = {.fail = TRUE, .attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, file_manager_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = file_manager_output_write});
     g_media_stop_calls = 0;
     ErrorCode result = app_enter_file_manager(&app);
     gchar *attempted = g_strndup(sink.attempted->str, sink.first_length);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
 
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(recovered);
@@ -1020,17 +985,12 @@ static void test_enter_stop_failure_keeps_display(void) {
     app.mode = APP_MODE_SINGLE;
     gchar *directory = app.file_manager.directory;
     FileManagerOutput sink = {.attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, file_manager_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = file_manager_output_write});
     g_media_stop_error = ERROR_OUTPUT_IO;
     g_media_stop_calls = 0;
     ErrorCode result = app_enter_file_manager(&app);
     g_assert_true(terminal_output_flush());
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_media_stop_error = ERROR_NONE;
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_cmpstr(sink.attempted->str, ==, "");
@@ -1065,16 +1025,11 @@ static void test_enter_missing_directory_redraw(gconstpointer data) {
     app.info_visible = TRUE;
     app.help_visible = TRUE;
     FileManagerOutput sink = {.fail_after_clear = redraw_failure, .attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, file_manager_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = file_manager_output_write});
     ErrorCode result = app_enter_file_manager(&app);
     sink.fail_after_clear = FALSE;
     g_assert_true(terminal_output_flush());
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
 
     g_assert_cmpint(result, ==, redraw_failure ? ERROR_OUTPUT_IO : ERROR_FILE_NOT_FOUND);
     g_assert_cmpint(app.mode, ==, APP_MODE_FILE_MANAGER);
@@ -1282,18 +1237,13 @@ static void test_open_loaded_file_output(gconstpointer data) {
     g_live_preloader_resets = g_preloader_enables = 0;
     FileManagerOutput sink = {.fail = clear_failure, .fail_after_clear = redraw_failure,
                              .attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, file_manager_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = file_manager_output_write});
     ErrorCode result = app_file_manager_enter(&app);
     gchar *attempted = g_strndup(sink.attempted->str, sink.first_length);
     sink.fail = FALSE;
     sink.fail_after_clear = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     ErrorCode expected = (clear_failure || entry_failure || (render_failure && !invalid_render) || preparation_failure || redraw_failure)
                          ? ERROR_OUTPUT_IO : load_failure
                          ? (book ? ERROR_INVALID_IMAGE : ERROR_FILE_NOT_FOUND) : invalid_render ? g_render_error : ERROR_NONE;
@@ -1417,20 +1367,13 @@ static void test_render_output_failure(gconstpointer data) {
     init_file_manager_app(&app, "/", 24);
     app.file_manager.scroll_offset = 7;
     FileManagerOutput sink = {.fail = TRUE, .attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, file_manager_output_write);
-    g_assert_nonnull(stream);
-    char buffer[65536];
-    g_assert_cmpint(setvbuf(stream, buffer, _IOFBF, sizeof(buffer)), ==, 0);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = file_manager_output_write});
     if (pending) terminal_output_defer("pending-control", TERMINAL_OUTPUT_RESTORE);
     ErrorCode result = app_render_file_manager(&app);
     gchar *attempted = g_strdup(sink.attempted->str);
     sink.fail = FALSE;
     gboolean recovered = terminal_output_flush();
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
 
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(recovered);
@@ -1475,11 +1418,7 @@ static void test_candidate_player_transaction(gconstpointer data) {
     g_render_error = success ? ERROR_NONE : scenario & 4 ? ERROR_INVALID_IMAGE : ERROR_OUTPUT_IO;
     g_candidate_sources = g_live_preloader_resets = g_preloader_enables = 0;
     FileManagerOutput sink = {.attempted = g_string_new(NULL)};
-    FILE *stream = test_output_stream(&sink, file_manager_output_write);
-    g_assert_nonnull(stream);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = stream;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = file_manager_output_write});
     ErrorCode result = app_file_manager_enter(&app);
     g_assert_cmpint(result, ==, g_render_error);
     g_assert_true(terminal_output_flush());
@@ -1515,8 +1454,7 @@ static void test_candidate_player_transaction(gconstpointer data) {
     video_player_destroy(app.video_player);
     g_assert_cmpint(g_candidate_sources, ==, 0);
     g_assert_true(terminal_output_flush());
-    fclose(stream);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_render_play_candidate = FALSE;
     g_render_error = ERROR_NONE;
     g_string_free(sink.attempted, TRUE);

@@ -44,7 +44,7 @@ static GridRenderResult app_book_preview_render_cell(const GridRenderContext *co
         gint label_col = cell->content_x + (context->content_width - label_len) / 2;
         if (label_row < cell->content_y) label_row = cell->content_y;
         if (label_col < cell->content_x) label_col = cell->content_x;
-        printf("\033[%d;%dH\033[33m%s\033[0m", label_row, label_col, label);
+        terminal_output_printf("\033[%d;%dH\033[33m%s\033[0m", label_row, label_col, label);
         return GRID_RENDER_CONTINUE;
     }
 
@@ -63,7 +63,7 @@ static GridRenderResult app_book_preview_render_cell(const GridRenderContext *co
         gint label_col = cell->content_x + (context->content_width - label_len) / 2;
         if (label_row < cell->content_y) label_row = cell->content_y;
         if (label_col < cell->content_x) label_col = cell->content_x;
-        printf("\033[%d;%dH\033[33m%s\033[0m", label_row, label_col, label);
+        terminal_output_printf("\033[%d;%dH\033[33m%s\033[0m", label_row, label_col, label);
         return GRID_RENDER_CONTINUE;
     }
 
@@ -222,9 +222,10 @@ static void app_book_preview_render_page_indicator(PixelTermApp *app) {
     g_snprintf(page_text, sizeof(page_text), "%d/%d", page_display, total_pages);
     gint page_len = (gint)strlen(page_text);
     gint page_pad = (app->term_width > page_len) ? (app->term_width - page_len) / 2 : 0;
-    printf("\033[3;1H\033[2K");
-    for (gint i = 0; i < page_pad; i++) putchar(' ');
-    printf("%s", page_text);
+    terminal_output_printf("\033[3;1H\033[2K");
+    for (gint i = 0; i < page_pad; i++)
+        terminal_output_putc(' ');
+    terminal_output_printf("%s", page_text);
 }
 
 static void app_book_preview_render_selected_info(PixelTermApp *app) {
@@ -252,10 +253,11 @@ static void app_book_preview_render_selected_info(PixelTermApp *app) {
     gint row = app->term_height - 2;
     gint name_len = utf8_display_width(display_name);
     gint pad = (app->term_width > name_len) ? (app->term_width - name_len) / 2 : 0;
-    printf("\033[%d;1H", row);
-    for (gint i = 0; i < app->term_width; i++) putchar(' ');
+    terminal_output_printf("\033[%d;1H", row);
+    for (gint i = 0; i < app->term_width; i++)
+        terminal_output_putc(' ');
     if (name_len > 0) {
-        printf("\033[%d;%dH\033[34m%s\033[0m", row, pad + 1, display_name);
+        terminal_output_printf("\033[%d;%dH\033[34m%s\033[0m", row, pad + 1, display_name);
     }
 
     g_free(display_name);
@@ -274,7 +276,7 @@ static void app_book_render_page_indicator(const PixelTermApp *app) {
     if (total < 1) total = 1;
 
     gint idx_row = (app->term_height >= 2) ? (app->term_height - 2) : 1;
-    printf("\033[%d;1H\033[2K", idx_row);
+    terminal_output_printf("\033[%d;1H\033[2K", idx_row);
 
     gboolean double_page = app_book_use_double_page(app);
     if (!double_page) {
@@ -282,8 +284,9 @@ static void app_book_render_page_indicator(const PixelTermApp *app) {
         g_snprintf(idx_text, sizeof(idx_text), "%d/%d", current, total);
         gint idx_len = (gint)strlen(idx_text);
         gint idx_pad = (app->term_width > idx_len) ? (app->term_width - idx_len) / 2 : 0;
-        for (gint i = 0; i < idx_pad; i++) putchar(' ');
-        printf("%s", idx_text);
+        for (gint i = 0; i < idx_pad; i++)
+            terminal_output_putc(' ');
+        terminal_output_printf("%s", idx_text);
         return;
     }
 
@@ -298,8 +301,9 @@ static void app_book_render_page_indicator(const PixelTermApp *app) {
         g_snprintf(idx_text, sizeof(idx_text), "%d/%d", current, total);
         gint idx_len = (gint)strlen(idx_text);
         gint idx_pad = (app->term_width > idx_len) ? (app->term_width - idx_len) / 2 : 0;
-        for (gint i = 0; i < idx_pad; i++) putchar(' ');
-        printf("%s", idx_text);
+        for (gint i = 0; i < idx_pad; i++)
+            terminal_output_putc(' ');
+        terminal_output_printf("%s", idx_text);
         return;
     }
 
@@ -318,7 +322,7 @@ static void app_book_render_page_indicator(const PixelTermApp *app) {
     if (left_len > 0 && left_len < per_page_cols) {
         left_col += (per_page_cols - left_len) / 2;
     }
-    printf("\033[%d;%dH%s", idx_row, left_col, left_text);
+    terminal_output_printf("\033[%d;%dH%s", idx_row, left_col, left_text);
 
     gint right_page = current + 1;
     if (right_page <= total) {
@@ -329,7 +333,7 @@ static void app_book_render_page_indicator(const PixelTermApp *app) {
         if (right_len > 0 && right_len < per_page_cols) {
             right_col += (per_page_cols - right_len) / 2;
         }
-        printf("\033[%d;%dH%s", idx_row, right_col, right_text);
+        terminal_output_printf("\033[%d;%dH%s", idx_row, right_col, right_text);
     }
 }
 
@@ -366,12 +370,13 @@ ErrorCode app_book_jump_render_prompt(PixelTermApp *app) {
     gint input_row = app_is_book_preview_mode(app) ? term_h - 3 : term_h - 2;
     if (input_row < 1) input_row = 1;
 
-    printf("\033[%d;1H\033[2K", input_row);
+    terminal_output_printf("\033[%d;1H\033[2K", input_row);
     gint input_pad = (term_w > layout_width) ? (term_w - layout_width) / 2 : 0;
     if (input_pad < 0) input_pad = 0;
-    for (gint i = 0; i < input_pad; i++) putchar(' ');
+    for (gint i = 0; i < input_pad; i++)
+        terminal_output_putc(' ');
     gint base_col = input_pad + 1;
-    printf("\033[%d;%dH\033[36m%s\033[0m", input_row, base_col, label);
+    terminal_output_printf("\033[%d;%dH\033[36m%s\033[0m", input_row, base_col, label);
 
     gint field_col = base_col + label_len + label_gap;
     char field_buf[32];
@@ -386,12 +391,12 @@ ErrorCode app_book_jump_render_prompt(PixelTermApp *app) {
         field_buf[0] = '_';
     }
     field_buf[field_fill] = '\0';
-    printf("\033[%d;%dH\033[33m%s\033[0m", input_row, field_col, field_buf);
+    terminal_output_printf("\033[%d;%dH\033[33m%s\033[0m", input_row, field_col, field_buf);
 
     gint cursor_col = field_col + (buf_len > 0 ? MIN(buf_len, field_fill) : 0);
     if (cursor_col < 1) cursor_col = 1;
     if (cursor_col > term_w) cursor_col = term_w;
-    printf("\033[%d;%dH\033[?25h", input_row, cursor_col);
+    terminal_output_printf("\033[%d;%dH\033[?25h", input_row, cursor_col);
     if (!terminal_output_flush()) {
         app->needs_redraw = TRUE;
         app->needs_screen_clear = TRUE;
@@ -416,8 +421,8 @@ ErrorCode app_book_jump_clear_prompt(PixelTermApp *app) {
     gint term_h = app->term_height > 0 ? app->term_height : 24;
     gint input_row = app_is_book_preview_mode(app) ? term_h - 3 : term_h - 2;
     if (input_row < 1) input_row = 1;
-    printf("\033[%d;1H\033[2K", input_row);
-    printf("\033[?25l");
+    terminal_output_printf("\033[%d;1H\033[2K", input_row);
+    terminal_output_printf("\033[?25l");
 
     if (app_is_book_preview_mode(app)) {
         app_book_preview_render_selected_info(app);
@@ -839,27 +844,28 @@ ErrorCode app_render_book_preview(PixelTermApp *app) {
 
     if (app->suppress_full_clear) {
         app->suppress_full_clear = FALSE;
-        printf("\033[H\033[0m");
+        terminal_output_printf("\033[H\033[0m");
         if (app->ui_text_hidden) {
             ui_clear_single_view_lines(app);
         }
         app->needs_screen_clear = FALSE;
     } else if (app->needs_screen_clear) {
-        printf("\033[2J\033[H\033[0m");
+        terminal_output_printf("\033[2J\033[H\033[0m");
         app->needs_screen_clear = FALSE;
     } else {
-        printf("\033[H\033[0m");
+        terminal_output_printf("\033[H\033[0m");
     }
 
     if (!app->ui_text_hidden) {
         const char *title = "Book Preview";
         gint title_len = strlen(title);
         gint pad = (app->term_width > title_len) ? (app->term_width - title_len) / 2 : 0;
-        printf("\033[1;1H\033[2K");
-        for (gint i = 0; i < pad; i++) putchar(' ');
-        printf("%s", title);
+        terminal_output_printf("\033[1;1H\033[2K");
+        for (gint i = 0; i < pad; i++)
+            terminal_output_putc(' ');
+        terminal_output_printf("%s", title);
 
-        printf("\033[2;1H\033[2K");
+        terminal_output_printf("\033[2;1H\033[2K");
         app_book_preview_render_page_indicator(app);
     }
 

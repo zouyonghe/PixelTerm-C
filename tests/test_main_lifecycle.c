@@ -10,7 +10,6 @@
 #include "render_profile_fixture.h"
 #include "terminal_output.h"
 #include "terminal_probe.h"
-#include "test_output_stream.h"
 
 static gint startup_failure_stage;
 static gboolean resize_test;
@@ -386,7 +385,6 @@ static void test_main_persistent_output_block(gconstpointer terminate) {
     g_terminate_requested = g_last_signal = 0;
 }
 
-#if defined(__GLIBC__) || defined(__APPLE__)
 typedef struct {
     gboolean writable;
     gboolean unsafe_output;
@@ -406,16 +404,12 @@ static ssize_t lifecycle_write(void *data, const char *bytes, size_t length) {
 static void test_pending_framing_blocks_startup_and_cleanup(gconstpointer data) {
     gboolean cleanup = GPOINTER_TO_INT(data);
     LifecycleOutput sink = {.output = g_string_new(NULL)};
-    FILE *capture = test_output_stream(&sink, lifecycle_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
     int saved_input = dup(STDIN_FILENO);
     FILE *input = fopen("/dev/null", "r");
     g_assert_cmpint(saved_input, >=, 0);
     g_assert_nonnull(input);
     g_assert_cmpint(dup2(fileno(input), STDIN_FILENO), >=, 0);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = lifecycle_write});
     terminal_output_defer_recovery();
     render_calls = 0;
     initialize_calls = raw_mode_calls = 0;
@@ -429,8 +423,7 @@ static void test_pending_framing_blocks_startup_and_cleanup(gconstpointer data) 
     }
     sink.writable = TRUE;
     gboolean recovered = terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(dup2(saved_input, STDIN_FILENO), >=, 0);
     close(saved_input);
     fclose(input);
@@ -450,16 +443,11 @@ static void test_startup_failure_unwinds_controls(gconstpointer data) {
     TerminalProbeTransportHooks hooks = {.tcsetattr_fn = cleanup_setattr};
     terminal_probe_set_transport_hooks_for_test(&hooks, &terminal);
     LifecycleOutput sink = {.output = g_string_new(NULL), .writable = TRUE, .fail_once = TRUE};
-    FILE *capture = test_output_stream(&sink, lifecycle_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = lifecycle_write});
     PixelTermApp app = {0};
     ErrorCode result = run_application(&app, TRUE);
     gboolean recovered = terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     terminal_probe_reset_transport_hooks_for_test();
     gint stage = startup_failure_stage;
     startup_failure_stage = 0;
@@ -475,15 +463,10 @@ static void test_startup_failure_unwinds_controls(gconstpointer data) {
 
 static void test_cleanup_preserves_clear_failure(void) {
     LifecycleOutput sink = {.output = g_string_new(NULL), .writable = TRUE, .fail_once = TRUE};
-    FILE *capture = test_output_stream(&sink, lifecycle_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = lifecycle_write});
     ErrorCode result = run_application_cleanup(input_handler_create());
     gboolean recovered = terminal_output_flush();
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_true(recovered);
     g_string_free(sink.output, TRUE);
@@ -491,22 +474,16 @@ static void test_cleanup_preserves_clear_failure(void) {
 
 static void test_raw_setup_failure_preserves_shell_output(void) {
     LifecycleOutput sink = {.output = g_string_new(NULL), .writable = TRUE};
-    FILE *capture = test_output_stream(&sink, lifecycle_write);
-    g_assert_nonnull(capture);
-    FILE *saved = stdout;
-    fflush(saved);
-    stdout = capture;
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = lifecycle_write});
     PixelTermApp app = {0};
     startup_failure_stage = 3;
     ErrorCode result = run_application(&app, TRUE);
     startup_failure_stage = 0;
-    fclose(capture);
-    stdout = saved;
+    terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_TERMINAL_SIZE);
     g_assert_cmpuint(sink.output->len, ==, 0);
     g_string_free(sink.output, TRUE);
 }
-#endif
 
 static void test_resize_render_failure_does_not_resume(gconstpointer data) {
     PixelTermApp app = {.running = TRUE};
@@ -692,15 +669,15 @@ void register_main_lifecycle_tests(void) {
     g_test_add_data_func("/main/output/persistent_block_times_out", NULL, test_main_persistent_output_block);
     g_test_add_data_func("/main/output/persistent_block_signal_exits", GINT_TO_POINTER(1), test_main_persistent_output_block);
     g_test_add_func("/main/startup/already_raw_retries_restore", test_already_raw_retries_pending_probe_restore);
-    g_test_add_func("/main/output/dispatch_error_reaches_application", test_dispatch_output_error_reaches_application);
-#if defined(__GLIBC__) || defined(__APPLE__)
+    g_test_add_func("/main/output/dispatch_error_reaches_application",
+                    test_dispatch_output_error_reaches_application);
     g_test_add_func("/main/startup/raw_setup_failure_preserves_shell", test_raw_setup_failure_preserves_shell_output);
     g_test_add_data_func("/main/startup/raw_failure_unwinds", GINT_TO_POINTER(1), test_startup_failure_unwinds_controls);
     g_test_add_data_func("/main/startup/mouse_failure_unwinds", GINT_TO_POINTER(2), test_startup_failure_unwinds_controls);
     g_test_add_func("/main/cleanup/preserves_clear_failure", test_cleanup_preserves_clear_failure);
     g_test_add_data_func("/main/output/blocks_startup", NULL, test_pending_framing_blocks_startup_and_cleanup);
-    g_test_add_data_func("/main/output/blocks_cleanup", GINT_TO_POINTER(1), test_pending_framing_blocks_startup_and_cleanup);
-#endif
+    g_test_add_data_func("/main/output/blocks_cleanup", GINT_TO_POINTER(1),
+                         test_pending_framing_blocks_startup_and_cleanup);
     g_test_add_data_func("/main/resize/paused_video_stays_paused", GINT_TO_POINTER(0), test_repeated_resize_preserves_playback_intent);
     g_test_add_data_func("/main/resize/playing_video_resumes", GINT_TO_POINTER(1), test_repeated_resize_preserves_playback_intent);
     g_test_add_data_func("/main/resize/paused_gif_stays_paused", GINT_TO_POINTER(2), test_repeated_resize_preserves_playback_intent);

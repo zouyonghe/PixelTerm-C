@@ -23,7 +23,7 @@ static void app_print_video_footer(PixelTermApp *app) {
         {"+/-", "Scale"}, {"Enter", "Preview"}, {"TAB", "Toggle"},
         {"?", "Help"}, {"r", "Delete"}, {"~", "Zen"}, {"ESC", "Exit"}
     };
-    printf("\033[%d;1H\033[2K", app->term_height);
+    terminal_output_printf("\033[%d;1H\033[2K", app->term_height);
     ui_print_centered_help_line(app->term_height, app->term_width, segments, G_N_ELEMENTS(segments));
 }
 
@@ -53,7 +53,7 @@ ErrorCode app_update_video_progress(PixelTermApp *app) {
             app->video_progress_filled_cells == filled) return ERROR_NONE;
     }
     gint time_row = bar_row + 1;
-    printf("\033[%d;1H\033[2K\033[%d;1H\033[2K", bar_row, time_row);
+    terminal_output_printf("\033[%d;1H\033[2K\033[%d;1H\033[2K", bar_row, time_row);
     if (visible) {
         gint64 current_s = position / 1000, total_s = duration / 1000;
         GString *line = g_string_new(NULL);
@@ -64,16 +64,18 @@ ErrorCode app_update_video_progress(PixelTermApp *app) {
                                    total_s / 60, total_s % 60);
             if (cells > 0) {
                 gint column = (app->term_width - cells - 2) / 2 + 1;
-                printf("\033[%d;%dH[\033[1;36m", bar_row, column);
-                for (gint i = 0; i < filled; i++) putchar('=');
-                fputs("\033[90m", stdout);
-                for (gint i = filled; i < cells; i++) putchar('-');
-                fputs("\033[0m]", stdout);
+                terminal_output_printf("\033[%d;%dH[\033[1;36m", bar_row, column);
+                for (gint i = 0; i < filled; i++)
+                    terminal_output_putc('=');
+                terminal_output_printf("\033[90m");
+                for (gint i = filled; i < cells; i++)
+                    terminal_output_putc('-');
+                terminal_output_printf("\033[0m]");
             }
         }
         g_string_truncate(line, MIN(line->len, (gsize)app->term_width - 1));
         gint time_column = (app->term_width - (gint)line->len) / 2 + 1;
-        printf("\033[%d;%dH\033[1;36m%s\033[0m", time_row, time_column, line->str);
+        terminal_output_printf("\033[%d;%dH\033[1;36m%s\033[0m", time_row, time_column, line->str);
         g_string_free(line, TRUE);
     }
     app->video_progress_drawn = visible;
@@ -120,7 +122,7 @@ static ErrorCode app_render_single_placeholder(PixelTermApp *app, const gchar *f
     get_terminal_size(&app->term_width, &app->term_height);
 
     if (!ui_begin_sync_update()) return ERROR_OUTPUT_IO;
-    printf("\033[H\033[0m");
+    terminal_output_printf("\033[H\033[0m");
 
     ui_render_centered_row(1, app->term_width, "Image View", NULL);
     ui_render_centered_row(2, app->term_width, "", NULL);
@@ -157,7 +159,7 @@ static ErrorCode app_render_single_placeholder(PixelTermApp *app, const gchar *f
             {"~", "Zen"},
             {"ESC", "Exit"}
         };
-        printf("\033[%d;1H\033[2K", app->term_height);
+        terminal_output_printf("\033[%d;1H\033[2K", app->term_height);
         ui_print_centered_help_line(app->term_height, app->term_width, segments, G_N_ELEMENTS(segments));
     }
 
@@ -528,7 +530,7 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
                                    !app->info_visible && !app->help_visible;
     if (allow_partial_clear) {
         app->suppress_full_clear = FALSE;
-        printf("\033[H\033[0m");
+        terminal_output_printf("\033[H\033[0m");
         if (app->ui_text_hidden) {
             APP_SINGLE_RENDER_CALL(ui_clear_single_view_lines, ui_clear_single_view_lines, app);
         }
@@ -599,9 +601,9 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
                 }
                 if (filename_start_col < 0) filename_start_col = 0;
                 gint filename_row = (app->term_height >= 3) ? (app->term_height - 2) : 1;
-                printf("\033[%d;1H\033[2K", filename_row);
-                printf("\033[%d;%dH", filename_row, filename_start_col + 1);
-                printf("\033[34m%s\033[0m", display_name);
+                terminal_output_printf("\033[%d;1H\033[2K", filename_row);
+                terminal_output_printf("\033[%d;%dH", filename_row, filename_start_col + 1);
+                terminal_output_printf("\033[34m%s\033[0m", display_name);
                 g_free(display_name);
                 g_free(safe_basename);
                 g_free(basename);
@@ -918,12 +920,12 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
     while (line_ptr && *line_ptr) {
         const gchar *newline = strchr(line_ptr, '\n');
         gint line_len = newline ? (gint)(newline - line_ptr) : (gint)strlen(line_ptr);
-        printf("\033[%d;1H", row);
+        terminal_output_printf("\033[%d;1H", row);
         if (left_pad > 0) {
-            fwrite(pad_buffer, 1, left_pad, stdout);
+            terminal_output_append(pad_buffer, left_pad);
         }
         if (line_len > 0) {
-            fwrite(line_ptr, 1, line_len, stdout);
+            terminal_output_append(line_ptr, line_len);
         }
         if (!newline) {
             break;
@@ -965,9 +967,9 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
 
             // Keep filename on the third-to-last line to keep it outside the image area
             gint filename_row = (app->term_height >= 3) ? (app->term_height - 2) : 1;
-            printf("\033[%d;1H\033[2K", filename_row);
-            printf("\033[%d;%dH", filename_row, filename_start_col + 1);
-            printf("\033[34m%s\033[0m", display_name); // Blue filename with reset
+            terminal_output_printf("\033[%d;1H\033[2K", filename_row);
+            terminal_output_printf("\033[%d;%dH", filename_row, filename_start_col + 1);
+            terminal_output_printf("\033[34m%s\033[0m", display_name);  // Blue filename with reset
             g_free(display_name);
             g_free(safe_basename);
             g_free(basename);
@@ -986,7 +988,7 @@ static ErrorCode app_render_current_image_frame(PixelTermApp *app) {
             {"~", "Zen"},
             {"ESC", "Exit"}
         };
-        printf("\033[%d;1H\033[2K", app->term_height);
+        terminal_output_printf("\033[%d;1H\033[2K", app->term_height);
         ui_print_centered_help_line(app->term_height, app->term_width, segments, G_N_ELEMENTS(segments));
     }
 
