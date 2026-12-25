@@ -1,5 +1,3 @@
-#define _GNU_SOURCE
-
 #include "app.h"
 #include "preload_control.h"
 #include "ui_render_utils.h"
