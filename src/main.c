@@ -31,9 +31,8 @@ static const useconds_t k_resize_sleep_us = 100000;
 
 // Signal handler for graceful shutdown
 static void signal_handler(int sig) {
-    (void)sig; // Suppress unused parameter warning
-    g_terminate_requested = 1;
     g_last_signal = sig;
+    g_terminate_requested = 1;
 }
 
 static ErrorCode run_application_cleanup(InputHandler *input_handler) {
@@ -113,7 +112,7 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
     // Main event loop
     InputEvent event;
     GQueue deferred_events = G_QUEUE_INIT;
-    static gint last_term_width = 0, last_term_height = 0;
+    gint last_term_width = 0, last_term_height = 0;
     gboolean resize_pending = FALSE;
     gint64 output_blocked_since_us = 0;
     // Initialize terminal size tracking
@@ -287,10 +286,23 @@ int main(int argc, char *argv[]) {
     setlocale(LC_ALL, "");
 
     // Setup signal handlers
-    signal(SIGINT, signal_handler);
-    signal(SIGTERM, signal_handler);
+    struct sigaction shutdown_action = {0};
+    sigemptyset(&shutdown_action.sa_mask);
+    shutdown_action.sa_handler = signal_handler;
+    if (sigaction(SIGINT, &shutdown_action, NULL) != 0 ||
+        sigaction(SIGTERM, &shutdown_action, NULL) != 0) {
+        perror("sigaction");
+        return 1;
+    }
+
     /* Ignore SIGPIPE so broken pipe writes return EPIPE instead of terminating. */
-    signal(SIGPIPE, SIG_IGN);
+    struct sigaction pipe_action = {0};
+    sigemptyset(&pipe_action.sa_mask);
+    pipe_action.sa_handler = SIG_IGN;
+    if (sigaction(SIGPIPE, &pipe_action, NULL) != 0) {
+        perror("sigaction");
+        return 1;
+    }
 
     // Parse command line arguments
     char *path = NULL;
