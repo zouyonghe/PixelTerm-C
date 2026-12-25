@@ -1703,7 +1703,9 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
     g_mutex_unlock(&player->state_mutex);
 
 output_finished:;
-    if (output_success) output_success = terminal_output_write(output->str, output->len);
+    if (output_success) {
+        output_success = terminal_output_write(output->str, output->len);
+    }
     g_mutex_lock(&player->state_mutex);
     if (output_success) {
         player->last_frame_top_row = next_frame_top_row;
@@ -2365,6 +2367,7 @@ void video_player_destroy(VideoPlayer *player) {
     video_player_clear_decode(player);
     if (player->render_output) {
         g_string_free(player->render_output, TRUE);
+        player->render_output = NULL;
     }
 
     g_free(player->filepath);
