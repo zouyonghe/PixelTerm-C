@@ -2,6 +2,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <signal.h>
+#include <poll.h>
+#include <fcntl.h>
+#include <errno.h>
 #include <locale.h>
 #include <unistd.h>
 #include <math.h>
@@ -25,14 +28,61 @@
 static PixelTermApp *g_app = NULL;
 static volatile sig_atomic_t g_terminate_requested = 0;
 static volatile sig_atomic_t g_last_signal = 0;
-static const useconds_t k_input_poll_sleep_us = 10000;
-static const useconds_t k_resize_sleep_us = 100000;
+static volatile sig_atomic_t g_signal_wake_fd = -1;
+static int g_signal_read_fd = -1;
 
 
 // Signal handler for graceful shutdown
 static void signal_handler(int sig) {
-    g_last_signal = sig;
-    g_terminate_requested = 1;
+    int saved_errno = errno;
+    if (sig != SIGWINCH) {
+        g_last_signal = sig;
+        g_terminate_requested = 1;
+    }
+    if (g_signal_wake_fd >= 0) {
+        const unsigned char wake = 1;
+        while (write(g_signal_wake_fd, &wake, sizeof(wake)) < 0 && errno == EINTR) {}
+    }
+    errno = saved_errno;
+}
+
+static void main_wait_for_activity(InputHandler *input_handler, gint64 deadline_us, gboolean watch_input) {
+    struct pollfd descriptors[2] = {
+        {.fd = watch_input ? STDIN_FILENO : -1, .events = POLLIN},
+        {.fd = g_signal_read_fd, .events = POLLIN}
+    };
+    nfds_t count = g_signal_read_fd >= 0 ? 2 : 1;
+    gint64 remaining = deadline_us - g_get_monotonic_time();
+    if (remaining <= 0 || g_terminate_requested || input_handler->should_exit) return;
+    gint timeout = (gint)((remaining + 999) / 1000);
+    int result = poll(descriptors, count, timeout);
+    if (result < 0 && errno != EINTR) {
+        input_handler->should_exit = TRUE;
+        return;
+    }
+    if (result > 0 && descriptors[1].revents) {
+        unsigned char bytes[32];
+        ssize_t drained = read(g_signal_read_fd, bytes, sizeof(bytes));
+        (void)drained;
+    }
+}
+
+static gint64 main_next_deadline(PixelTermApp *app, InputHandler *input_handler, gint64 now_us) {
+    /* Some terminals change geometry without delivering SIGWINCH. */
+    gint64 deadline = now_us + 250000;
+    if (app->delete_pending && app->delete_deadline_us) deadline = MIN(deadline, app->delete_deadline_us);
+    if (app->input.single_click.pending)
+        deadline = MIN(deadline, app->input.single_click.pending_time + INPUT_DOUBLE_CLICK_THRESHOLD_US + 1);
+    if (app->input.preview_click.pending)
+        deadline = MIN(deadline, app->input.preview_click.pending_time + INPUT_DOUBLE_CLICK_THRESHOLD_US + 1);
+    if (app->input.file_manager_click.pending)
+        deadline = MIN(deadline, app->input.file_manager_click.pending_time + INPUT_DOUBLE_CLICK_THRESHOLD_US + 1);
+    gint64 reply = MIN(input_handler->reply_idle_deadline_us, input_handler->reply_deadline_us);
+    if (reply > now_us) deadline = MIN(deadline, reply);
+    if (app->async.image_pending) deadline = MIN(deadline, now_us + 10000);
+    if (app->video_player && video_player_is_playing(app->video_player)) deadline = MIN(deadline, now_us + 10000);
+    if (app->gif_player && gif_player_is_playing(app->gif_player)) deadline = MIN(deadline, now_us + 10000);
+    return deadline;
 }
 
 static ErrorCode run_application_cleanup(InputHandler *input_handler) {
@@ -153,7 +203,8 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
                 error = ERROR_OUTPUT_IO;
                 break;
             }
-            usleep(k_input_poll_sleep_us);
+            /* Keep deferred input bounded by the output retry cadence. */
+            main_wait_for_activity(input_handler, now_us + 10000, FALSE);
             continue;
         }
         output_blocked_since_us = 0;
@@ -200,7 +251,7 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
                 break;
             }
             resize_pending = TRUE;
-            usleep(k_resize_sleep_us);
+            main_wait_for_activity(input_handler, g_get_monotonic_time() + 100000, TRUE);
             continue;
         }
 
@@ -256,8 +307,10 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
             continue;
         }
 
+        if (!app->running || input_handler->should_exit) break;
+        gint64 deadline = main_next_deadline(app, input_handler, g_get_monotonic_time());
         if (!input_has_pending_input(input_handler)) {
-            usleep(k_input_poll_sleep_us);
+            main_wait_for_activity(input_handler, deadline, TRUE);
             continue;
         }
 
@@ -289,8 +342,33 @@ int main(int argc, char *argv[]) {
     struct sigaction shutdown_action = {0};
     sigemptyset(&shutdown_action.sa_mask);
     shutdown_action.sa_handler = signal_handler;
+    int signal_pipe[2];
+    if (pipe(signal_pipe) != 0) { perror("pipe"); return 1; }
+    for (guint i = 0; i < G_N_ELEMENTS(signal_pipe); i++) {
+        if (signal_pipe[i] <= STDERR_FILENO) {
+            int moved = fcntl(signal_pipe[i], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+            if (moved < 0) return 1;
+            close(signal_pipe[i]);
+            signal_pipe[i] = moved;
+        }
+        int flags = fcntl(signal_pipe[i], F_GETFL);
+        int descriptor_flags = fcntl(signal_pipe[i], F_GETFD);
+        if (flags < 0 || descriptor_flags < 0 ||
+            fcntl(signal_pipe[i], F_SETFL, flags | O_NONBLOCK) != 0 ||
+            fcntl(signal_pipe[i], F_SETFD, descriptor_flags | FD_CLOEXEC) != 0) {
+            perror("fcntl"); close(signal_pipe[0]); close(signal_pipe[1]); return 1;
+        }
+    }
+    /* Process lifetime: a handler on another thread may still be writing at exit. */
+    g_signal_read_fd = signal_pipe[0];
+    g_signal_wake_fd = signal_pipe[1];
     if (sigaction(SIGINT, &shutdown_action, NULL) != 0 ||
         sigaction(SIGTERM, &shutdown_action, NULL) != 0) {
+        perror("sigaction");
+        return 1;
+    }
+    shutdown_action.sa_flags = SA_RESTART;
+    if (sigaction(SIGWINCH, &shutdown_action, NULL) != 0) {
         perror("sigaction");
         return 1;
     }

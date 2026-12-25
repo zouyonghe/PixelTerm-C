@@ -30,7 +30,6 @@ static int detached_flags;
 typedef struct { int fd, flags; } RetiredFlags;
 static GQueue retired_flags = G_QUEUE_INIT;
 static gboolean session_write_failed;
-static gboolean session_write_attempted;
 static gboolean recovery_pending;
 static GString *pending_chunk;
 static gboolean chunk_failed;
@@ -143,7 +142,7 @@ ssize_t terminal_output_descriptor_write_until(int fd, const char *bytes, gsize 
 static int terminal_output_session_write(void *data, const char *bytes, int length) {
     (void)data;
     if (session_write_failed) return -1;
-    ssize_t written = terminal_output_descriptor_write(session_fd, bytes, (gsize)length, &session_write_attempted);
+    ssize_t written = terminal_output_descriptor_write(session_fd, bytes, (gsize)length, NULL);
     if (written != length || restore_fd >= 0) session_write_failed = TRUE;
     return (int)written;
 }
@@ -151,7 +150,7 @@ static int terminal_output_session_write(void *data, const char *bytes, int leng
 static ssize_t terminal_output_session_write(void *data, const char *bytes, size_t length) {
     (void)data;
     if (session_write_failed) return 0;
-    ssize_t written = terminal_output_descriptor_write(session_fd, bytes, length, &session_write_attempted);
+    ssize_t written = terminal_output_descriptor_write(session_fd, bytes, length, NULL);
     if (written < 0 || (gsize)written != length || restore_fd >= 0) session_write_failed = TRUE;
     return written < 0 ? 0 : written;
 }
@@ -245,6 +244,13 @@ gboolean terminal_output_end_session(void) {
 static gboolean terminal_output_submit(const char *bytes, gsize length, gboolean *attempted) {
     if (attempted) *attempted = FALSE;
     if (!restore_descriptor_flags()) return FALSE;
+    if (stdout == session_stream) {
+        /* Keep buffered UI text first, then submit the whole frame in one flag scope. */
+        if (fflush(stdout) || ferror(stdout) || session_write_failed) return FALSE;
+        if (!length) return TRUE;
+        ssize_t count = terminal_output_descriptor_write(session_fd, bytes, length, attempted);
+        return count >= 0 && (gsize)count == length && restore_fd < 0;
+    }
     int fd = fileno(stdout);
     int flags = fd >= 0 ? output_fcntl(fd, F_GETFL, 0) : -1;
     gboolean changed = flags >= 0 && !(flags & O_NONBLOCK);
@@ -254,19 +260,16 @@ static gboolean terminal_output_submit(const char *bytes, gsize length, gboolean
     int flushed = fflush(stdout);
     if (flushed == 0 && !ferror(stdout)) {
         if (fd < 0) {
-            session_write_attempted = FALSE;
             if (attempted) *attempted = length > 0;
             written = length ? fwrite(bytes, 1, length, stdout) : 0;
             flushed = fflush(stdout);
-            if (attempted && stdout == session_stream) *attempted = session_write_attempted;
         } else {
             ssize_t count = terminal_output_descriptor_write(fd, bytes, length, attempted);
             if (count > 0) written = (gsize)count;
             if (count < 0) flushed = -1;
         }
     }
-    gboolean success = written == length && flushed == 0 && !ferror(stdout) &&
-        !(stdout == session_stream && session_write_failed);
+    gboolean success = written == length && flushed == 0 && !ferror(stdout);
     if (changed && !restore_descriptor(fd, flags)) success = FALSE;
     return success;
 }

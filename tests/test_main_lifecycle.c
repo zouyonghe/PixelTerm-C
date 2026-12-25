@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <glib.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -27,6 +28,17 @@ static guint initialize_calls;
 static guint raw_mode_calls;
 static gboolean dispatch_output_error;
 static guint error_dispatches;
+static gboolean wait_test;
+static guint wait_iterations;
+static int observed_timeout;
+static int lifecycle_poll(struct pollfd *fds, nfds_t count, int timeout) {
+    if (!wait_test) return poll(fds, count, timeout);
+    g_assert_cmpuint(count, >=, 1);
+    g_assert_cmpint(fds[0].fd, ==, STDIN_FILENO);
+    g_assert_true((fds[0].events & POLLIN) != 0);
+    observed_timeout = timeout;
+    return 0;
+}
 static ErrorCode lifecycle_initialize(InputHandler *handler) {
     initialize_calls++;
     return input_handler_initialize(handler);
@@ -69,6 +81,7 @@ static gint64 lifecycle_monotonic_time(void) {
     return persistent_block ? blocked_clock : g_get_monotonic_time();
 }
 static gboolean lifecycle_has_pending(InputHandler *handler) {
+    if (wait_test) return FALSE;
     if (blocked_escape && gate_attempts >= 2) return TRUE;
     if (!gate_test) return input_has_pending_input(handler);
     return (inject_stage == 1 && recovery_injected) || (inject_stage == 3 && async_completed);
@@ -99,6 +112,7 @@ static void lifecycle_async_render(PixelTermApp *app) {
     }
 }
 static void lifecycle_dispatch(PixelTermApp *app) {
+    if (wait_test && ++wait_iterations >= 2) app->running = FALSE;
     if (dispatch_output_error) {
         app->last_error = ERROR_OUTPUT_IO;
         if (++error_dispatches > 1) app->running = FALSE;
@@ -120,7 +134,7 @@ static void lifecycle_animation(PixelTermApp *app) {
         recovery_injected = recovery_blocked = TRUE;
     } else if (gate_test && inject_stage) {
         if (recovery_blocked) premature_dispatches++;
-    } else if (!inject_stage) lifecycle_dispatch(app);
+    } else if (!inject_stage && !wait_test) lifecycle_dispatch(app);
 }
 static void lifecycle_event(PixelTermApp *app, InputHandler *input, const InputEvent *event) {
     (void)input; (void)event;
@@ -156,8 +170,10 @@ static ErrorCode lifecycle_get_event(InputHandler *handler, InputEvent *event) {
 #define video_player_play lifecycle_play
 #define gif_player_pause lifecycle_gif_pause
 
+#define poll lifecycle_poll
 #define main pixelterm_main_for_lifecycle_test
 #include "../src/main.c"
+#undef poll
 #undef main
 #undef app_render_by_mode
 #undef app_process_async_render
@@ -682,7 +698,60 @@ static void test_raw_setup_failure_restores_stdout(void) {
     g_assert_cmpint(result, ==, ERROR_TERMINAL_SIZE);
 }
 
+static void test_main_event_wait(gconstpointer data) {
+    PixelTermApp app = {.running = TRUE};
+    int mode = GPOINTER_TO_INT(data);
+    FILE *saved = stdout, *capture = tmpfile();
+    g_assert_nonnull(capture);
+    stdout = capture;
+    render_result = ERROR_NONE;
+    g_terminate_requested = 0;
+    wait_iterations = 0;
+    observed_timeout = -2;
+    wait_test = TRUE;
+    app.async.image_pending = mode == 1;
+    app.delete_pending = mode == 2;
+    app.delete_deadline_us = g_get_monotonic_time() + 75000;
+    app.input.single_click.pending = mode == 2;
+    app.input.single_click.pending_time = g_get_monotonic_time() - INPUT_DOUBLE_CLICK_THRESHOLD_US + 45000;
+    ErrorCode result = run_application(&app, FALSE);
+    wait_test = FALSE;
+    stdout = saved;
+    fclose(capture);
+    g_assert_cmpint(result, ==, ERROR_NONE);
+    g_assert_cmpuint(wait_iterations, ==, 2);
+    if (!mode) g_assert_true(observed_timeout == -1 || observed_timeout >= 100);
+    else if (mode == 1) g_assert_true(observed_timeout >= 0 && observed_timeout <= 10);
+    else {
+        g_assert_cmpint(observed_timeout, >=, 0);
+        g_assert_cmpint(observed_timeout, <=, 46);
+    }
+}
+
+static void test_signal_wakes_main_poll(void) {
+    int pipefd[2];
+    g_assert_cmpint(pipe(pipefd), ==, 0);
+    int saved_wake_fd = g_signal_wake_fd;
+    g_signal_wake_fd = pipefd[1];
+    g_terminate_requested = 0;
+    signal_handler(SIGWINCH);
+    g_assert_false(g_terminate_requested);
+    signal_handler(SIGTERM);
+    g_signal_wake_fd = saved_wake_fd;
+    close(pipefd[1]);
+    unsigned char wake[2];
+    g_assert_cmpint(read(pipefd[0], wake, sizeof(wake)), ==, 2);
+    g_assert_cmpint(g_last_signal, ==, SIGTERM);
+    g_assert_true(g_terminate_requested);
+    close(pipefd[0]);
+    g_terminate_requested = g_last_signal = 0;
+}
+
 void register_main_lifecycle_tests(void) {
+    g_test_add_func("/main/wait/signal_wakes_poll", test_signal_wakes_main_poll);
+    g_test_add_data_func("/main/wait/idle", NULL, test_main_event_wait);
+    g_test_add_data_func("/main/wait/async", GINT_TO_POINTER(1), test_main_event_wait);
+    g_test_add_data_func("/main/wait/earliest_deadline", GINT_TO_POINTER(2), test_main_event_wait);
     g_test_add_func("/main/output/unknown_then_escape_exits", test_main_blocked_unknown_then_escape);
     g_test_add_func("/main/output/navigation_then_escape_exits", test_main_blocked_navigation_then_escape);
     g_test_add_func("/main/output/pending_chunk_escape_exits", test_main_blocked_output_escape);
