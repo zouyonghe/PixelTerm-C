@@ -80,6 +80,7 @@ ErrorCode renderer_initialize(ImageRenderer *renderer, const RendererConfig *con
  * This function loads the image from the specified filepath, scales it
  * according to the renderer's configuration, and converts it into an
  * ANSI escape sequence string suitable for terminal display.
+ * It checks explicitly cached images but does not cache new renders.
  * 
  * @param renderer A pointer to the `ImageRenderer` instance.
  * @param filepath The path to the image file to render.
@@ -128,13 +129,11 @@ ErrorCode renderer_setup_canvas(ImageRenderer *renderer, gint width, gint height
 /**
  * @brief Adds a rendered image to the renderer's internal cache.
  * 
- * This cache stores `GString` representations of rendered images,
- * typically used to avoid redundant rendering operations.
+ * The renderer keeps a copy of the most recently added image only.
  * 
  * @param renderer A pointer to the `ImageRenderer` instance.
  * @param filepath The path to the image file.
- * @param rendered A `GString` containing the ANSI-rendered image. The cache
- *                 takes ownership of this `GString`.
+ * @param rendered The ANSI-rendered image. The caller retains ownership.
  */
 void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *rendered);
 /**
@@ -144,6 +143,7 @@ void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *
  * @param filepath The path to the image file.
  * @return A `GString` containing the ANSI-rendered image on cache hit, or NULL on cache miss.
  *         The returned `GString` is owned by the cache and should not be freed by the caller.
+ *         Adding another entry, clearing the cache or destroying the renderer invalidates it.
  */
 GString* renderer_cache_get(ImageRenderer *renderer, const char *filepath);
 /**

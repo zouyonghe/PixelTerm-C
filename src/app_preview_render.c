@@ -90,7 +90,6 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
             }
             av_free(frame_pixels);
         } else {
-            if (cacheable) renderer_cache_clear(render_ctx->renderer);
             rendered = renderer_render_image_file(render_ctx->renderer, filepath);
             rendered_owned = (rendered != NULL);
         }

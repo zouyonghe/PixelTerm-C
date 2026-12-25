@@ -463,7 +463,6 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
     // Render the image
     g_mutex_lock(&renderer->cache_mutex);
     GString *result = renderer_render_image_data(renderer, pixels, width, height, rowstride, n_channels);
-    if (result) renderer_cache_add(renderer, filepath, result);
     g_mutex_unlock(&renderer->cache_mutex);
 
     g_object_unref(pixbuf);
@@ -591,6 +590,7 @@ void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *
     gchar *key = g_strdup(filepath);
     GString *value = g_string_new_len(rendered->str, rendered->len);
 
+    g_hash_table_remove_all(renderer->cache);
     g_hash_table_insert(renderer->cache, key, value);
 }
 
