@@ -64,6 +64,19 @@ static ErrorCode finish_application(InputHandler *input_handler, ErrorCode prima
     return primary_error != ERROR_NONE ? primary_error : cleanup_error;
 }
 
+/* Navigation and validation failures are recoverable; fatal and output errors stop the loop. */
+static ErrorCode dispatch_failure(ErrorCode result) {
+    switch (result) {
+    case ERROR_NONE:
+    case ERROR_FILE_NOT_FOUND:
+    case ERROR_INVALID_IMAGE:
+    case ERROR_INVALID_ARGS:
+        return ERROR_NONE;
+    default:
+        return result;
+    }
+}
+
 static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_enabled) {
     if (!terminal_output_flush()) return ERROR_OUTPUT_IO;
     InputHandler *input_handler = input_handler_create();
@@ -118,9 +131,8 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
     // Initialize terminal size tracking
     last_term_width = input_handler->terminal_width;
     last_term_height = input_handler->terminal_height;
-        
+
     while (app->running && !input_handler->should_exit) {
-        if (app->last_error != ERROR_NONE) break;
         if (!terminal_probe_retry_restore()) {
             error = ERROR_TERMINAL_SIZE;
             break;
@@ -177,8 +189,9 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
                     (media_is_animated_image(kind) && app->gif_player &&
                      !gif_player_is_playing(app->gif_player));
             }
-            input_dispatch_pause_video_for_resize(app);
-            if (app->last_error != ERROR_NONE) break;
+            error = input_dispatch_pause_video_for_resize(app);
+            if (error != ERROR_NONE)
+                break;
             if (app->gif_player && gif_player_is_playing(app->gif_player)) {
                 error = gif_player_pause(app->gif_player);
                 if (error != ERROR_NONE) break;
@@ -222,8 +235,9 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
         
         gboolean handled_input = FALSE;
 
-        input_dispatch_process_pending(app);
-        if (app->last_error != ERROR_NONE) break;
+        error = dispatch_failure(input_dispatch_process_pending(app));
+        if (error != ERROR_NONE)
+            break;
         if (!terminal_output_ready(g_get_monotonic_time())) continue;
 
         if (!g_queue_is_empty(&deferred_events) || input_has_pending_input(input_handler)) {
@@ -237,17 +251,16 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
                 break;
             }
 
-            input_dispatch_handle_event(app, input_handler, &event);
+            error = dispatch_failure(input_dispatch_handle_event(app, input_handler, &event));
+            if (error != ERROR_NONE)
+                break;
             handled_input = TRUE;
         }
 
-        if (app->last_error != ERROR_NONE) break;
         if (!terminal_output_ready(g_get_monotonic_time())) continue;
         input_dispatch_process_animations(app);
-        if (app->last_error != ERROR_NONE) break;
         if (!terminal_output_ready(g_get_monotonic_time())) continue;
         app_process_async_render(app);
-        if (app->last_error != ERROR_NONE) break;
         if (!terminal_output_ready(g_get_monotonic_time())) continue;
         error = app_update_video_progress(app);
         if (error != ERROR_NONE) break;
@@ -266,11 +279,12 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
             break;
         }
 
-        input_dispatch_handle_event(app, input_handler, &event);
+        error = dispatch_failure(input_dispatch_handle_event(app, input_handler, &event));
+        if (error != ERROR_NONE)
+            break;
     }
 
     g_queue_clear_full(&deferred_events, g_free);
-    if (error == ERROR_NONE) error = app->last_error;
     return finish_application(input_handler, error);
 }
 

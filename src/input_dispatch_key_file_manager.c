@@ -19,16 +19,16 @@ static const gchar* file_manager_selected_path(PixelTermApp *app) {
     return g_ptr_array_index(app->file_manager.entries, app->file_manager.selected_entry);
 }
 
-void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
-                                                  InputHandler *input_handler,
-                                                  const InputEvent *event) {
+ErrorCode input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
+                                                       InputHandler *input_handler,
+                                                       const InputEvent *event) {
     switch ((gint)event->key_code) {
         case KEY_LEFT: {
             gint old_selected = app->file_manager.selected_entry;
             gint old_scroll = app->file_manager.scroll_offset;
             GPtrArray *old_entries = app->file_manager.entries;
             gchar *old_dir = app->file_manager.directory ? g_strdup(app->file_manager.directory) : NULL;
-            ErrorCode err = input_dispatch_record_output_error(app, app_file_manager_left(app));
+            ErrorCode err = app_file_manager_left(app);
             gboolean dir_changed = (g_strcmp0(old_dir, app->file_manager.directory) != 0);
             gboolean state_changed = dir_changed ||
                                      (app->file_manager.entries != old_entries) ||
@@ -36,19 +36,19 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
                                      (app->file_manager.scroll_offset != old_scroll);
             g_free(old_dir);
             if (err == ERROR_NONE && state_changed) {
-                input_dispatch_record_output_error(app, app_render_file_manager(app));
+                return app_render_file_manager(app);
             }
-            break;
+            return err;
         }
         case KEY_RIGHT: {
             gint old_selected = app->file_manager.selected_entry;
             gint old_scroll = app->file_manager.scroll_offset;
             GPtrArray *old_entries = app->file_manager.entries;
             gchar *old_dir = app->file_manager.directory ? g_strdup(app->file_manager.directory) : NULL;
-            ErrorCode err = input_dispatch_record_output_error(app, app_file_manager_right(app));
+            ErrorCode err = app_file_manager_right(app);
             if (err == ERROR_OUTPUT_IO) {
                 g_free(old_dir);
-                break;
+                return err;
             }
             gboolean dir_changed = (g_strcmp0(old_dir, app->file_manager.directory) != 0);
             gboolean state_changed = dir_changed ||
@@ -58,17 +58,19 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
             g_free(old_dir);
             if (err == ERROR_NONE && app_is_file_manager_mode(app)) {
                 if (state_changed) {
-                    input_dispatch_record_output_error(app, app_render_file_manager(app));
+                    return app_render_file_manager(app);
                 }
             }
-            break;
+            return err;
         }
         case KEY_UP: {
             gint old_selected = app->file_manager.selected_entry;
             gint old_scroll = app->file_manager.scroll_offset;
-            if (input_dispatch_record_output_error(app, app_file_manager_up(app)) == ERROR_OUTPUT_IO) break;
+            if (app_file_manager_up(app) == ERROR_OUTPUT_IO)
+                return ERROR_OUTPUT_IO;
             if (app->file_manager.selected_entry != old_selected || app->file_manager.scroll_offset != old_scroll) {
-                if (input_dispatch_record_output_error(app, app_render_file_manager(app)) == ERROR_OUTPUT_IO) break;
+                if (app_render_file_manager(app) == ERROR_OUTPUT_IO)
+                    return ERROR_OUTPUT_IO;
             }
             input_dispatch_skip_queued_navigation(input_handler, g_file_manager_nav_keys_ud, G_N_ELEMENTS(g_file_manager_nav_keys_ud));
             break;
@@ -76,9 +78,11 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
         case KEY_DOWN: {
             gint old_selected = app->file_manager.selected_entry;
             gint old_scroll = app->file_manager.scroll_offset;
-            if (input_dispatch_record_output_error(app, app_file_manager_down(app)) == ERROR_OUTPUT_IO) break;
+            if (app_file_manager_down(app) == ERROR_OUTPUT_IO)
+                return ERROR_OUTPUT_IO;
             if (app->file_manager.selected_entry != old_selected || app->file_manager.scroll_offset != old_scroll) {
-                if (input_dispatch_record_output_error(app, app_render_file_manager(app)) == ERROR_OUTPUT_IO) break;
+                if (app_render_file_manager(app) == ERROR_OUTPUT_IO)
+                    return ERROR_OUTPUT_IO;
             }
             input_dispatch_skip_queued_navigation(input_handler, g_file_manager_nav_keys_ud, G_N_ELEMENTS(g_file_manager_nav_keys_ud));
             break;
@@ -86,16 +90,16 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
         case KEY_TAB: {
             const gchar *selected_path = file_manager_selected_path(app);
             if (selected_path && is_valid_book_file(selected_path)) {
-                ErrorCode book_error = input_dispatch_record_output_error(app, app_open_book_preview(app, selected_path));
+                ErrorCode book_error = app_open_book_preview(app, selected_path);
                 if (book_error == ERROR_NONE) {
                     app_file_manager_clear_listing(app);
                 } else {
                     app->needs_redraw = TRUE;
                     app->needs_screen_clear = TRUE;
                     if (book_error != ERROR_OUTPUT_IO)
-                        input_dispatch_record_output_error(app, app_render_file_manager(app));
+                        return app_render_file_manager(app);
                 }
-                break;
+                return book_error;
             }
 
             if (!app_file_manager_has_images(app)) {
@@ -103,11 +107,12 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
             }
 
             MediaTransaction old = app_begin_media_change(app);
-            ErrorCode load_error = input_dispatch_record_output_error(app, app_load_directory(app, app->file_manager.directory));
+            ErrorCode load_error = app_load_directory(app, app->file_manager.directory);
             if (load_error != ERROR_NONE) {
                 app_finish_media_change(app, old, load_error);
-                if (load_error != ERROR_OUTPUT_IO) input_dispatch_record_output_error(app, app_render_file_manager(app));
-                break;
+                if (load_error != ERROR_OUTPUT_IO)
+                    return app_render_file_manager(app);
+                return load_error;
             }
 
             gboolean selection_is_media = selected_path &&
@@ -129,18 +134,18 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
             } else {
                 app->return_to_mode = RETURN_MODE_PREVIEW_VIRTUAL;
             }
-            ErrorCode entered = input_dispatch_record_output_error(app, app_enter_preview(app));
+            ErrorCode entered = app_enter_preview(app);
             if (entered == ERROR_NONE) {
                 if (!selection_is_media) app->preview.selected = 0;
-                entered = input_dispatch_record_output_error(app, app_render_preview_grid(app));
+                entered = app_render_preview_grid(app);
             }
             app_finish_media_change(app, old, entered);
             if (entered != ERROR_NONE) {
                 app->needs_redraw = TRUE;
                 app->needs_screen_clear = TRUE;
                 if (entered != ERROR_OUTPUT_IO)
-                    input_dispatch_record_output_error(app, app_render_file_manager(app));
-                break;
+                    return app_render_file_manager(app);
+                return entered;
             }
             if (!selection_is_media) app->file_manager.previous_selected_entry = app->file_manager.selected_entry;
             app_file_manager_clear_listing(app);
@@ -151,29 +156,33 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
             {
                 ErrorCode error;
                 input_flush_buffer(input_handler);
-                error = input_dispatch_record_output_error(app, app_file_manager_enter(app));
-                if (error == ERROR_OUTPUT_IO) break;
-                if (error == ERROR_NONE && app_is_file_manager_mode(app)) {
-                    input_dispatch_record_output_error(app, app_render_file_manager(app));
+                error = app_file_manager_enter(app);
+                if (error != ERROR_NONE)
+                    return error;
+                if (app_is_file_manager_mode(app)) {
+                    return app_render_file_manager(app);
                 }
             }
             break;
         case KEY_BACKSPACE:
-        case 8:
-            if (input_dispatch_record_output_error(app, app_file_manager_toggle_hidden(app)) == ERROR_NONE) {
-                input_dispatch_record_output_error(app, app_render_file_manager(app));
-            }
-            break;
+        case 8: {
+            ErrorCode result = app_file_manager_toggle_hidden(app);
+            if (result != ERROR_NONE)
+                return result;
+            return app_render_file_manager(app);
+        }
         default:
             if ((event->key_code >= 'A' && event->key_code <= 'Z') ||
                 (event->key_code >= 'a' && event->key_code <= 'z')) {
                 gint old_selected = app->file_manager.selected_entry;
                 gint old_scroll = app->file_manager.scroll_offset;
-                if (input_dispatch_record_output_error(app, app_file_manager_jump_to_letter(app, (char)event->key_code)) == ERROR_OUTPUT_IO) break;
+                if (app_file_manager_jump_to_letter(app, (char)event->key_code) == ERROR_OUTPUT_IO)
+                    return ERROR_OUTPUT_IO;
                 if (app->file_manager.selected_entry != old_selected || app->file_manager.scroll_offset != old_scroll) {
-                    input_dispatch_record_output_error(app, app_render_file_manager(app));
+                    return app_render_file_manager(app);
                 }
             }
             break;
     }
+    return ERROR_NONE;
 }

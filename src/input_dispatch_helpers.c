@@ -8,13 +8,6 @@ const KeyCode input_dispatch_nav_keys_ud[] = {KEY_UP,      (KeyCode)'k', KEY_LEF
 const KeyCode input_dispatch_nav_keys_page[] = {KEY_PAGE_DOWN, KEY_PAGE_UP, KEY_UP,      KEY_DOWN,
                                                 KEY_LEFT,      KEY_RIGHT,   (KeyCode)'a'};
 
-ErrorCode input_dispatch_record_output_error(PixelTermApp *app, ErrorCode result) {
-    if (app && result == ERROR_OUTPUT_IO) {
-        app->last_error = result;
-    }
-    return result;
-}
-
 static gboolean key_in_list(KeyCode key, const KeyCode *keys, size_t key_count) {
     for (size_t i = 0; i < key_count; i++) {
         if (keys[i] == key) {

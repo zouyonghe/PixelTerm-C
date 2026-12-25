@@ -12,43 +12,42 @@ static gint64 g_last_protocol_toggle_us = 0;
 static const gdouble k_video_scale_step = 0.1;
 static const gint64 k_video_seek_step_ms = 5000;
 static InputDispatchVideoSeekFunc g_video_seek_func = video_player_seek_relative_ms;
-static void handle_single_media_navigation(PixelTermApp *app,
-                                           InputHandler *input_handler,
-                                           ErrorCode (*navigate)(PixelTermApp *app),
-                                           const KeyCode *keys,
-                                           size_t key_count) {
+static ErrorCode handle_single_media_navigation(PixelTermApp *app, InputHandler *input_handler,
+                                                ErrorCode (*navigate)(PixelTermApp *app),
+                                                const KeyCode *keys, size_t key_count) {
     if (!app || !navigate) {
-        return;
+        return ERROR_NONE;
     }
 
     gint old_index = app_get_current_index(app);
     ErrorCode result = navigate(app);
-    input_dispatch_record_output_error(app, result);
     if (result != ERROR_NONE) {
-        return;
+        return result;
     }
     if (old_index != app_get_current_index(app)) {
         app->suppress_full_clear = TRUE;
         app->async.render_request = TRUE;
-        if (input_dispatch_record_output_error(app, app_refresh_display(app)) != ERROR_NONE) return;
+        result = app_refresh_display(app);
+        if (result != ERROR_NONE)
+            return result;
     }
     input_dispatch_skip_queued_navigation(input_handler, keys, key_count);
+    return ERROR_NONE;
 }
 
 static gboolean handle_video_seek(PixelTermApp *app, gint64 delta_ms, ErrorCode *result);
 
-static void drain_queued_video_seek_repeats(PixelTermApp *app,
-                                            InputHandler *input_handler,
-                                            KeyCode seek_key,
-                                            gint64 delta_ms) {
+static ErrorCode drain_queued_video_seek_repeats(PixelTermApp *app, InputHandler *input_handler,
+                                                 KeyCode seek_key, gint64 delta_ms) {
     if (!app || !input_handler || delta_ms == 0) {
-        return;
+        return ERROR_NONE;
     }
 
     InputEvent queued_event = {0};
     while (input_has_pending_input(input_handler)) {
-        if (input_get_event(input_handler, &queued_event) != ERROR_NONE) {
-            break;
+        ErrorCode input_error = input_get_event(input_handler, &queued_event);
+        if (input_error != ERROR_NONE) {
+            return input_error;
         }
         if (queued_event.type != INPUT_KEY_PRESS || queued_event.key_code != seek_key) {
             input_unget_event(input_handler, &queued_event);
@@ -60,8 +59,10 @@ static void drain_queued_video_seek_repeats(PixelTermApp *app,
             break;
         }
         /* Seek can commit before output fails; replaying this event would seek twice. */
-        if (result == ERROR_OUTPUT_IO) break;
+        if (result == ERROR_OUTPUT_IO)
+            return result;
     }
+    return ERROR_NONE;
 }
 
 void input_dispatch_key_single_set_video_seek_for_test(InputDispatchVideoSeekFunc func) {
@@ -72,23 +73,24 @@ gint64 input_dispatch_key_single_get_video_seek_step_ms_for_test(void) {
     return k_video_seek_step_ms;
 }
 
-void input_dispatch_key_modes_toggle_video_playback(PixelTermApp *app) {
+ErrorCode input_dispatch_key_modes_toggle_video_playback(PixelTermApp *app) {
     if (!app || !app->video_player) {
-        return;
+        return ERROR_NONE;
     }
     if (!input_dispatch_current_is_video(app)) {
-        return;
+        return ERROR_NONE;
     }
     if (video_player_is_playing(app->video_player)) {
-        video_player_pause(app->video_player);
+        return video_player_pause(app->video_player);
     } else if (video_player_has_video(app->video_player)) {
-        input_dispatch_record_output_error(app, video_player_play(app->video_player));
+        return video_player_play(app->video_player);
     }
+    return ERROR_NONE;
 }
 
-void input_dispatch_key_modes_toggle_video_fps(PixelTermApp *app) {
+ErrorCode input_dispatch_key_modes_toggle_video_fps(PixelTermApp *app) {
     if (!app || !input_dispatch_current_is_video(app) || !app->video_player) {
-        return;
+        return ERROR_NONE;
     }
     app->show_fps = !app->show_fps;
     video_player_set_show_stats(app->video_player,
@@ -104,15 +106,18 @@ void input_dispatch_key_modes_toggle_video_fps(PixelTermApp *app) {
                 g_string_append(output, line);
             }
             g_free(line);
-            if (!terminal_output_write(output->str, output->len)) app->last_error = ERROR_OUTPUT_IO;
+            gboolean submitted = terminal_output_write(output->str, output->len);
             g_string_free(output, TRUE);
+            if (!submitted)
+                return ERROR_OUTPUT_IO;
         }
     }
+    return ERROR_NONE;
 }
 
-static void handle_video_scale_change(PixelTermApp *app, gdouble delta) {
+static ErrorCode handle_video_scale_change(PixelTermApp *app, gdouble delta) {
     if (!app || !input_dispatch_current_is_video(app)) {
-        return;
+        return ERROR_NONE;
     }
     gdouble next_scale = app->video_scale + delta;
     if (next_scale < APP_VIDEO_SCALE_MIN) {
@@ -138,47 +143,56 @@ static void handle_video_scale_change(PixelTermApp *app, gdouble delta) {
         }
     }
     if (next_scale == app->video_scale) {
-        return;
+        return ERROR_NONE;
     }
     gboolean was_playing = app->video_player && video_player_is_playing(app->video_player);
     if (app->video_player) {
-        if (input_dispatch_record_output_error(app, video_player_stop(app->video_player)) != ERROR_NONE) return;
+        ErrorCode result = video_player_stop(app->video_player);
+        if (result != ERROR_NONE)
+            return result;
     }
     app->video_scale = next_scale;
-    if (input_dispatch_record_output_error(app, app_render_current_image(app)) != ERROR_NONE) return;
+    ErrorCode rendered = app_render_current_image(app);
+    if (rendered != ERROR_NONE)
+        return rendered;
     if (was_playing && app->video_player) {
-        input_dispatch_record_output_error(app, video_player_play(app->video_player));
+        return video_player_play(app->video_player);
     }
+    return ERROR_NONE;
 }
 
-static void handle_video_protocol_toggle(PixelTermApp *app) {
+static ErrorCode handle_video_protocol_toggle(PixelTermApp *app) {
     if (!app || !input_dispatch_current_is_video(app) || !app->video_player) {
-        return;
+        return ERROR_NONE;
     }
 
     gboolean was_playing = video_player_is_playing(app->video_player);
     VideoPlayer *player = app->video_player;
     gboolean redraw = video_player_protocol_cycle_needs_redraw(player);
     if (was_playing) {
-        if (input_dispatch_record_output_error(app, video_player_stop(app->video_player)) != ERROR_NONE) {
-            return;
-        }
+        ErrorCode result = video_player_stop(app->video_player);
+        if (result != ERROR_NONE)
+            return result;
     }
     if ((was_playing || redraw) && app->render_profile.protocol == RENDER_PROTOCOL_KITTY &&
         !ui_clear_kitty_images(app)) {
-        app->last_error = ERROR_OUTPUT_IO;
-        return;
+        return ERROR_OUTPUT_IO;
     }
-    if ((was_playing || redraw) &&
-        input_dispatch_record_output_error(app, video_player_clear_render_area(player)) != ERROR_NONE) return;
-    if (input_dispatch_record_output_error(app, video_player_cycle_protocol_checked(player, &redraw)) != ERROR_NONE)
-        return;
+    if (was_playing || redraw) {
+        ErrorCode result = video_player_clear_render_area(player);
+        if (result != ERROR_NONE)
+            return result;
+    }
+    ErrorCode result = video_player_cycle_protocol_checked(player, &redraw);
+    if (result != ERROR_NONE)
+        return result;
 
     if (was_playing) {
-        input_dispatch_record_output_error(app, video_player_play(app->video_player));
+        return video_player_play(app->video_player);
     } else if (redraw) {
-        input_dispatch_record_output_error(app, video_player_refresh_paused_frame(player));
+        return video_player_refresh_paused_frame(player);
     }
+    return ERROR_NONE;
 }
 
 static gboolean can_handle_video_seek(const PixelTermApp *app) {
@@ -192,34 +206,33 @@ static gboolean handle_video_seek(PixelTermApp *app, gint64 delta_ms, ErrorCode 
     }
     if (!g_video_seek_func) return FALSE;
 
-    *result = input_dispatch_record_output_error(app, g_video_seek_func(app->video_player, delta_ms));
+    *result = g_video_seek_func(app->video_player, delta_ms);
     if (*result == ERROR_NONE) {
         app->video_progress_dirty = TRUE;
     }
     return *result == ERROR_NONE || *result == ERROR_OUTPUT_IO;
 }
 
-void input_dispatch_scroll_video_seek(PixelTermApp *app, gint direction) {
-    ErrorCode result;
+ErrorCode input_dispatch_scroll_video_seek(PixelTermApp *app, gint direction) {
+    ErrorCode result = ERROR_NONE;
     handle_video_seek(app, direction > 0 ? k_video_seek_step_ms : -k_video_seek_step_ms, &result);
+    return result;
 }
 
-void input_dispatch_handle_key_press_single(PixelTermApp *app,
-                                            InputHandler *input_handler,
-                                            const InputEvent *event) {
+ErrorCode input_dispatch_handle_key_press_single(PixelTermApp *app, InputHandler *input_handler,
+                                                 const InputEvent *event) {
     switch ((gint)event->key_code) {
         case (KeyCode)' ':
-            input_dispatch_key_modes_toggle_video_playback(app);
-            break;
+            return input_dispatch_key_modes_toggle_video_playback(app);
         case (KeyCode)'+':
         case (KeyCode)'=':
             if (input_dispatch_current_is_video(app)) {
-                handle_video_scale_change(app, k_video_scale_step);
+                return handle_video_scale_change(app, k_video_scale_step);
             }
             break;
         case (KeyCode)'-':
             if (input_dispatch_current_is_video(app)) {
-                handle_video_scale_change(app, -k_video_scale_step);
+                return handle_video_scale_change(app, -k_video_scale_step);
             }
             break;
         case (KeyCode)'p':
@@ -231,91 +244,75 @@ void input_dispatch_handle_key_press_single(PixelTermApp *app,
                     break;
                 }
                 g_last_protocol_toggle_us = now_us;
-                handle_video_protocol_toggle(app);
-            }
-            break;
+                return handle_video_protocol_toggle(app);
+        }
         case KEY_LEFT: {
             ErrorCode result;
             if (handle_video_seek(app, -k_video_seek_step_ms, &result)) {
-                if (result != ERROR_OUTPUT_IO)
-                    drain_queued_video_seek_repeats(app, input_handler, KEY_LEFT, -k_video_seek_step_ms);
-                break;
+                if (result == ERROR_OUTPUT_IO)
+                    return result;
+                return drain_queued_video_seek_repeats(app, input_handler, KEY_LEFT,
+                                                       -k_video_seek_step_ms);
             }
-            handle_single_media_navigation(app,
-                                           input_handler,
-                                           app_previous_image,
-                                           input_dispatch_nav_keys_lr,
-                                           G_N_ELEMENTS(input_dispatch_nav_keys_lr));
-            break;
+            return handle_single_media_navigation(app, input_handler, app_previous_image,
+                                                  input_dispatch_nav_keys_lr,
+                                                  G_N_ELEMENTS(input_dispatch_nav_keys_lr));
         }
         case (KeyCode)'h': {
-            handle_single_media_navigation(app,
-                                           input_handler,
-                                           app_previous_image,
-                                           input_dispatch_nav_keys_lr,
-                                           G_N_ELEMENTS(input_dispatch_nav_keys_lr));
-            break;
+            return handle_single_media_navigation(app, input_handler, app_previous_image,
+                                                  input_dispatch_nav_keys_lr,
+                                                  G_N_ELEMENTS(input_dispatch_nav_keys_lr));
         }
         case KEY_RIGHT: {
             ErrorCode result;
             if (handle_video_seek(app, k_video_seek_step_ms, &result)) {
-                if (result != ERROR_OUTPUT_IO)
-                    drain_queued_video_seek_repeats(app, input_handler, KEY_RIGHT, k_video_seek_step_ms);
-                break;
+                if (result == ERROR_OUTPUT_IO)
+                    return result;
+                return drain_queued_video_seek_repeats(app, input_handler, KEY_RIGHT,
+                                                       k_video_seek_step_ms);
             }
-            handle_single_media_navigation(app,
-                                           input_handler,
-                                           app_next_image,
-                                           input_dispatch_nav_keys_lr,
-                                           G_N_ELEMENTS(input_dispatch_nav_keys_lr));
-            break;
+            return handle_single_media_navigation(app, input_handler, app_next_image,
+                                                  input_dispatch_nav_keys_lr,
+                                                  G_N_ELEMENTS(input_dispatch_nav_keys_lr));
         }
         case (KeyCode)'l': {
-            handle_single_media_navigation(app,
-                                           input_handler,
-                                           app_next_image,
-                                           input_dispatch_nav_keys_lr,
-                                           G_N_ELEMENTS(input_dispatch_nav_keys_lr));
-            break;
+            return handle_single_media_navigation(app, input_handler, app_next_image,
+                                                  input_dispatch_nav_keys_lr,
+                                                  G_N_ELEMENTS(input_dispatch_nav_keys_lr));
         }
         case (KeyCode)'k':
         case KEY_UP: {
-            handle_single_media_navigation(app,
-                                           input_handler,
-                                           app_previous_image,
-                                           input_dispatch_nav_keys_ud,
-                                           G_N_ELEMENTS(input_dispatch_nav_keys_ud));
-            break;
+            return handle_single_media_navigation(app, input_handler, app_previous_image,
+                                                  input_dispatch_nav_keys_ud,
+                                                  G_N_ELEMENTS(input_dispatch_nav_keys_ud));
         }
         case (KeyCode)'j':
         case KEY_DOWN: {
-            handle_single_media_navigation(app,
-                                           input_handler,
-                                           app_next_image,
-                                           input_dispatch_nav_keys_ud,
-                                           G_N_ELEMENTS(input_dispatch_nav_keys_ud));
-            break;
+            return handle_single_media_navigation(app, input_handler, app_next_image,
+                                                  input_dispatch_nav_keys_ud,
+                                                  G_N_ELEMENTS(input_dispatch_nav_keys_ud));
         }
         case KEY_TAB: {
             ReturnMode saved_return_mode = app->return_to_mode;
             app->return_to_mode = RETURN_MODE_SINGLE;
-            ErrorCode entered = input_dispatch_record_output_error(app, app_try_enter_file_manager(app));
+            ErrorCode entered = app_try_enter_file_manager(app);
             if (entered == ERROR_NONE) {
-                input_dispatch_record_output_error(app, app_render_file_manager(app));
+                return app_render_file_manager(app);
             } else {
                 app->return_to_mode = saved_return_mode;
                 app->needs_redraw = TRUE;
                 app->needs_screen_clear = TRUE;
                 app->suppress_full_clear = FALSE;
-                if (entered != ERROR_OUTPUT_IO) input_dispatch_record_output_error(app, app_refresh_display(app));
+                if (entered == ERROR_OUTPUT_IO)
+                    return entered;
+                return app_refresh_display(app);
             }
-            break;
         }
         case KEY_ENTER:
         case 13:
-            input_dispatch_record_output_error(app, app_enter_preview_and_render(app));
-            break;
+            return app_enter_preview_and_render(app);
         default:
             break;
     }
+    return ERROR_NONE;
 }

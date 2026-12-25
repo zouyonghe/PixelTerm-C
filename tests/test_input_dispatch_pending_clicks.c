@@ -59,11 +59,10 @@ static void test_pending_preview_render_output_failure(void) {
     app.file_manager.selected_entry = 7;
     g_input_dispatch_stub_state.preview_click_changes_selection = TRUE;
     g_input_dispatch_stub_state.preview_selection_render_result = ERROR_OUTPUT_IO;
-    input_dispatch_process_pending_clicks(&app);
+    g_assert_cmpint(input_dispatch_process_pending_clicks(&app), ==, ERROR_OUTPUT_IO);
     g_assert_false(app.input.preview_click.pending);
     g_assert_cmpint(g_input_dispatch_stub_state.preview_click_calls, ==, 1);
     g_assert_cmpint(g_input_dispatch_stub_state.preview_selection_render_calls, ==, 1);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     g_assert_true(app.input.file_manager_click.pending);
     g_assert_cmpint(app.file_manager.selected_entry, ==, 7);
     g_assert_cmpint(g_input_dispatch_stub_state.file_manager_click_calls, ==, 0);
@@ -78,8 +77,7 @@ static void test_pending_preview_validation_remains_nonfatal(void) {
     app.input.file_manager_click.pending = TRUE;
     g_input_dispatch_stub_state.preview_click_changes_selection = TRUE;
     g_input_dispatch_stub_state.preview_selection_render_result = ERROR_INVALID_IMAGE;
-    input_dispatch_process_pending_clicks(&app);
-    g_assert_cmpint(app.last_error, ==, ERROR_NONE);
+    g_assert_cmpint(input_dispatch_process_pending_clicks(&app), ==, ERROR_INVALID_IMAGE);
     g_assert_false(app.input.file_manager_click.pending);
     g_assert_cmpint(g_input_dispatch_stub_state.preview_selection_render_calls, ==, 1);
 }
@@ -92,8 +90,7 @@ static void test_pending_single_output_failure_preserves_other_clicks(void) {
     app.input.preview_click.pending = TRUE;
     app.input.file_manager_click.pending = TRUE;
     g_input_dispatch_stub_state.next_image_result = ERROR_OUTPUT_IO;
-    input_dispatch_process_pending_clicks(&app);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
+    g_assert_cmpint(input_dispatch_process_pending_clicks(&app), ==, ERROR_OUTPUT_IO);
     g_assert_false(app.input.single_click.pending);
     g_assert_true(app.input.preview_click.pending);
     g_assert_true(app.input.file_manager_click.pending);
@@ -113,13 +110,11 @@ static void test_pending_book_current_result(gconstpointer data) {
     app.input.single_click.pending_time = g_get_monotonic_time() - 500000;
     app.input.preview_click.pending = TRUE;
     app.input.file_manager_click.pending = TRUE;
-    input_dispatch_process_pending_clicks(&app);
+    g_assert_cmpint(input_dispatch_process_pending_clicks(&app), ==, result);
     g_assert_cmpint(g_input_dispatch_stub_state.book_change_page_calls, ==, 1);
     g_assert_false(app.input.single_click.pending);
     g_assert_cmpint(app.input.preview_click.pending, ==, result == ERROR_OUTPUT_IO);
     g_assert_cmpint(app.input.file_manager_click.pending, ==, result == ERROR_OUTPUT_IO);
-    g_assert_cmpint(app.last_error, ==,
-                    result == ERROR_INVALID_IMAGE ? ERROR_NONE : ERROR_OUTPUT_IO);
 }
 
 static void test_pending_single_validation_clears_stale_clicks(void) {
@@ -131,12 +126,11 @@ static void test_pending_single_validation_clears_stale_clicks(void) {
     app.input.file_manager_click.pending = TRUE;
     app.needs_redraw = TRUE;
     g_input_dispatch_stub_state.next_image_result = ERROR_INVALID_IMAGE;
-    input_dispatch_process_pending_clicks(&app);
+    g_assert_cmpint(input_dispatch_process_pending_clicks(&app), ==, ERROR_INVALID_IMAGE);
     g_assert_false(app.input.single_click.pending);
     g_assert_false(app.input.preview_click.pending);
     g_assert_false(app.input.file_manager_click.pending);
     g_assert_cmpint(g_input_dispatch_stub_state.refresh_display_calls, ==, 0);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
 }
 
 void register_input_dispatch_pending_clicks_tests(void) {
