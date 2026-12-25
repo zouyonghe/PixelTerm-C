@@ -245,7 +245,7 @@ static void test_direct_flush_sets_retry_deadline(void) {
     g_string_free(sink.bytes, TRUE);
 }
 
-static void test_legacy_stdout_failure_blocks_ready(gconstpointer data) {
+static void test_frame_failure_blocks_ready(gconstpointer data) {
     gboolean buffered = GPOINTER_TO_INT(data);
     OutputSink sink = {.bytes = g_string_new(NULL), .fail = TRUE};
     terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = sink_write});
@@ -424,8 +424,10 @@ void register_terminal_output_tests(void) {
     g_test_add_data_func("/terminal_output/buffered_frame/pending_recovery", GINT_TO_POINTER(1), test_buffered_frame_order);
     g_test_add_data_func("/terminal_output/buffered_frame/failed_command", GINT_TO_POINTER(2), test_buffered_frame_order);
     g_test_add_func("/terminal_output/direct_flush_sets_retry_deadline", test_direct_flush_sets_retry_deadline);
-    g_test_add_data_func("/terminal_output/legacy/stream_error", NULL, test_legacy_stdout_failure_blocks_ready);
-    g_test_add_data_func("/terminal_output/legacy/buffered_failure", GINT_TO_POINTER(1), test_legacy_stdout_failure_blocks_ready);
+    g_test_add_data_func("/terminal_output/frame/flush_failure_blocks_ready", NULL,
+                         test_frame_failure_blocks_ready);
+    g_test_add_data_func("/terminal_output/frame/buffered_failure_blocks_ready", GINT_TO_POINTER(1),
+                         test_frame_failure_blocks_ready);
     g_test_add_data_func("/terminal_output/ui/begin_failure", NULL, test_ui_controls_report_failed_submission);
     g_test_add_data_func("/terminal_output/ui/clear_failure", GINT_TO_POINTER(1), test_ui_controls_report_failed_submission);
     g_test_add_func("/terminal_output/session/controls_outlive_handler", test_cleanup_controls_outlive_handler);

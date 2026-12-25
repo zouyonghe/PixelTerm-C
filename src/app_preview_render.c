@@ -238,6 +238,9 @@ ErrorCode app_preview_print_info(PixelTermApp *app) {
     if (!app_has_images(app)) {
         return ERROR_INVALID_IMAGE;
     }
+    if (!terminal_output_ready(g_get_monotonic_time())) {
+        return ERROR_OUTPUT_IO;
+    }
 
     const gchar *filepath = app_preview_get_selected_filepath(app);
     gint display_index = app->preview.selected;
@@ -289,7 +292,7 @@ ErrorCode app_preview_print_info(PixelTermApp *app) {
         terminal_output_printf("\033[%d;1H\033[36m%s\033[0m %s", row, labels[i], values[i]);
     }
     terminal_output_printf("\033[0m");
-    gboolean output_ok = terminal_output_flush_frame();
+    gboolean output_ok = terminal_output_flush();
 
     g_free(safe_basename);
     g_free(safe_dirname);

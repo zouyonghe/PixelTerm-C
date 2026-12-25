@@ -667,6 +667,7 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
     app_preview_normalize_state(app, &layout);
     app_preview_queue_preloads(app, &layout);
 
+    gboolean cleared_screen = app->needs_screen_clear;
     if (app->needs_screen_clear) {
         // An ANSI screen clear can leave Kitty placements from the old layout visible.
         if (!ui_clear_kitty_images(app)) {
@@ -688,6 +689,11 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
     ErrorCode renderer_error = ERROR_NONE;
     ImageRenderer *renderer = app_create_grid_renderer(app, content_width, content_height, &renderer_error);
     if (!renderer) {
+        terminal_output_discard();
+        app->needs_redraw = TRUE;
+        if (cleared_screen) {
+            app->needs_screen_clear = TRUE;
+        }
         return renderer_error != ERROR_NONE ? renderer_error : ERROR_MEMORY_ALLOC;
     }
 
