@@ -62,9 +62,10 @@ LIBS = $(shell $(PKG_CONFIG_CMD) --libs $(PKG_DEPS)) -lpthread -lm
 INCLUDES = -Iinclude $(shell $(PKG_CONFIG_CMD) --cflags glib-2.0 $(PKG_DEPS))
 
 ifeq ($(UNAME_S),Linux)
-  CFLAGS += -ffunction-sections -fdata-sections
+  CFLAGS += -D_GNU_SOURCE -ffunction-sections -fdata-sections
   LDFLAGS += -Wl,--gc-sections
 else ifeq ($(UNAME_S),Darwin)
+  CFLAGS += -D_DARWIN_C_SOURCE
   LDFLAGS += -Wl,-dead_strip
 endif
 ifeq ($(ENABLE_HARDENING),1)

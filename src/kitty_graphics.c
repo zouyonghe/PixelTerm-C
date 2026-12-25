@@ -1,6 +1,3 @@
-#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
-#define _DARWIN_C_SOURCE
-#endif
 #include "kitty_graphics.h"
 #include "process_env.h"
 #include "media_buffer.h"
