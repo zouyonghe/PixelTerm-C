@@ -203,6 +203,31 @@ static void test_renderer_cache_roundtrip(void) {
     renderer_destroy(renderer);
 }
 
+static void test_renderer_file_render_does_not_populate_cache(void) {
+    ImageRenderer *renderer = renderer_create();
+    g_assert_cmpint(renderer_initialize(renderer, NULL), ==, ERROR_NONE);
+    gchar *path = create_png_file();
+    GString *result = renderer_render_image_file(renderer, path);
+    g_assert_nonnull(result);
+    g_assert_null(renderer_cache_get(renderer, path));
+    g_string_free(result, TRUE);
+    renderer_destroy(renderer);
+}
+
+static void test_renderer_cache_replaces_previous_path(void) {
+    ImageRenderer *renderer = renderer_create();
+    GString *rendered = g_string_new("cached");
+    renderer_cache_add(renderer, "first", rendered);
+    renderer_cache_add(renderer, "second", rendered);
+    g_assert_null(renderer_cache_get(renderer, "first"));
+    GString *result = renderer_render_image_file(renderer, "second");
+    g_assert_nonnull(result);
+    g_assert_cmpstr(result->str, ==, "cached");
+    g_string_free(result, TRUE);
+    g_string_free(rendered, TRUE);
+    renderer_destroy(renderer);
+}
+
 static void test_renderer_get_rendered_dimensions_defaults(void) {
     ImageRenderer *renderer = renderer_create();
     g_assert_nonnull(renderer);
@@ -550,6 +575,8 @@ void register_renderer_tests(void) {
     g_test_add_data_func("/renderer/canvas/reuse_kitty", GINT_TO_POINTER(1), test_renderer_canvas_reuse);
     g_test_add_data_func("/renderer/canvas/reuse_sixel", GINT_TO_POINTER(2), test_renderer_canvas_reuse);
     g_test_add_func("/renderer/cache_roundtrip", test_renderer_cache_roundtrip);
+    g_test_add_func("/renderer/file_render_does_not_populate_cache", test_renderer_file_render_does_not_populate_cache);
+    g_test_add_func("/renderer/cache_replaces_previous_path", test_renderer_cache_replaces_previous_path);
     g_test_add_func("/renderer/get_rendered_dimensions", test_renderer_get_rendered_dimensions_defaults);
     g_test_add_func("/renderer/is_graphics_mode/text_mode",
                     test_renderer_is_graphics_mode_false_for_text_mode);

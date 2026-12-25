@@ -438,7 +438,6 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
 
     // Check cache first
     g_mutex_lock(&renderer->cache_mutex);
-    guint64 cache_generation = renderer->cache_generation;
     GString *cached = renderer_cache_get_unlocked(renderer, filepath);
     g_mutex_unlock(&renderer->cache_mutex);
 
@@ -467,13 +466,6 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
     // Render the image. Cache locking is limited to cache access; rendering owns
     // the renderer canvas and must not hold the cache mutex while it runs.
     GString *result = renderer_render_image_data(renderer, pixels, width, height, rowstride, n_channels);
-    if (result) {
-        g_mutex_lock(&renderer->cache_mutex);
-        if (renderer->cache_generation == cache_generation) {
-            renderer_cache_add_unlocked(renderer, filepath, result);
-        }
-        g_mutex_unlock(&renderer->cache_mutex);
-    }
 
     g_object_unref(pixbuf);
 
@@ -601,6 +593,7 @@ static void renderer_cache_add_unlocked(ImageRenderer *renderer,
     gchar *key = g_strdup(filepath);
     GString *value = g_string_new_len(rendered->str, rendered->len);
 
+    g_hash_table_remove_all(renderer->cache);
     g_hash_table_insert(renderer->cache, key, value);
 }
 
@@ -618,7 +611,6 @@ static void renderer_cache_clear_unlocked(ImageRenderer *renderer) {
         return;
     }
 
-    renderer->cache_generation++;
     g_hash_table_remove_all(renderer->cache);
 }
 

@@ -508,7 +508,6 @@ gpointer preloader_worker_thread(gpointer data) {
                 current_max_height = task_height;
                 renderer->config.max_width = current_max_width;
                 renderer->config.max_height = current_max_height;
-                renderer_cache_clear(renderer); // avoid serving mismatched cached renders
             }
 
             // Render the image
@@ -531,10 +530,6 @@ gpointer preloader_worker_thread(gpointer data) {
                                     task_height, before);
             }
             if (rendered) g_string_free(rendered, TRUE);
-
-            // The outer preloader cache owns bounded entries; do not retain a
-            // second unbounded copy in the worker renderer.
-            renderer_cache_clear(renderer);
 
             g_mutex_lock(&preloader->mutex);
             preloader->active_task = NULL;

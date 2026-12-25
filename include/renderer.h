@@ -36,7 +36,6 @@ typedef struct {
     ChafaTermInfo *term_info;
     RendererConfig config;
     GHashTable *cache;
-    guint64 cache_generation;
     gint cache_cell_width, cache_cell_height;
     gdouble cache_cell_aspect;
     GMutex cache_mutex;
@@ -81,6 +80,7 @@ ErrorCode renderer_initialize(ImageRenderer *renderer, const RendererConfig *con
  * This function loads the image from the specified filepath, scales it
  * according to the renderer's configuration, and converts it into an
  * ANSI escape sequence string suitable for terminal display.
+ * It checks explicitly cached images but does not cache new renders.
  * 
  * @param renderer A pointer to the `ImageRenderer` instance.
  * @param filepath The path to the image file to render.
@@ -129,8 +129,7 @@ ErrorCode renderer_setup_canvas(ImageRenderer *renderer, gint width, gint height
 /**
  * @brief Adds a rendered image to the renderer's internal cache.
  * 
- * This cache stores `GString` representations of rendered images,
- * typically used to avoid redundant rendering operations.
+ * The renderer keeps a copy of the most recently added image only.
  * 
  * @param renderer A pointer to the `ImageRenderer` instance.
  * @param filepath The path to the image file.
