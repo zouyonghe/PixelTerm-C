@@ -241,17 +241,6 @@ void cleanup_string(gchar **str);
  */
 void cleanup_gstring(GString **str);
 
-
-/**
- * @brief Destroyer function for GString pointers used in GHashTable or similar data structures.
- * 
- * This function is suitable for use as a `GDestroyNotify` callback to free
- * `GString` instances stored as `gpointer` data.
- * 
- * @param data A `gpointer` to the `GString` instance to be freed.
- */
-void gstring_destroy(gpointer data);
-
 // Terminal utilities
 /**
  * @brief Retrieves the current dimensions of the terminal in characters.

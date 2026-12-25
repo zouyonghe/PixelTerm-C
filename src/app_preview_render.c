@@ -12,7 +12,7 @@
 typedef struct {
     PixelTermApp *app;
     ImageRenderer *renderer;
-    GList *cursor;
+    gint next_index;
 } PreviewGridRenderContext;
 
 static GridRenderResult app_preview_render_cell(const GridRenderContext *context,
@@ -23,13 +23,14 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
         return GRID_RENDER_STOP_ALL;
     }
 
-    if (!render_ctx->cursor) {
+    if (!render_ctx->app->image_files ||
+        (guint)render_ctx->next_index >= render_ctx->app->image_files->len) {
         return GRID_RENDER_STOP_ALL;
     }
 
     PixelTermApp *app = render_ctx->app;
-    const gchar *filepath = (const gchar*)render_ctx->cursor->data;
-    render_ctx->cursor = render_ctx->cursor->next;
+    const gchar *filepath =
+        g_ptr_array_index(render_ctx->app->image_files, render_ctx->next_index++);
     if (!filepath) {
         return GRID_RENDER_STOP_ROW;
     }
@@ -139,19 +140,14 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
     return GRID_RENDER_CONTINUE;
 }
 
-void app_preview_render_cells(const GridRenderContext *context,
-                              PixelTermApp *app,
-                              ImageRenderer *renderer,
-                              GList *cursor) {
+void app_preview_render_cells(const GridRenderContext *context, PixelTermApp *app,
+                              ImageRenderer *renderer, gint start_index) {
     if (!context || !app || !renderer) {
         return;
     }
 
     PreviewGridRenderContext render_ctx = {
-        .app = app,
-        .renderer = renderer,
-        .cursor = cursor
-    };
+        .app = app, .renderer = renderer, .next_index = start_index};
     grid_render_cells(context, app_preview_render_cell, &render_ctx);
 }
 
@@ -179,47 +175,29 @@ void app_preview_render_selected_filename(PixelTermApp *app) {
     g_free(base);
 }
 
-void app_preview_clear_cell_border(const PixelTermApp *app,
-                                   const PreviewLayout *layout,
-                                   gint index,
-                                   gint start_row,
-                                   gint vertical_offset) {
+void app_preview_clear_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                   gint index) {
     if (!app || !layout) {
         return;
     }
 
     gint cell_x = 0;
     gint cell_y = 0;
-    if (!app_grid_get_cell_origin(layout,
-                                  index,
-                                  app->total_images,
-                                  start_row,
-                                  vertical_offset,
-                                  &cell_x,
-                                  &cell_y)) {
+    if (!preview_layout_cell_origin(layout, index, &cell_x, &cell_y)) {
         return;
     }
     app_grid_clear_cell_border(layout, cell_x, cell_y);
 }
 
-void app_preview_draw_cell_border(const PixelTermApp *app,
-                                  const PreviewLayout *layout,
-                                  gint index,
-                                  gint start_row,
-                                  gint vertical_offset) {
+void app_preview_draw_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                  gint index) {
     if (!app || !layout) {
         return;
     }
 
     gint cell_x = 0;
     gint cell_y = 0;
-    if (!app_grid_get_cell_origin(layout,
-                                  index,
-                                  app->total_images,
-                                  start_row,
-                                  vertical_offset,
-                                  &cell_x,
-                                  &cell_y)) {
+    if (!preview_layout_cell_origin(layout, index, &cell_x, &cell_y)) {
         return;
     }
     const char *border_style = (app->return_to_mode == RETURN_MODE_PREVIEW_VIRTUAL)

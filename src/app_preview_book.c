@@ -9,7 +9,6 @@
 
 static const gint k_book_spread_gutter_cols = 2;
 
-// Calculate preview grid layout using preview_zoom as target cell width
 typedef struct {
     PixelTermApp *app;
     ImageRenderer *renderer;
@@ -83,126 +82,15 @@ static GridRenderResult app_book_preview_render_cell(const GridRenderContext *co
     return GRID_RENDER_CONTINUE;
 }
 static PreviewLayout app_book_preview_calculate_layout(PixelTermApp *app) {
-    PreviewLayout layout = {1, 1, app ? app->term_width : 80, 10, 3, 1};
-    if (!app || app->book.page_count <= 0) {
-        return layout;
-    }
-
-    const gint header_lines = app->ui_text_hidden ? 0 : 3;
-    gint usable_width = app->term_width > 0 ? app->term_width : 80;
-    gint bottom_reserved = app_preview_bottom_reserved_lines(app);
-    gint usable_height = app->term_height > header_lines + bottom_reserved
-                             ? app->term_height - header_lines - bottom_reserved
-                             : 6;
-
-    if (app->book.preview_zoom <= 0) {
+    if (app->book.preview_zoom <= 0)
         app->book.preview_zoom = 30;
-    }
-
-    gint cols = usable_width / app->book.preview_zoom;
-    if (cols < 2) cols = 2;
-    if (usable_width / cols < 4) {
-        cols = usable_width / 4;
-        if (cols < 2) cols = 2;
-    }
-
-    gint cell_width = usable_width / cols;
-    gint cell_height = cell_width / 2 + 1;
-    if (cell_height < 4) cell_height = 4;
-
-    gint rows = (app->book.page_count + cols - 1) / cols;
-    if (rows < 1) rows = 1;
-
-    gint visible_rows = usable_height / cell_height;
-    if (visible_rows < 1) visible_rows = 1;
-
-    layout.cols = cols;
-    layout.rows = rows;
-    layout.cell_width = cell_width;
-    layout.cell_height = cell_height;
-    layout.header_lines = header_lines;
-    layout.visible_rows = visible_rows;
-    return layout;
-}
-
-static gint app_book_preview_rows_per_page(const PreviewLayout *layout) {
-    if (!layout || layout->visible_rows < 1) {
-        return 1;
-    }
-    return layout->visible_rows;
-}
-
-static gint app_book_preview_last_page_scroll(const PreviewLayout *layout) {
-    if (!layout || layout->rows <= 0) {
-        return 0;
-    }
-
-    gint rows_per_page = app_book_preview_rows_per_page(layout);
-    return ((layout->rows - 1) / rows_per_page) * rows_per_page;
-}
-
-static gint app_book_preview_page_scroll_for_row(const PreviewLayout *layout, gint row) {
-    if (!layout || layout->rows <= 0) {
-        return 0;
-    }
-
-    gint clamped_row = row;
-    if (clamped_row < 0) {
-        clamped_row = 0;
-    }
-    if (clamped_row >= layout->rows) {
-        clamped_row = layout->rows - 1;
-    }
-
-    gint rows_per_page = app_book_preview_rows_per_page(layout);
-    gint scroll = (clamped_row / rows_per_page) * rows_per_page;
-    gint last_page_scroll = app_book_preview_last_page_scroll(layout);
-    if (scroll > last_page_scroll) {
-        scroll = last_page_scroll;
-    }
-    return scroll;
-}
-
-static gint app_book_preview_page_virtual_row_offset(const PreviewLayout *layout, gint scroll) {
-    if (!layout || layout->rows <= 0) {
-        return 0;
-    }
-
-    gint rows_per_page = app_book_preview_rows_per_page(layout);
-    gint last_page_scroll = app_book_preview_last_page_scroll(layout);
-    if (scroll != last_page_scroll) {
-        return 0;
-    }
-
-    gint rows_on_page = layout->rows - scroll;
-    if (rows_on_page < 0) {
-        rows_on_page = 0;
-    }
-    if (rows_on_page >= rows_per_page) {
-        return 0;
-    }
-    return rows_per_page - rows_on_page;
+    return preview_layout_new(app->term_width, app->term_height, app->ui_text_hidden ? 0 : 3,
+                              app_preview_bottom_reserved_lines(app), app->book.preview_zoom,
+                              app->book.page_count);
 }
 
 static void app_book_preview_adjust_scroll(PixelTermApp *app, const PreviewLayout *layout) {
-    if (!app || !layout) {
-        return;
-    }
-
-    gint last_page_scroll = app_book_preview_last_page_scroll(layout);
-    if (app->book.preview_scroll > last_page_scroll) {
-        app->book.preview_scroll = last_page_scroll;
-    }
-    if (app->book.preview_scroll < 0) {
-        app->book.preview_scroll = 0;
-    }
-
-    if (layout->cols <= 0) {
-        return;
-    }
-
-    gint row = app->book.preview_selected / layout->cols;
-    app->book.preview_scroll = app_book_preview_page_scroll_for_row(layout, row);
+    app->book.preview_scroll = preview_layout_page_start(layout, app->book.preview_selected);
 }
 
 static void app_book_preview_render_page_indicator(PixelTermApp *app) {
@@ -439,11 +327,8 @@ ErrorCode app_book_jump_clear_prompt(PixelTermApp *app) {
     return ERROR_NONE;
 }
 
-static void app_book_preview_clear_cell_border(const PixelTermApp *app,
-                                               const PreviewLayout *layout,
-                                               gint index,
-                                               gint start_row,
-                                               gint vertical_offset) {
+static void app_book_preview_clear_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                               gint index) {
     if (!app || !layout) {
         return;
     }
@@ -452,23 +337,14 @@ static void app_book_preview_clear_cell_border(const PixelTermApp *app,
     }
     gint cell_x = 0;
     gint cell_y = 0;
-    if (!app_grid_get_cell_origin(layout,
-                                  index,
-                                  app->book.page_count,
-                                  start_row,
-                                  vertical_offset,
-                                  &cell_x,
-                                  &cell_y)) {
+    if (!preview_layout_cell_origin(layout, index, &cell_x, &cell_y)) {
         return;
     }
     app_grid_clear_cell_border(layout, cell_x, cell_y);
 }
 
-static void app_book_preview_draw_cell_border(const PixelTermApp *app,
-                                              const PreviewLayout *layout,
-                                              gint index,
-                                              gint start_row,
-                                              gint vertical_offset) {
+static void app_book_preview_draw_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                              gint index) {
     if (!app || !layout) {
         return;
     }
@@ -477,13 +353,7 @@ static void app_book_preview_draw_cell_border(const PixelTermApp *app,
     }
     gint cell_x = 0;
     gint cell_y = 0;
-    if (!app_grid_get_cell_origin(layout,
-                                  index,
-                                  app->book.page_count,
-                                  start_row,
-                                  vertical_offset,
-                                  &cell_x,
-                                  &cell_y)) {
+    if (!preview_layout_cell_origin(layout, index, &cell_x, &cell_y)) {
         return;
     }
     app_grid_draw_cell_border(layout, cell_x, cell_y, "\033[34;1m");
@@ -501,58 +371,9 @@ ErrorCode app_book_preview_move_selection(PixelTermApp *app, gint delta_row, gin
     }
 
     PreviewLayout layout = app_book_preview_calculate_layout(app);
-    gint cols = layout.cols;
-    gint rows = layout.rows;
-    gint rows_per_page = app_book_preview_rows_per_page(&layout);
-    gint last_page_scroll = app_book_preview_last_page_scroll(&layout);
-    if (cols < 1) cols = 1;
-    if (rows < 1) rows = 1;
-
     gint old_scroll = app->book.preview_scroll;
-
-    gint row = app->book.preview_selected / cols;
-    gint col = app->book.preview_selected % cols;
-
-    row += delta_row;
-    col += delta_col;
-
-    if (delta_col < 0 && col < 0) {
-        col = cols - 1;
-    } else if (delta_col > 0 && col >= cols) {
-        col = 0;
-    }
-
-    if (delta_row > 0 && row >= rows) {
-        row = 0;
-        app->book.preview_scroll = 0;
-    } else if (delta_row < 0 && row < 0) {
-        row = rows - 1;
-        app->book.preview_scroll = last_page_scroll;
-    } else if (delta_row > 0 && row >= app->book.preview_scroll + layout.visible_rows) {
-        gint new_scroll = MIN(app->book.preview_scroll + rows_per_page, last_page_scroll);
-        app->book.preview_scroll = new_scroll;
-        row = new_scroll;
-    } else if (delta_row < 0 && row < app->book.preview_scroll) {
-        gint new_scroll = MAX(app->book.preview_scroll - rows_per_page, 0);
-        app->book.preview_scroll = new_scroll;
-        row = MIN(new_scroll + rows_per_page - 1, rows - 1);
-    }
-
-    if (row < 0) row = 0;
-    if (row >= rows) row = rows - 1;
-    if (col < 0) col = 0;
-    if (col >= cols) col = cols - 1;
-
-    gint new_index = row * cols + col;
-    gint row_start = row * cols;
-    gint row_end = MIN(app->book.page_count - 1, row_start + cols - 1);
-    if (new_index < row_start) new_index = row_start;
-    if (new_index > row_end) new_index = row_end;
-    if (new_index >= app->book.page_count) {
-        new_index = app->book.page_count - 1;
-    }
-
-    app->book.preview_selected = new_index;
+    app->book.preview_selected =
+        preview_layout_move(&layout, app->book.preview_selected, delta_row, delta_col);
     app_book_preview_adjust_scroll(app, &layout);
     if (app->book.preview_scroll != old_scroll) {
         app->needs_screen_clear = TRUE;
@@ -572,52 +393,10 @@ ErrorCode app_book_preview_page_move(PixelTermApp *app, gint direction) {
     }
 
     PreviewLayout layout = app_book_preview_calculate_layout(app);
-    gint rows_per_page = app_book_preview_rows_per_page(&layout);
-    gint total_pages = (layout.rows + rows_per_page - 1) / rows_per_page;
-    if (total_pages <= 1) {
-        return ERROR_NONE;
-    }
-    gint cols = layout.cols;
-    if (cols < 1) cols = 1;
-    gint rows = layout.rows;
     gint old_scroll = app->book.preview_scroll;
-    gint last_page_scroll = app_book_preview_last_page_scroll(&layout);
-
-    gint current_row = cols > 0 ? app->book.preview_selected / cols : 0;
-    gint current_col = cols > 0 ? app->book.preview_selected % cols : 0;
-    gint current_page_virtual_row_offset = app_book_preview_page_virtual_row_offset(&layout, app->book.preview_scroll);
-    // Keep the same row position across PgUp/PgDn. A short final page uses a
-    // virtual top-row offset so its real rows stay bottom-aligned within the page.
-    gint page_row_position = current_row - app->book.preview_scroll + current_page_virtual_row_offset;
-    if (page_row_position < 0) page_row_position = 0;
-    if (page_row_position >= rows_per_page) page_row_position = rows_per_page - 1;
-
-    gint delta_scroll = direction >= 0 ? rows_per_page : -rows_per_page;
-    gint new_scroll = app->book.preview_scroll + delta_scroll;
-    if (new_scroll < 0) new_scroll = 0;
-    if (new_scroll > last_page_scroll) new_scroll = last_page_scroll;
-
-    gint new_page_virtual_row_offset = app_book_preview_page_virtual_row_offset(&layout, new_scroll);
-    gint new_row = new_scroll + page_row_position - new_page_virtual_row_offset;
-    gint new_page_last_row = MIN(rows - 1, new_scroll + rows_per_page - 1);
-    if (new_row < new_scroll) new_row = new_scroll;
-    if (new_row > new_page_last_row) new_row = new_page_last_row;
-
-    if (current_col < 0) current_col = 0;
-    if (current_col >= cols) current_col = cols - 1;
-
-    gint new_index = new_row * cols + current_col;
-    gint row_start = new_row * cols;
-    gint row_end = MIN(app->book.page_count - 1, row_start + cols - 1);
-    if (new_index < row_start) new_index = row_start;
-    if (new_index > row_end) new_index = row_end;
-    if (new_index >= app->book.page_count) {
-        new_index = app->book.page_count - 1;
-    }
-
-    app->book.preview_scroll = new_scroll;
-    app->book.preview_selected = new_index;
-
+    app->book.preview_selected =
+        preview_layout_page_move(&layout, app->book.preview_selected, direction);
+    app_book_preview_adjust_scroll(app, &layout);
     if (app->book.preview_scroll != old_scroll) {
         app->needs_screen_clear = TRUE;
     }
@@ -639,13 +418,7 @@ ErrorCode app_book_preview_jump_to_page(PixelTermApp *app, gint page_index) {
     if (page_index >= app->book.page_count) page_index = app->book.page_count - 1;
 
     PreviewLayout layout = app_book_preview_calculate_layout(app);
-    gint cols = layout.cols > 0 ? layout.cols : 1;
-
-    gint row = page_index / cols;
-    gint new_scroll = app_book_preview_page_scroll_for_row(&layout, row);
-    gint last_page_scroll = app_book_preview_last_page_scroll(&layout);
-    if (new_scroll > last_page_scroll) new_scroll = last_page_scroll;
-    if (new_scroll < 0) new_scroll = 0;
+    gint new_scroll = preview_layout_page_start(&layout, page_index);
 
     gint old_scroll = app->book.preview_scroll;
     app->book.preview_selected = page_index;
@@ -684,22 +457,9 @@ ErrorCode app_book_preview_change_zoom(PixelTermApp *app, gint delta) {
     if (app->term_width <= 0) {
         return ERROR_NONE;
     }
-
-    gint usable_width = app->term_width;
-    if (app->book.preview_zoom <= 0) {
-        app->book.preview_zoom = usable_width / 4;
+    if (preview_change_zoom(app->term_width, app->term_width, delta, &app->book.preview_zoom)) {
+        app->needs_screen_clear = TRUE;
     }
-
-    gint current_cols = (gint)(usable_width / app->book.preview_zoom + 0.5f);
-    if (current_cols < 2) current_cols = 2;
-    gint new_cols = current_cols - delta;
-    if (new_cols < 2) new_cols = 2;
-    if (new_cols > usable_width) new_cols = usable_width;
-
-    app->book.preview_zoom = (gdouble)usable_width / new_cols;
-    if (app->book.preview_zoom < 1) app->book.preview_zoom = 1;
-
-    app->needs_screen_clear = TRUE;
     return ERROR_NONE;
 }
 
@@ -723,26 +483,9 @@ ErrorCode app_handle_mouse_click_book_preview(PixelTermApp *app,
     if (out_hit) *out_hit = FALSE;
 
     PreviewLayout layout = app_book_preview_calculate_layout(app);
-    gint start_row = app->book.preview_scroll;
-    gint end_row = MIN(layout.rows, start_row + layout.visible_rows);
-    gint vertical_offset = app_preview_compute_vertical_offset(app, &layout, start_row, end_row);
-    gint grid_top_y = layout.header_lines + 1 + vertical_offset;
-
-    if (mouse_y < grid_top_y) {
-        return ERROR_NONE;
-    }
-
-    gint col = (mouse_x - 1) / layout.cell_width;
-    gint row_in_visible = (mouse_y - grid_top_y) / layout.cell_height;
-    gint absolute_row = start_row + row_in_visible;
-
-    gint rows_drawn = MAX(0, end_row - start_row);
-    if (col < 0 || col >= layout.cols || row_in_visible < 0 || row_in_visible >= rows_drawn) {
-        return ERROR_NONE;
-    }
-
-    gint index = absolute_row * layout.cols + col;
-    if (index >= 0 && index < app->book.page_count) {
+    preview_layout_scroll_to(&layout, app->book.preview_scroll);
+    gint index = preview_layout_index_at(&layout, mouse_x, mouse_y);
+    if (index >= 0) {
         if (out_hit) *out_hit = TRUE;
         if (app->book.preview_selected != index) {
             app->book.preview_selected = index;
@@ -869,19 +612,11 @@ ErrorCode app_render_book_preview(PixelTermApp *app) {
         app_book_preview_render_page_indicator(app);
     }
 
-    gint start_row = app->book.preview_scroll;
-    gint end_row = MIN(layout.rows, start_row + layout.visible_rows);
-    gint vertical_offset = app_preview_compute_vertical_offset(app, &layout, start_row, end_row);
-    GridRenderContext grid_context = {
-        .layout = &layout,
-        .start_row = start_row,
-        .end_row = end_row,
-        .vertical_offset = vertical_offset,
-        .content_width = content_width,
-        .content_height = content_height,
-        .total_items = app->book.page_count,
-        .selected_index = app->book.preview_selected
-    };
+    preview_layout_scroll_to(&layout, app->book.preview_scroll);
+    GridRenderContext grid_context = {.layout = &layout,
+                                      .content_width = content_width,
+                                      .content_height = content_height,
+                                      .selected_index = app->book.preview_selected};
     BookPreviewRenderContext render_ctx = {
         .app = app,
         .renderer = renderer
@@ -954,14 +689,12 @@ ErrorCode app_render_book_preview_selection_change(PixelTermApp *app, gint old_i
         return app_render_book_preview(app);
     }
 
-    gint start_row = app->book.preview_scroll;
-    gint end_row = MIN(layout.rows, start_row + layout.visible_rows);
-    gint vertical_offset = app_preview_compute_vertical_offset(app, &layout, start_row, end_row);
+    preview_layout_scroll_to(&layout, app->book.preview_scroll);
 
     if (old_index != app->book.preview_selected) {
-        app_book_preview_clear_cell_border(app, &layout, old_index, start_row, vertical_offset);
+        app_book_preview_clear_cell_border(app, &layout, old_index);
     }
-    app_book_preview_draw_cell_border(app, &layout, app->book.preview_selected, start_row, vertical_offset);
+    app_book_preview_draw_cell_border(app, &layout, app->book.preview_selected);
     app_book_preview_render_page_indicator(app);
     app_book_preview_render_selected_info(app);
     if (app->book.jump_active) {

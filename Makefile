@@ -213,7 +213,7 @@ TEST_INPUT_LINK_OBJECTS = $(OBJDIR)/input.o $(OBJDIR)/input_dispatch_pending_cli
 		$(OBJDIR)/input_dispatch_delete.o $(OBJDIR)/input_dispatch_core.o \
 		$(OBJDIR)/input_dispatch_key_single.o $(OBJDIR)/input_dispatch_key_book.o \
 		$(OBJDIR)/input_dispatch_key_file_manager.o $(OBJDIR)/input_dispatch_mouse_modes.o
-TEST_APP_LINK_OBJECTS = $(OBJDIR)/app_mode.o $(OBJDIR)/app_preview_shared.o \
+TEST_APP_LINK_OBJECTS = $(OBJDIR)/app_mode.o $(OBJDIR)/app_preview_shared.o $(OBJDIR)/preview_layout.o \
 		$(OBJDIR)/app_single_render.o $(OBJDIR)/app_config_runtime.o $(OBJDIR)/app_cli.o \
 		$(OBJDIR)/book.o $(OBJDIR)/app_startup.o
 TEST_TERMINAL_LINK_OBJECTS = $(OBJDIR)/terminal_probe.o $(OBJDIR)/terminal_protocols.o \
@@ -223,8 +223,8 @@ TEST_LINK_OBJECTS = $(TEST_COMMON_LINK_OBJECTS) $(TEST_RENDER_LINK_OBJECTS) \
 		$(TEST_TERMINAL_LINK_OBJECTS)
 FILE_MANAGER_TEST_LINK_OBJECTS = $(TEST_COMMON_LINK_OBJECTS) $(OBJDIR)/app_core.o \
 		$(OBJDIR)/app_mode.o $(OBJDIR)/app_file_manager.o $(OBJDIR)/app_file_manager_render.o
-PREVIEW_GRID_TEST_LINK_OBJECTS = $(OBJDIR)/app_preview_grid.o $(OBJDIR)/ui_render_utils.o $(OBJDIR)/text_utils.o $(OBJDIR)/terminal_output.o
-BOOK_PREVIEW_TEST_LINK_OBJECTS = $(OBJDIR)/app_preview_book.o $(OBJDIR)/app_book_page_render.o $(OBJDIR)/terminal_output.o
+PREVIEW_GRID_TEST_LINK_OBJECTS = $(OBJDIR)/app_preview_grid.o $(OBJDIR)/preview_layout.o $(OBJDIR)/ui_render_utils.o $(OBJDIR)/text_utils.o $(OBJDIR)/terminal_output.o
+BOOK_PREVIEW_TEST_LINK_OBJECTS = $(OBJDIR)/app_preview_book.o $(OBJDIR)/preview_layout.o $(OBJDIR)/app_book_page_render.o $(OBJDIR)/terminal_output.o
 
 # Default target
 all: $(TARGET)

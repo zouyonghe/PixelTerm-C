@@ -414,7 +414,49 @@ static void test_ui_render_panel_tolerates_null_line_and_row_arrays(void) {
     g_free(output);
 }
 
+static void test_layout_last_page_coordinates(void) {
+    PreviewLayout layout = preview_layout_new(61, 30, 3, 3, 20, 11);
+    preview_layout_scroll_to(&layout, 2);
+    g_assert_cmpint(layout.cols, ==, 3);
+    g_assert_cmpint(layout.end_row, ==, 4);
+    gint x, y;
+    g_assert_false(preview_layout_cell_origin(&layout, 5, &x, &y));
+    for (gint i = 6; i < 11; i++) {
+        g_assert_true(preview_layout_cell_origin(&layout, i, &x, &y));
+        g_assert_cmpint(preview_layout_index_at(&layout, x, y), ==, i);
+        g_assert_cmpint(preview_layout_index_at(&layout, x + 19, y + 10), ==, i);
+    }
+    g_assert_false(preview_layout_cell_origin(&layout, 11, &x, &y));
+    g_assert_cmpint(preview_layout_index_at(&layout, 1, 4), ==, -1);
+    g_assert_cmpint(preview_layout_index_at(&layout, 1, 27), ==, -1);
+    layout = preview_layout_new(61, 10, 3, 3, 20, 3);
+    g_assert_cmpint(layout.cell_height, ==, 4);
+    g_assert_cmpint(layout.visible_rows, ==, 1);
+    g_assert_cmpint(preview_layout_index_at(&layout, 1, 7), ==, 0);
+    g_assert_cmpint(preview_layout_index_at(&layout, 1, 8), ==, -1);
+
+    /* Zero available viewport height draws no rows and keeps navigation safe. */
+    layout = preview_layout_new(61, 6, 3, 3, 20, 5);
+    g_assert_cmpint(layout.visible_rows, ==, 0);
+    g_assert_cmpint(layout.end_row, ==, layout.start_row);
+    g_assert_cmpint(preview_layout_index_at(&layout, 1, 4), ==, -1);
+    g_assert_cmpint(preview_layout_move(&layout, 0, 1, 0), ==, 3);
+
+    /* Narrow terminals keep at least two columns per cell when possible. */
+    layout = preview_layout_new(2, 20, 3, 3, 4, 4);
+    g_assert_cmpint(layout.cols, ==, 1);
+    g_assert_cmpint(layout.cell_width, ==, 2);
+
+    /* Zoom respects effective layout column cap and never stalls on integer division. */
+    gint zoom = 4;
+    g_assert_false(preview_change_zoom(16, 12, -1, &zoom));
+    zoom = 8;
+    g_assert_true(preview_change_zoom(80, 12, 1, &zoom));
+    g_assert_cmpint(preview_layout_new(80, 30, 3, 3, zoom, 20).cols, <, 10);
+}
+
 void register_preview_shared_tests(void) {
+    g_test_add_func("/preview_shared/layout/last_page", test_layout_last_page_coordinates);
     g_test_add_func("/preview_shared/draw_rendered_lines/centers_both_axes",
                     test_draw_rendered_lines_centers_both_axes);
     g_test_add_func("/preview_shared/draw_rendered_lines/trailing_newline_does_not_shift_center",

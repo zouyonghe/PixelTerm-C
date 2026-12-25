@@ -9,49 +9,6 @@ gint app_preview_bottom_reserved_lines(const PixelTermApp *app) {
     return 3;
 }
 
-gint app_preview_compute_vertical_offset(const PixelTermApp *app,
-                                         const PreviewLayout *layout,
-                                         gint start_row,
-                                         gint end_row) {
-    if (!app || !layout) {
-        return 0;
-    }
-    gint bottom_reserved = app_preview_bottom_reserved_lines(app);
-    gint available = app->term_height - layout->header_lines - bottom_reserved;
-    if (available < 0) {
-        available = 0;
-    }
-    gint rows_drawn = MAX(0, end_row - start_row);
-    gint grid_h = rows_drawn * layout->cell_height;
-    if (grid_h >= available) {
-        return 0;
-    }
-    return (available - grid_h) / 2;
-}
-
-gboolean app_grid_get_cell_origin(const PreviewLayout *layout,
-                                  gint index,
-                                  gint total_items,
-                                  gint start_row,
-                                  gint vertical_offset,
-                                  gint *cell_x,
-                                  gint *cell_y) {
-    if (!layout || !cell_x || !cell_y) {
-        return FALSE;
-    }
-    if (index < 0 || index >= total_items) {
-        return FALSE;
-    }
-    gint row = index / layout->cols;
-    gint col = index % layout->cols;
-    if (row < start_row || row >= start_row + layout->visible_rows) {
-        return FALSE;
-    }
-    *cell_x = col * layout->cell_width + 1;
-    *cell_y = layout->header_lines + vertical_offset + (row - start_row) * layout->cell_height + 1;
-    return TRUE;
-}
-
 void app_grid_clear_cell_border(const PreviewLayout *layout, gint cell_x, gint cell_y) {
     if (!layout) {
         return;
