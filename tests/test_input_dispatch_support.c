@@ -48,12 +48,11 @@ ErrorCode input_dispatch_test_video_seek(VideoPlayer *player, gint64 delta_ms) {
 
 gboolean app_book_use_double_page(const PixelTermApp *app) {
     (void)app;
-    return FALSE;
+    return g_input_dispatch_stub_state.book_use_double_page;
 }
 
 ErrorCode input_dispatch_book_change_page(PixelTermApp *app, gint delta) {
     (void)app;
-    (void)delta;
     g_input_dispatch_stub_state.book_change_page_calls++;
     g_input_dispatch_stub_state.last_book_change_page_delta = delta;
     return g_input_dispatch_stub_state.book_change_page_result;

@@ -129,16 +129,20 @@ static void test_pending_book_current_result(gconstpointer data) {
     g_assert_cmpint(app.input.file_manager_click.pending, ==, result == ERROR_OUTPUT_IO);
 }
 
-static void test_pending_book_right_click_goes_to_previous_page(void) {
+static void test_pending_book_right_click_goes_to_previous_page(gconstpointer data) {
+    gboolean double_page = GPOINTER_TO_INT(data) != 0;
     PixelTermApp app = {.mode = APP_MODE_BOOK};
     input_dispatch_test_reset_stubs();
+    g_input_dispatch_stub_state.book_use_double_page = double_page;
     app.input.single_click.pending = TRUE;
     app.input.single_click.pending_time = g_get_monotonic_time() - 500000;
     app.input.single_click.reverse = TRUE;
 
     g_assert_cmpint(input_dispatch_process_pending_clicks(&app), ==, ERROR_NONE);
     g_assert_cmpint(g_input_dispatch_stub_state.book_change_page_calls, ==, 1);
-    g_assert_cmpint(g_input_dispatch_stub_state.last_book_change_page_delta, ==, -1);
+    g_assert_cmpint(g_input_dispatch_stub_state.last_book_change_page_delta, ==,
+                    double_page ? -2 : -1);
+    g_assert_false(app.input.single_click.reverse);
 }
 
 static void test_pending_single_validation_clears_stale_clicks(void) {
@@ -163,8 +167,12 @@ void register_input_dispatch_pending_clicks_tests(void) {
     g_test_add_data_func("/input_dispatch_pending_clicks/book/current_output_error", GINT_TO_POINTER(ERROR_OUTPUT_IO), test_pending_book_current_result);
     g_test_add_data_func("/input_dispatch_pending_clicks/book/current_validation_error", GINT_TO_POINTER(ERROR_INVALID_IMAGE), test_pending_book_current_result);
     g_test_add_func("/input_dispatch_pending_clicks/single_click/output_failure_preserves_others", test_pending_single_output_failure_preserves_other_clicks);
-    g_test_add_func("/input_dispatch_pending_clicks/single_click/right_click_goes_previous", test_pending_single_right_click_goes_to_previous_image);
-    g_test_add_func("/input_dispatch_pending_clicks/book/right_click_goes_previous", test_pending_book_right_click_goes_to_previous_page);
+    g_test_add_func("/input_dispatch_pending_clicks/single_click/right_click_goes_previous",
+                    test_pending_single_right_click_goes_to_previous_image);
+    g_test_add_data_func("/input_dispatch_pending_clicks/book/right_click_goes_previous_single",
+                         GINT_TO_POINTER(0), test_pending_book_right_click_goes_to_previous_page);
+    g_test_add_data_func("/input_dispatch_pending_clicks/book/right_click_goes_previous_double",
+                         GINT_TO_POINTER(1), test_pending_book_right_click_goes_to_previous_page);
     g_test_add_func("/input_dispatch_pending_clicks/preview_click/validation_nonfatal", test_pending_preview_validation_remains_nonfatal);
     g_test_add_func("/input_dispatch_pending_clicks/preview_click/render_output_failure", test_pending_preview_render_output_failure);
     g_test_add_func("/input_dispatch_pending_clicks/preview_click/clears_when_mode_changes_without_hooks",

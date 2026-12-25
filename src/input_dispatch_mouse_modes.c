@@ -88,9 +88,14 @@ static ErrorCode image_adjust_zoom(PixelTermApp *app, gdouble delta) {
 }
 
 ErrorCode input_dispatch_handle_mouse_press_single(PixelTermApp *app, const InputEvent *event) {
+    if (!event ||
+        (event->mouse_button != MOUSE_BUTTON_LEFT && event->mouse_button != MOUSE_BUTTON_RIGHT)) {
+        return ERROR_NONE;
+    }
     if (event->mouse_button == MOUSE_BUTTON_LEFT && input_dispatch_current_is_video(app)) {
         ErrorCode result = input_dispatch_key_modes_toggle_video_playback(app);
         app->input.single_click.pending = FALSE;
+        app->input.single_click.reverse = FALSE;
         return result;
     }
     app->input.single_click.pending = TRUE;
@@ -117,6 +122,10 @@ ErrorCode input_dispatch_handle_mouse_press_file_manager(PixelTermApp *app,
 }
 
 ErrorCode input_dispatch_handle_mouse_press_book(PixelTermApp *app, const InputEvent *event) {
+    if (!event ||
+        (event->mouse_button != MOUSE_BUTTON_LEFT && event->mouse_button != MOUSE_BUTTON_RIGHT)) {
+        return ERROR_NONE;
+    }
     app->input.single_click.pending = TRUE;
     app->input.single_click.reverse = event->mouse_button == MOUSE_BUTTON_RIGHT;
     app->input.single_click.pending_time = g_get_monotonic_time();
@@ -125,8 +134,11 @@ ErrorCode input_dispatch_handle_mouse_press_book(PixelTermApp *app, const InputE
 
 ErrorCode input_dispatch_handle_mouse_double_click_single(PixelTermApp *app,
                                                           const InputEvent *event) {
-    (void)event;
+    if (event && event->mouse_button != MOUSE_BUTTON_LEFT) {
+        return ERROR_NONE;
+    }
     app->input.single_click.pending = FALSE;
+    app->input.single_click.reverse = FALSE;
 
     return app_enter_preview_and_render(app);
 }
@@ -184,8 +196,11 @@ ErrorCode input_dispatch_handle_mouse_double_click_file_manager(PixelTermApp *ap
 
 ErrorCode input_dispatch_handle_mouse_double_click_book(PixelTermApp *app,
                                                         const InputEvent *event) {
-    (void)event;
+    if (event && event->mouse_button != MOUSE_BUTTON_LEFT) {
+        return ERROR_NONE;
+    }
     app->input.single_click.pending = FALSE;
+    app->input.single_click.reverse = FALSE;
     ErrorCode result = app_enter_book_preview(app);
     if (result != ERROR_NONE)
         return result;
