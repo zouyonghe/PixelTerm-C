@@ -123,6 +123,7 @@ static void destroy_render_test_app(PixelTermApp *app) {
         return;
     }
 
+    app_reset_image_view(app);
     g_clear_pointer(&app->image_files, g_ptr_array_unref);
     app->image_files = NULL;
     app->total_images = 0;
@@ -888,7 +889,7 @@ static void test_async_render_falls_back_when_preload_finishes_without_cache(voi
     gint width, height;
     app_get_image_target_dimensions(&app, &width, &height);
     PreloadTask active = {.filepath = "still.png", .target_width = width, .target_height = height};
-    app.preloader->active_task = &active;
+    app.preloader->active_tasks[1] = &active;
     app.async.image_pending = TRUE;
     app.async.image_index = app.current_index;
     app.async.image_path = g_strdup(active.filepath);
@@ -897,7 +898,7 @@ static void test_async_render_falls_back_when_preload_finishes_without_cache(voi
     g_assert_true(app.async.image_pending);
     g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, 0);
 
-    app.preloader->active_task = NULL;
+    app.preloader->active_tasks[1] = NULL;
     runtime_process_async_render(&app);
     g_assert_false(app.async.image_pending);
     g_assert_cmpint(g_app_single_render_stub_state.renderer_render_file_calls, ==, 1);
