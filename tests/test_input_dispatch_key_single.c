@@ -584,13 +584,13 @@ static void test_video_right_coalesces_queued_repeats_and_preserves_next_event(v
     input_dispatch_key_single_set_video_seek_for_test(input_dispatch_test_video_seek);
     redirect_stdin_bytes(queued_input, sizeof(queued_input) - 1);
 
-    input_dispatch_handle_key_press_single(&app, &input_handler, &event);
+    g_assert_cmpint(input_dispatch_handle_key_press_single(&app, &input_handler, &event), ==,
+                    ERROR_NONE);
 
     g_assert_cmpint(app.current_index, ==, 1);
     g_assert_cmpint(g_input_dispatch_stub_state.previous_image_calls, ==, 0);
     g_assert_cmpint(g_input_dispatch_stub_state.next_image_calls, ==, 0);
     g_assert_cmpint(g_input_dispatch_stub_state.video_seek_calls, ==, 3);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     g_assert_cmpint(g_input_dispatch_stub_state.video_seek_total_delta_ms, ==, seek_step_ms * 3);
     g_assert_cmpint(g_input_dispatch_stub_state.last_video_seek_delta_ms, ==, seek_step_ms);
     g_assert_cmpint(input_get_event(&input_handler, &next_event), ==, ERROR_NONE);
@@ -615,8 +615,8 @@ static void test_video_seek_repeat_output_failure_is_not_replayed(void) {
     g_input_dispatch_stub_state.current_is_video = TRUE;
     input_dispatch_key_single_set_video_seek_for_test(seek_commits_then_fails_output);
     redirect_stdin_bytes(queued_input, sizeof(queued_input) - 1);
-    input_dispatch_handle_key_press_single(&app, &handler, &event);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
+    g_assert_cmpint(input_dispatch_handle_key_press_single(&app, &handler, &event), ==,
+                    ERROR_OUTPUT_IO);
     g_assert_cmpint(g_input_dispatch_stub_state.video_seek_calls, ==, 2);
     g_assert_cmpint(player.fallback_pts_ms, ==, 2 * input_dispatch_key_single_get_video_seek_step_ms_for_test());
     g_assert_cmpint(input_get_event(&handler, &next_event), ==, ERROR_NONE);
@@ -670,11 +670,11 @@ static void test_video_seek_output_failure_does_not_switch_media(void) {
     g_input_dispatch_stub_state.video_seek_result = ERROR_OUTPUT_IO;
     input_dispatch_key_single_set_video_seek_for_test(input_dispatch_test_video_seek);
     redirect_stdin_bytes("\033[C", 3);
-    input_dispatch_handle_key_press_single(&app, &handler, &event);
+    g_assert_cmpint(input_dispatch_handle_key_press_single(&app, &handler, &event), ==,
+                    ERROR_OUTPUT_IO);
     input_dispatch_key_single_set_video_seek_for_test(NULL);
     g_assert_cmpint(g_input_dispatch_stub_state.video_seek_calls, ==, 1);
     g_assert_cmpint(g_input_dispatch_stub_state.next_image_calls, ==, 0);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     InputEvent queued = {0};
     g_assert_cmpint(input_get_event(&handler, &queued), ==, ERROR_NONE);
     g_assert_cmpint(queued.key_code, ==, KEY_RIGHT);
@@ -729,7 +729,8 @@ static void test_protocol_clear_failure_after_stop_stays_stopped(void) {
     fflush(saved);
     stdout = stream;
     g_usleep(160000); /* Protocol keys share a debounce across dispatch calls. */
-    input_dispatch_handle_key_press_single(&app, NULL, &event);
+    g_assert_cmpint(input_dispatch_handle_key_press_single(&app, NULL, &event), ==,
+                    ERROR_OUTPUT_IO);
     gboolean playing = video_player_is_playing(player);
     g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_TEXT), ==,
                     force_text);
@@ -753,7 +754,6 @@ static void test_protocol_clear_failure_after_stop_stays_stopped(void) {
     g_assert_true(recovered);
     g_assert_cmpuint(recovered_length, ==, 2);
     g_assert_cmpmem(recovered_bytes, recovered_length, "\033\\", 2);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
 }
 
 static void test_video_scale_render_failure_stays_stopped(void) {
@@ -768,11 +768,10 @@ static void test_video_scale_render_failure_stays_stopped(void) {
     scale_render_calls = 0;
     scale_render_result = ERROR_OUTPUT_IO;
     resume_calls = 0;
-    spy_handle_key_press_single(&app, NULL, &event);
+    g_assert_cmpint(spy_handle_key_press_single(&app, NULL, &event), ==, ERROR_OUTPUT_IO);
     scale_render_result = ERROR_NONE;
     g_assert_cmpint(scale_render_calls, ==, 1);
     g_assert_cmpint(resume_calls, ==, 0);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     g_assert_false(video_player_is_playing(player));
     video_player_destroy(player);
 }
@@ -796,13 +795,12 @@ static void test_video_scale_stop_failure_aborts_redraw(void) {
     fflush(saved);
     stdout = stream;
     scale_render_calls = 0;
-    spy_handle_key_press_single(&app, NULL, &event);
+    g_assert_cmpint(spy_handle_key_press_single(&app, NULL, &event), ==, ERROR_OUTPUT_IO);
     stdout = recovery;
     g_assert_true(terminal_output_flush());
     fclose(stream);
     stdout = saved;
     fclose(recovery);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     g_assert_false(video_player_is_playing(player));
     g_assert_cmpint(scale_render_calls, ==, 0);
     g_assert_cmpfloat_with_epsilon(app.video_scale, 1.0, 0.0001);
@@ -826,7 +824,7 @@ static void test_video_fps_output_failure_is_recorded(void) {
     FILE *saved = stdout;
     fflush(saved);
     stdout = stream;
-    input_dispatch_key_modes_toggle_video_fps(&app);
+    g_assert_cmpint(input_dispatch_key_modes_toggle_video_fps(&app), ==, ERROR_OUTPUT_IO);
     stdout = recovery;
     g_assert_true(terminal_output_flush());
     fclose(stream);
@@ -835,7 +833,6 @@ static void test_video_fps_output_failure_is_recorded(void) {
     char bytes[8] = {0};
     size_t length = fread(bytes, 1, sizeof(bytes), recovery);
     fclose(recovery);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     g_assert_cmpmem(bytes, length, "\033\\", 2);
     video_player_destroy(player);
 }
@@ -864,13 +861,13 @@ static void test_protocol_redraw_failure_stays_stopped(void) {
     fflush(saved);
     stdout = stream;
     g_usleep(160000); /* Protocol keys share a debounce across dispatch calls. */
-    input_dispatch_handle_key_press_single(&app, NULL, &event);
+    g_assert_cmpint(input_dispatch_handle_key_press_single(&app, NULL, &event), ==,
+                    ERROR_OUTPUT_IO);
     stdout = recovery;
     g_assert_true(terminal_output_flush());
     fclose(stream);
     stdout = saved;
     fclose(recovery);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     g_assert_false(video_player_is_playing(player));
     g_assert_cmpint((player->renderer->config.profile.protocol == RENDER_PROTOCOL_TEXT), ==,
                     force_text);
@@ -893,8 +890,8 @@ static void test_protocol_resume_validation_is_nonfatal(void) {
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.current_is_video = TRUE;
     g_usleep(160000); /* Protocol keys share a debounce across dispatch calls. */
-    input_dispatch_handle_key_press_single(&app, NULL, &event);
-    g_assert_cmpint(app.last_error, ==, ERROR_NONE);
+    g_assert_cmpint(input_dispatch_handle_key_press_single(&app, NULL, &event), ==,
+                    ERROR_INVALID_IMAGE);
     g_assert_false(video_player_is_playing(player));
     video_player_destroy(player);
 }
@@ -910,10 +907,9 @@ static void test_protocol_resume_output_failure_is_recorded(void) {
     resume_calls = 0;
     resume_result = ERROR_OUTPUT_IO;
     g_usleep(160000);
-    spy_handle_key_press_single(&app, NULL, &event);
+    g_assert_cmpint(spy_handle_key_press_single(&app, NULL, &event), ==, ERROR_OUTPUT_IO);
     resume_result = ERROR_NONE;
     g_assert_cmpint(resume_calls, ==, 1);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     g_assert_false(video_player_is_playing(player));
     video_player_destroy(player);
 }
@@ -926,8 +922,8 @@ static void test_preview_entry_and_render_errors(gconstpointer data) {
     input_dispatch_test_reset_stubs();
     if (entry_failure) g_input_dispatch_stub_state.enter_preview_result = ERROR_OUTPUT_IO;
     else g_input_dispatch_stub_state.preview_render_result = ERROR_OUTPUT_IO;
-    input_dispatch_handle_key_press_single(&app, NULL, &event);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
+    g_assert_cmpint(input_dispatch_handle_key_press_single(&app, NULL, &event), ==,
+                    ERROR_OUTPUT_IO);
     g_assert_cmpint(g_input_dispatch_stub_state.preview_render_calls, ==, !entry_failure);
     g_assert_cmpint(app.mode, ==, APP_MODE_SINGLE);
     g_assert_cmpint(app.return_to_mode, ==, RETURN_MODE_PREVIEW_VIRTUAL);
@@ -945,11 +941,10 @@ static void test_protocol_stop_precedes_global_clear(gconstpointer data) {
     protocol_stop_calls = protocol_clear_calls = 0;
     protocol_stop_result = scenario == 1 ? ERROR_OUTPUT_IO : ERROR_NONE;
     protocol_order_spy_enabled = TRUE;
-    handle_video_protocol_toggle(&app);
+    g_assert_cmpint(handle_video_protocol_toggle(&app), ==, ERROR_OUTPUT_IO);
     protocol_order_spy_enabled = FALSE;
     g_assert_cmpint(protocol_stop_calls, ==, scenario == 2 ? 0 : 1);
     g_assert_cmpint(protocol_clear_calls, ==, scenario == 1 ? 0 : 1);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
     video_player_destroy(player);
 }
 
@@ -961,8 +956,8 @@ static void test_navigation_refresh_failure_preserves_queued_input(void) {
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.refresh_display_result = ERROR_OUTPUT_IO;
     input_unget_event(&handler, &queued);
-    input_dispatch_handle_key_press_single(&app, &handler, &event);
-    g_assert_cmpint(app.last_error, ==, ERROR_OUTPUT_IO);
+    g_assert_cmpint(input_dispatch_handle_key_press_single(&app, &handler, &event), ==,
+                    ERROR_OUTPUT_IO);
     g_assert_cmpint(g_input_dispatch_stub_state.refresh_display_calls, ==, 1);
     g_assert_cmpint(input_get_event(&handler, &queued), ==, ERROR_NONE);
     g_assert_cmpint(queued.key_code, ==, KEY_RIGHT);
@@ -973,9 +968,9 @@ static void test_navigation_bad_image_is_nonfatal(void) {
     InputEvent event = make_key_event(KEY_RIGHT);
     input_dispatch_test_reset_stubs();
     g_input_dispatch_stub_state.refresh_display_result = ERROR_INVALID_IMAGE;
-    input_dispatch_handle_key_press_single(&app, NULL, &event);
+    g_assert_cmpint(input_dispatch_handle_key_press_single(&app, NULL, &event), ==,
+                    ERROR_INVALID_IMAGE);
     g_assert_cmpint(g_input_dispatch_stub_state.refresh_display_calls, ==, 1);
-    g_assert_cmpint(app.last_error, ==, ERROR_NONE);
 }
 
 static void test_paused_graphics_protocol_cycle_preserves_frame(void) {
@@ -1002,13 +997,12 @@ static void test_paused_graphics_protocol_cycle_preserves_frame(void) {
     fflush(saved);
     stdout = stream;
     g_usleep(160000);
-    input_dispatch_handle_key_press_single(&app, NULL, &event);
+    g_assert_cmpint(input_dispatch_handle_key_press_single(&app, NULL, &event), ==, ERROR_NONE);
     stdout = recovery;
     g_assert_true(terminal_output_flush());
     fclose(stream);
     stdout = saved;
     fclose(recovery);
-    g_assert_cmpint(app.last_error, ==, ERROR_NONE);
     g_assert_true(player->renderer->config.profile.protocol == RENDER_PROTOCOL_ITERM2);
     g_assert_false(video_player_is_playing(player));
     g_assert_cmpint(writes, ==, 0);
@@ -1057,7 +1051,8 @@ static void test_paused_protocol_cycle_renders_frame(gconstpointer data) {
     FILE *saved = stdout;
     fflush(saved);
     stdout = stream;
-    spy_handle_key_press_single(&app, NULL, &event);
+    g_assert_cmpint(spy_handle_key_press_single(&app, NULL, &event), ==,
+                    output.fail_payload ? ERROR_OUTPUT_IO : ERROR_NONE);
     stdout = recovery;
     g_assert_true(terminal_output_flush());
     fclose(stream);
@@ -1068,7 +1063,6 @@ static void test_paused_protocol_cycle_renders_frame(gconstpointer data) {
         g_assert_nonnull(strstr(output.bytes->str, "\033P"));
         g_assert_nonnull(strstr(output.bytes->str, "#"));
     }
-    g_assert_cmpint(app.last_error, ==, output.fail_payload ? ERROR_OUTPUT_IO : ERROR_NONE);
     g_assert_true(player->renderer->config.profile.protocol == RENDER_PROTOCOL_SIXEL);
     g_assert_false(video_player_is_playing(player));
     g_assert_cmpuint(player->timer_id, ==, 0);
@@ -1114,14 +1108,14 @@ static void test_navigation_failure_does_not_refresh_or_advance_queue(void) {
     input_dispatch_key_single_set_video_seek_for_test(input_dispatch_test_video_seek);
     input_unget_event(&input_handler, &queued);
 
-    input_dispatch_handle_key_press_single(&app, &input_handler, &event);
+    g_assert_cmpint(input_dispatch_handle_key_press_single(&app, &input_handler, &event), ==,
+                    ERROR_INVALID_IMAGE);
 
     g_assert_cmpint(app.current_index, ==, 1);
     g_assert_cmpint(g_input_dispatch_stub_state.next_image_calls, ==, 1);
     g_assert_cmpint(g_input_dispatch_stub_state.refresh_display_calls, ==, 0);
     g_assert_false(app.suppress_full_clear);
     g_assert_false(app.async.render_request);
-    g_assert_cmpint(app.last_error, ==, ERROR_NONE);
     InputEvent preserved = {0};
     g_assert_cmpint(input_get_event(&input_handler, &preserved), ==, ERROR_NONE);
     g_assert_cmpint(preserved.key_code, ==, KEY_RIGHT);
