@@ -19,6 +19,7 @@ typedef struct {
     gint rowstride;
     gint64 pts_ms;
     guint generation;
+    gboolean known_opaque; /* Unknown and palette sources still require an alpha check. */
 } DecodedFrame;
 
 typedef struct {
@@ -85,6 +86,8 @@ typedef struct {
     gint fixed_frame_top_row;
     gboolean fixed_frame_valid;
     GPtrArray *last_frame_lines;
+    GString *last_frame_text; /* Owns the NUL-separated lines indexed above. */
+    gint last_frame_pad;
     gdouble io_avg_ms;
     gboolean io_avg_valid;
     gint64 last_present_us;
@@ -120,6 +123,7 @@ typedef struct {
     GQueue *frame_queue;
     GQueue *decode_queue;
     gint render_in_flight;
+    DecodedFrame *spare_frames[2]; /* Protected by queue_mutex; drained after worker joins. */
     /* Atomic stop flag read by decode/render workers. */
     gint worker_stop;
     gboolean render_workers_started;
