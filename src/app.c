@@ -1,7 +1,9 @@
 #include "app.h"
+
+#include "input_dispatch_core.h"
 #include "preload_control.h"
-#include "ui_render_utils.h"
 #include "text_utils.h"
+#include "ui_render_utils.h"
 
 static const gdouble k_book_spread_ratio = 1.0;
 static const gint k_book_spread_min_cols = 120;
@@ -234,19 +236,7 @@ ErrorCode app_render_by_mode(PixelTermApp *app) {
         return ERROR_MEMORY_ALLOC;
     }
 
-    if (app_is_book_preview_mode(app)) {
-        return app_render_book_preview(app);
-    }
-    if (app_is_book_mode(app)) {
-        return app_render_book_page(app);
-    }
-    if (app_is_preview_mode(app)) {
-        return app_render_preview_grid(app);
-    }
-    if (app_is_file_manager_mode(app)) {
-        return app_render_file_manager(app);
-    }
-    return app_refresh_display(app);
+    return input_dispatch_core_render_mode(app);
 }
 
 
