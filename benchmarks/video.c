@@ -1,0 +1,202 @@
+#include <libavutil/mem.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/resource.h>
+
+#include "renderer.h"
+#include "terminal_output.h"
+#include "video_player.h"
+#include "video_player_queue_internal.h"
+
+static gssize discard_write(gpointer data, const char *bytes, gsize length) {
+    (void)data;
+    (void)bytes;
+    return (gssize)length;
+}
+
+static gboolean discard_flush(gpointer data) {
+    (void)data;
+    return TRUE;
+}
+
+static const TerminalSink discard_sink = {.write = discard_write, .flush = discard_flush};
+
+static void print_rss(void) {
+    struct rusage usage;
+    if (getrusage(RUSAGE_SELF, &usage) == 0)
+        printf("rss=%ld ", usage.ru_maxrss);
+}
+
+static int benchmark_playback(const char *mode, const char *path) {
+    gboolean vivid = !strcmp(mode, "play-vivid");
+    terminal_output_set_sink(&discard_sink);
+    RenderProfile profile = {.protocol = RENDER_PROTOCOL_KITTY,
+                             .kitty_transfer = KITTY_TRANSFER_DIRECT,
+                             .gamma = 1,
+                             .work_factor = 9,
+                             .color_enhance = vivid ? COLOR_ENHANCE_VIVID : COLOR_ENHANCE_OFF};
+    VideoPlayer *player = video_player_new(&profile);
+    if (!player || !player->renderer) {
+        terminal_output_set_sink(NULL);
+        return 1;
+    }
+
+    player->renderer->config.max_width = 128;
+    player->renderer->config.max_height = 36;
+    if (video_player_load(player, path) != ERROR_NONE) {
+        video_player_destroy(player);
+        terminal_output_set_sink(NULL);
+        return 1;
+    }
+    video_player_set_render_area(player, 128, 36, 1, 36, 128, 36);
+    if (!vivid)
+        player->kitty_direct_image_id = 42;
+
+    gint64 start = g_get_monotonic_time();
+    if (video_player_play(player) != ERROR_NONE) {
+        video_player_destroy(player);
+        terminal_output_set_sink(NULL);
+        return 1;
+    }
+
+    guint32 checksums[24] = {0};
+    gboolean seen[24] = {FALSE};
+    guint frames = 0;
+    gint width = 0, height = 0;
+    for (;;) {
+        RenderedFrame *frame = video_player_queue_take_first(player);
+        g_mutex_lock(&player->queue_mutex);
+        g_mutex_lock(&player->state_mutex);
+        gboolean done = player->eof_pending && !player->render_in_flight &&
+                        g_queue_is_empty(player->decode_queue);
+        g_mutex_unlock(&player->state_mutex);
+        g_mutex_unlock(&player->queue_mutex);
+        if (done && !frame)
+            break;
+        if (!frame) {
+            if (g_get_monotonic_time() - start > 30000000) {
+                video_player_destroy(player);
+                terminal_output_set_sink(NULL);
+                return 1;
+            }
+            g_usleep(100);
+            continue;
+        }
+
+        gint index = (frame->pts_ms * 24 + 500) / 1000;
+        gboolean valid = index >= 0 && index < 24 && !seen[index] && frame->rendered &&
+                         frame->rendered->len && frame->pixel_mode == CHAFA_PIXEL_MODE_KITTY &&
+                         frame->rendered_width == 128 && frame->rendered_height == 36 &&
+                         strstr(frame->rendered->str, "s=1280,v=720") &&
+                         (!!frame->kitty_direct_image_id == !vivid);
+        if (!valid) {
+            video_frame_destroy(frame);
+            video_player_destroy(player);
+            terminal_output_set_sink(NULL);
+            return 1;
+        }
+        width = frame->rendered_width;
+        height = frame->rendered_height;
+        checksums[index] = (guint32)g_str_hash(frame->rendered->str);
+        seen[index] = TRUE;
+        frames++;
+        video_frame_destroy(frame);
+    }
+
+    gint64 elapsed = g_get_monotonic_time() - start;
+    gboolean valid = frames == G_N_ELEMENTS(checksums);
+    for (guint i = 0; i < G_N_ELEMENTS(checksums); i++)
+        valid = valid && seen[i];
+    video_player_destroy(player);
+    terminal_output_set_sink(NULL);
+    if (!valid)
+        return 1;
+
+    guint32 hash = 2166136261u;
+    for (guint i = 0; i < G_N_ELEMENTS(checksums); i++)
+        hash = (hash ^ checksums[i]) * 16777619u;
+    printf("ms=%.3f frames=%u cells=%dx%d mode=%s hash=%u ", elapsed / 1000.0, frames, width,
+           height, vivid ? "vivid" : "off", hash);
+    print_rss();
+    printf("\n");
+    return 0;
+}
+
+static int benchmark_thumbnail(const char *mode, const char *path) {
+    gboolean scaled = !strcmp(mode, "thumbnail-scaled");
+    RendererConfig config = {.max_width = 16,
+                             .max_height = 8,
+                             .preserve_aspect_ratio = TRUE,
+                             .color_space = CHAFA_COLOR_SPACE_RGB,
+                             .profile = {.protocol = RENDER_PROTOCOL_TEXT,
+                                         .work_factor = 6,
+                                         .text_symbol_mode = TEXT_SYMBOL_MODE_AUTO,
+                                         .gamma = 1.0},
+                             .dither_mode = CHAFA_DITHER_MODE_NONE,
+                             .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
+                             .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
+    ImageRenderer *renderer = renderer_create();
+    if (!renderer || renderer_initialize(renderer, &config) != ERROR_NONE ||
+        renderer_is_graphics_mode(renderer)) {
+        renderer_destroy(renderer);
+        return 1;
+    }
+
+    gint64 start = g_get_monotonic_time();
+    gint width = 0, height = 0, stride = 0, rendered_width = 0, rendered_height = 0;
+    guint8 *pixels = NULL;
+    gsize output_bytes = 0;
+    for (guint i = 0; i < 16; i++) {
+        ErrorCode error =
+            scaled ? video_player_get_first_frame_at_scale(path, 320, 320, &pixels, &width, &height,
+                                                           &stride)
+                   : video_player_get_first_frame(path, &pixels, &width, &height, &stride);
+        if (error != ERROR_NONE || !pixels || width <= 0 || height <= 0 || stride < width * 4 ||
+            pixels[(gsize)stride * (height - 1) + width * 4 - 1] != 255) {
+            av_free(pixels);
+            renderer_destroy(renderer);
+            return 1;
+        }
+        GString *text = renderer_render_image_data(renderer, pixels, width, height, stride, 4);
+        if (!text || !text->len || !g_utf8_validate(text->str, text->len, NULL)) {
+            if (text)
+                g_string_free(text, TRUE);
+            av_free(pixels);
+            renderer_destroy(renderer);
+            return 1;
+        }
+        renderer_get_rendered_dimensions(renderer, &rendered_width, &rendered_height);
+        if (rendered_width <= 0 || rendered_width > config.max_width || rendered_height <= 0 ||
+            rendered_height > config.max_height) {
+            g_string_free(text, TRUE);
+            av_free(pixels);
+            renderer_destroy(renderer);
+            return 1;
+        }
+        output_bytes += text->len;
+        g_string_free(text, TRUE);
+        av_free(pixels);
+        pixels = NULL;
+    }
+    gint64 elapsed = g_get_monotonic_time() - start;
+    renderer_destroy(renderer);
+    printf("ms=%.3f frames=16 rgba=%dx%d rgba_bytes=%zu cells=%dx%d mode=%s ", elapsed / 1000.0,
+           width, height, (gsize)stride * height, rendered_width, rendered_height,
+           scaled ? "scaled" : "full");
+    print_rss();
+    printf(" output_bytes=%zu\n", output_bytes);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 3 || (strcmp(argv[1], "play-off") && strcmp(argv[1], "play-vivid") &&
+                      strcmp(argv[1], "thumbnail-full") && strcmp(argv[1], "thumbnail-scaled"))) {
+        fprintf(
+            stderr,
+            "usage: video play-off|play-vivid|thumbnail-full|thumbnail-scaled /path/to/video\n");
+        return 2;
+    }
+    if (!strcmp(argv[1], "play-off") || !strcmp(argv[1], "play-vivid"))
+        return benchmark_playback(argv[1], argv[2]);
+    return benchmark_thumbnail(argv[1], argv[2]);
+}

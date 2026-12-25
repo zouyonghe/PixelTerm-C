@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Run a benchmark repeatedly, optionally alternating against a baseline binary."""
+
+import argparse
+import pathlib
+import statistics
+import subprocess
+import tempfile
+
+
+def parse_elapsed(stdout, command):
+    line = stdout.strip().splitlines()
+    if len(line) != 1 or not line[0].startswith("ms="):
+        raise RuntimeError(f"benchmark must print one key=value line: {command!r}: {stdout!r}")
+    fields = dict(part.split("=", 1) for part in line[0].split() if "=" in part)
+    try:
+        return float(fields["ms"])
+    except (KeyError, ValueError) as error:
+        raise RuntimeError(f"invalid ms field from {command!r}: {line[0]!r}") from error
+
+
+def run_once(command, setup_image, timeout):
+    with tempfile.TemporaryDirectory(prefix="pixelterm-bench-") as workdir:
+        if setup_image:
+            subprocess.run([command[0], "setup"], cwd=workdir, check=True, timeout=timeout,
+                           stdout=subprocess.DEVNULL)
+        result = subprocess.run(command, cwd=workdir, check=True, timeout=timeout, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return parse_elapsed(result.stdout, command)
+
+
+def summarize(values):
+    median = statistics.median(values)
+    mad = statistics.median(abs(value - median) for value in values)
+    return median, mad
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runs", type=int, default=7, help="measured processes per version")
+    parser.add_argument("--warmups", type=int, default=1, help="unreported processes per version")
+    parser.add_argument("--baseline", type=pathlib.Path, help="baseline benchmark binary")
+    parser.add_argument("--timeout", type=float, default=90, help="seconds per process")
+    parser.add_argument("command", nargs=argparse.REMAINDER,
+                        help="candidate binary and its arguments; put after --")
+    args = parser.parse_args()
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if args.runs < 1 or args.warmups < 0 or not command:
+        parser.error("runs must be positive; command is required after --")
+
+    command[0] = str(pathlib.Path(command[0]).expanduser().resolve())
+    if args.baseline:
+        baseline = [str(args.baseline.expanduser().resolve()), *command[1:]]
+        if not pathlib.Path(baseline[0]).is_file():
+            parser.error(f"baseline binary does not exist: {baseline[0]}")
+    else:
+        baseline = None
+    if not pathlib.Path(command[0]).is_file():
+        parser.error(f"candidate binary does not exist: {command[0]}")
+    setup_image = (pathlib.Path(command[0]).name == "image" and len(command) == 2 and
+                   command[1] != "setup")
+    if baseline and pathlib.Path(baseline[0]).name != pathlib.Path(command[0]).name:
+        parser.error("baseline and candidate binaries must use the same benchmark name")
+
+    variants = [("candidate", command)]
+    if baseline:
+        variants.insert(0, ("baseline", baseline))
+    values = {name: [] for name, _ in variants}
+    for name, executable in variants:
+        for _ in range(args.warmups):
+            run_once(executable, setup_image, args.timeout)
+
+    # Reverse the first-run order each round to reduce systematic drift.
+    for index in range(args.runs):
+        order = variants if index % 2 == 0 else list(reversed(variants))
+        for name, executable in order:
+            values[name].append(run_once(executable, setup_image, args.timeout))
+
+    label = pathlib.Path(command[0]).name + " " + " ".join(command[1:])
+    if baseline:
+        base_ms, base_mad = summarize(values["baseline"])
+        candidate_ms, candidate_mad = summarize(values["candidate"])
+        change = (candidate_ms / base_ms - 1.0) * 100.0
+        print(f"case={label} runs={args.runs} baseline_ms={base_ms:.3f} "
+              f"baseline_mad_ms={base_mad:.3f} candidate_ms={candidate_ms:.3f} "
+              f"candidate_mad_ms={candidate_mad:.3f} change_pct={change:+.2f}")
+    else:
+        median, mad = summarize(values["candidate"])
+        print(f"case={label} runs={args.runs} median_ms={median:.3f} mad_ms={mad:.3f}")
+
+
+if __name__ == "__main__":
+    main()
