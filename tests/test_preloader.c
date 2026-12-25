@@ -505,6 +505,9 @@ static void test_preloader_queue_clear_wakes_waiter(void) {
     g_assert_cmpint(preloader_clear_queue(preloader), ==, ERROR_NONE);
     char byte;
     g_assert_cmpint(read(descriptors[0], &byte, 1), ==, 1);
+    g_mutex_lock(&preloader->mutex);
+    g_assert_cmpuint(g_queue_get_length(preloader->task_queue), ==, 0);
+    g_mutex_unlock(&preloader->mutex);
     g_assert_false(preloader_has_pending_task(preloader, "queued.png", 10, 5));
     preloader_destroy(preloader);
     close(descriptors[0]);
