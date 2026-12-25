@@ -112,11 +112,6 @@ typedef struct {
 
 // Main application structure
 typedef struct {
-    // Chafa integration
-    ChafaCanvas *canvas;
-    ChafaCanvasConfig *canvas_config;
-    ChafaTermInfo *term_info;
-
     // File management
     GList *image_files;
     gchar *current_directory;
@@ -187,7 +182,6 @@ typedef struct {
 
     // Error handling
     ErrorCode last_error;
-    GError *gerror;
 
     // File manager state
     FileManagerState file_manager;
