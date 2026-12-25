@@ -10,6 +10,35 @@ on:
   workflow_dispatch:
 
 jobs:
+  clang-format:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6.0.2
+        with:
+          fetch-depth: 0
+
+      - name: Install clang-format
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-format
+
+      - name: Check formatting of changed C lines
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base=$(git merge-base "$BASE_SHA" HEAD)
+          set +e
+          output=$(git clang-format --diff "$base" HEAD --extensions c,h)
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$status" -ne 0 ]; then
+            echo "Formatting issues detected in changed C/header lines. Run 'git clang-format $base' to fix."
+            exit "$status"
+          fi
+
   cppcheck:
     runs-on: ubuntu-24.04
     steps:
