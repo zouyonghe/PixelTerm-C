@@ -83,7 +83,7 @@ static const gchar* file_manager_selected_path(PixelTermApp *app) {
 void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
                                                   InputHandler *input_handler,
                                                   const InputEvent *event) {
-    switch (event->key_code) {
+    switch ((gint)event->key_code) {
         case KEY_LEFT: {
             gint old_selected = app->file_manager.selected_entry;
             gint old_scroll = app->file_manager.scroll_offset;
