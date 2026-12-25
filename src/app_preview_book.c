@@ -635,7 +635,6 @@ ErrorCode app_book_preview_jump_to_page(PixelTermApp *app, gint page_index) {
 
     PreviewLayout layout = app_book_preview_calculate_layout(app);
     gint cols = layout.cols > 0 ? layout.cols : 1;
-    gint rows = layout.rows > 0 ? layout.rows : 1;
 
     gint row = page_index / cols;
     gint new_scroll = app_book_preview_page_scroll_for_row(&layout, row);

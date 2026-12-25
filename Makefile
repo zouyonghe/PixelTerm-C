@@ -33,7 +33,7 @@ else
   HARDENING_LDFLAGS ?=
 endif
 FORTIFY_LEVEL ?= 2
-CFLAGS = -Wall -Wextra -std=c11 $(OPTIMIZATION_CFLAGS) -Wno-sign-compare -Wno-unused-variable -Wno-unused-but-set-variable -DAPP_VERSION=\"$(VERSION)\"
+CFLAGS = -Wall -Wextra -std=c11 $(OPTIMIZATION_CFLAGS) -DAPP_VERSION=\"$(VERSION)\"
 DEBUG_CFLAGS = -g -DDEBUG -fsanitize=address
 DEPFLAGS = -MMD -MP
 # Prefer the locally installed Chafa when both system and /usr/local versions exist

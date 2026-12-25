@@ -415,7 +415,7 @@ ErrorCode input_get_event(InputHandler *handler, InputEvent *event) {
             if (next == '[' || next == 'O') {
                 // ANSI escape sequence or Application Cursor Keys
                 gchar buffer[32] = {0};
-                gint buf_idx = 0;
+                gsize buf_idx = 0;
                 gchar terminator = 0;
 
                 // Read the sequence until we hit a terminator
@@ -565,7 +565,7 @@ ErrorCode input_get_event(InputHandler *handler, InputEvent *event) {
                     // Parse the buffer as before
                     gint seq[3] = {0};
                     gint i = 0;
-                    for (gint j = 0; j < buf_idx && i < 3; j++) {
+                    for (gsize j = 0; j < buf_idx && i < 3; j++) {
                         if (buffer[j] != ';') {
                             seq[i++] = buffer[j];
                         }
