@@ -197,6 +197,7 @@ static void test_renderer_cache_roundtrip(void) {
     g_assert_cmpstr(cached->str, ==, "cached");
 
     renderer_cache_clear(renderer);
+    g_string_free(cached, TRUE);
     g_assert_null(renderer_cache_get(renderer, "path"));
 
     g_string_free(rendered, TRUE);
