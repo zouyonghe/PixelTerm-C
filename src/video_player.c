@@ -1040,7 +1040,7 @@ static void video_player_render_worker_refresh_layout(VideoPlayer *player,
 static void video_player_request_worker_stop(VideoPlayer *player) {
     g_mutex_lock(&player->queue_mutex);
     g_atomic_int_set(&player->worker_stop, TRUE);
-    g_cond_signal(&player->decode_idle_stop);
+    g_cond_broadcast(&player->decode_idle_stop);
     g_cond_broadcast(&player->frame_queue_has_space);
     g_cond_broadcast(&player->decode_queue_has_space);
     g_cond_broadcast(&player->decode_queue_has_items);
@@ -1541,7 +1541,12 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
 
     gint64 io_start_us = g_get_monotonic_time();
     gboolean output_success = output_error ? terminal_output_flush() : TRUE;
-    GString *output = g_string_sized_new(result->len + 512);
+    if (!player->render_output) {
+        player->render_output = g_string_sized_new(result->len + 512);
+    } else {
+        g_string_truncate(player->render_output, 0);
+    }
+    GString *output = player->render_output;
     g_string_append(output, "\033\\");
     if (!frame->kitty_direct_image_id) {
         output_success = video_player_clear_direct_kitty_image(player, FALSE) && output_success;
@@ -1699,7 +1704,6 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
 
 output_finished:;
     if (output_success) output_success = terminal_output_write(output->str, output->len);
-    g_string_free(output, TRUE);
     g_mutex_lock(&player->state_mutex);
     if (output_success) {
         player->last_frame_top_row = next_frame_top_row;
@@ -2359,6 +2363,7 @@ void video_player_destroy(VideoPlayer *player) {
     video_player_stop(player);
     video_player_clear_text_cache(player);
     video_player_clear_decode(player);
+    g_string_free(player->render_output, TRUE);
 
     g_free(player->filepath);
 

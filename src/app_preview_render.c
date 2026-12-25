@@ -170,6 +170,8 @@ void app_preview_render_cells(const GridRenderContext *context, PixelTermApp *ap
         app->preview_pending_zoom = app->preview.zoom;
         app->preview_pending_width = app->term_width;
         app->preview_pending_height = app->term_height;
+        app->preview_pending_total = app->total_images;
+        app->preview_pending_ui_hidden = app->ui_text_hidden;
     }
     grid_render_cells(context, app_preview_render_cell, &render_ctx);
 }
@@ -181,6 +183,9 @@ void app_process_preview_completions(PixelTermApp *app) {
         return;
     if (!app_is_preview_mode(app) || app->help_visible || !app->image_files ||
         app->image_files != app->preview_pending_files ||
+        app->total_images != app->preview_pending_total ||
+        (gint)app->image_files->len != app->preview_pending_total ||
+        app->ui_text_hidden != app->preview_pending_ui_hidden ||
         app->preview.scroll != app->preview_pending_scroll ||
         app->preview.zoom != app->preview_pending_zoom ||
         app->term_width != app->preview_pending_width ||
@@ -199,25 +204,32 @@ void app_process_preview_completions(PixelTermApp *app) {
     GridRenderContext grid = {&layout, w, h, app->preview.selected};
     PreviewGridRenderContext render = {.app = app};
     gboolean async = app->preload_enabled && preloader_can_notify(p);
-    guint keep = 0;
+    GArray *remaining = g_array_new(FALSE, FALSE, sizeof(PendingCell));
     for (guint i = 0; i < pending->len; i++) {
         PendingCell item = g_array_index(pending, PendingCell, i);
         gint idx = item.cell.index;
-        if ((guint)idx >= app->image_files->len)
+        if (idx < 0 || (guint)idx >= app->image_files->len)
             continue;
         const char *path = g_ptr_array_index(app->image_files, idx);
         if (async && !item.submitted) {
             item.submitted =
                 preloader_add_task(p, path, PRELOAD_VISIBLE_PRIORITY, w, h) == ERROR_NONE;
+            g_array_index(pending, PendingCell, i) = item;
         }
         if (async && (!item.submitted || preloader_has_pending_task(p, path, w, h))) {
-            g_array_index(pending, PendingCell, keep++) = item;
+            g_array_append_val(remaining, item);
             continue;
         }
         // Recheck cache and file signature; fall back once on failure or eviction.
         if (!render.renderer) {
             render.renderer = app_create_grid_renderer(app, w, h, NULL);
             if (!render.renderer) {
+                for (guint j = i; j < pending->len; j++) {
+                    PendingCell tail = g_array_index(pending, PendingCell, j);
+                    g_array_append_val(remaining, tail);
+                }
+                g_array_unref(p->preview_pending);
+                p->preview_pending = remaining;
                 app->needs_redraw = TRUE;
                 return;
             }
@@ -227,14 +239,18 @@ void app_process_preview_completions(PixelTermApp *app) {
         render.next_index = idx;
         app_preview_render_cell(&grid, &item.cell, &render);
     }
-    g_array_set_size(pending, keep);
     if (render.renderer) {
         renderer_destroy(render.renderer);
         if (!terminal_output_flush()) {
+            /* Retain pending cells so output recovery repaints them automatically. */
+            g_array_unref(remaining);
             app->needs_redraw = TRUE;
             app->needs_screen_clear = TRUE;
+            return;
         }
     }
+    g_array_unref(p->preview_pending);
+    p->preview_pending = remaining;
 }
 
 void app_preview_render_selected_filename(PixelTermApp *app) {

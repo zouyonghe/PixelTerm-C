@@ -287,6 +287,9 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
     if (!app_has_images(app)) {
         return ERROR_INVALID_IMAGE;
     }
+    if (app->preloader && app->preloader->preview_pending) {
+        g_array_set_size(app->preloader->preview_pending, 0);
+    }
     if (!terminal_output_ready(g_get_monotonic_time())) {
         app->needs_redraw = TRUE;
         app->needs_screen_clear = TRUE;
@@ -380,6 +383,9 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
     gboolean output_success = terminal_output_flush();
     renderer_destroy(renderer);
     if (!output_success) {
+        if (app->preloader && app->preloader->preview_pending) {
+            g_array_set_size(app->preloader->preview_pending, 0);
+        }
         app->needs_redraw = TRUE;
         app->needs_screen_clear = TRUE;
     }
@@ -395,6 +401,9 @@ ErrorCode app_render_preview_selection_change(PixelTermApp *app, gint old_index)
     }
     if (!app_has_images(app)) {
         return ERROR_INVALID_IMAGE;
+    }
+    if (app->preloader && app->preloader->preview_pending) {
+        g_array_set_size(app->preloader->preview_pending, 0);
     }
     if (!terminal_output_ready(g_get_monotonic_time())) {
         app->needs_redraw = TRUE;

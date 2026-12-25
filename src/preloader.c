@@ -502,14 +502,18 @@ gpointer preloader_worker_thread(gpointer data) {
 
         // Get next task
         PreloadTask *task = NULL;
-        guint slot = 0;
+        guint slot = PRELOAD_MAX_WORKERS;
         if (preloader->status == PRELOADER_ACTIVE &&
             preloader->enabled &&
             !g_queue_is_empty(preloader->task_queue)) {
             task = (PreloadTask*)g_queue_pop_head(preloader->task_queue);
-            while (preloader->active_tasks[slot])
-                slot++;
-            preloader->active_tasks[slot] = task;
+            for (guint i = 0; i < PRELOAD_MAX_WORKERS; i++) {
+                if (!preloader->active_tasks[i]) {
+                    slot = i;
+                    preloader->active_tasks[slot] = task;
+                    break;
+                }
+            }
         }
 
         g_mutex_unlock(&preloader->mutex);
@@ -549,7 +553,9 @@ gpointer preloader_worker_thread(gpointer data) {
             }
 
             g_mutex_lock(&preloader->mutex);
-            preloader->active_tasks[slot] = NULL;
+            if (slot < PRELOAD_MAX_WORKERS) {
+                preloader->active_tasks[slot] = NULL;
+            }
             g_mutex_unlock(&preloader->mutex);
             preloader_notify(preloader);
             g_free(task->filepath);
