@@ -94,6 +94,7 @@ ErrorCode input_dispatch_handle_mouse_press_single(PixelTermApp *app, const Inpu
         return result;
     }
     app->input.single_click.pending = TRUE;
+    app->input.single_click.reverse = event->mouse_button == MOUSE_BUTTON_RIGHT;
     app->input.single_click.pending_time = g_get_monotonic_time();
     return ERROR_NONE;
 }
@@ -116,8 +117,8 @@ ErrorCode input_dispatch_handle_mouse_press_file_manager(PixelTermApp *app,
 }
 
 ErrorCode input_dispatch_handle_mouse_press_book(PixelTermApp *app, const InputEvent *event) {
-    (void)event;
     app->input.single_click.pending = TRUE;
+    app->input.single_click.reverse = event->mouse_button == MOUSE_BUTTON_RIGHT;
     app->input.single_click.pending_time = g_get_monotonic_time();
     return ERROR_NONE;
 }

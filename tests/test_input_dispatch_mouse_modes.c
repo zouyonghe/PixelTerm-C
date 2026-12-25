@@ -62,9 +62,33 @@ static void test_preview_render_failure_preserves_navigation(void) {
     g_assert_cmpint(g_input_dispatch_stub_state.preview_render_calls, ==, 1);
 }
 
+static void test_single_right_click_records_reverse_navigation(void) {
+    PixelTermApp app = {.mode = APP_MODE_SINGLE};
+    InputEvent event = make_double_click_event(1, 1);
+    event.mouse_button = MOUSE_BUTTON_RIGHT;
+
+    g_assert_cmpint(input_dispatch_handle_mouse_press_single(&app, &event), ==, ERROR_NONE);
+    g_assert_true(app.input.single_click.pending);
+    g_assert_true(app.input.single_click.reverse);
+}
+
+static void test_book_right_click_records_reverse_navigation(void) {
+    PixelTermApp app = {.mode = APP_MODE_BOOK};
+    InputEvent event = make_double_click_event(1, 1);
+    event.mouse_button = MOUSE_BUTTON_RIGHT;
+
+    g_assert_cmpint(input_dispatch_handle_mouse_press_book(&app, &event), ==, ERROR_NONE);
+    g_assert_true(app.input.single_click.pending);
+    g_assert_true(app.input.single_click.reverse);
+}
+
 void register_input_dispatch_mouse_modes_tests(void) {
     g_test_add_func("/input_dispatch_mouse_modes/preview_render_failure_preserves_navigation",
                     test_preview_render_failure_preserves_navigation);
+    g_test_add_func("/input_dispatch_mouse_modes/single_right_click_records_reverse_navigation",
+                    test_single_right_click_records_reverse_navigation);
+    g_test_add_func("/input_dispatch_mouse_modes/book_right_click_records_reverse_navigation",
+                    test_book_right_click_records_reverse_navigation);
     g_test_add_func("/input_dispatch_mouse_modes/file_manager_double_click/rerenders_when_mode_stays_file_manager",
                     test_file_manager_double_click_rerenders_when_mode_stays_file_manager);
     g_test_add_func("/input_dispatch_mouse_modes/file_manager_double_click/skips_rerender_after_mode_change",

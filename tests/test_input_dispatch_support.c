@@ -55,6 +55,7 @@ ErrorCode input_dispatch_book_change_page(PixelTermApp *app, gint delta) {
     (void)app;
     (void)delta;
     g_input_dispatch_stub_state.book_change_page_calls++;
+    g_input_dispatch_stub_state.last_book_change_page_delta = delta;
     return g_input_dispatch_stub_state.book_change_page_result;
 }
 

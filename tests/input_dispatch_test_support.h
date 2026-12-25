@@ -21,6 +21,7 @@ typedef struct {
     gint display_image_info_calls;
     gint display_help_calls;
     gint book_change_page_calls;
+    gint last_book_change_page_delta;
     gint delete_calls;
     gint render_by_mode_calls;
     gboolean render_by_mode_preserved_pause;

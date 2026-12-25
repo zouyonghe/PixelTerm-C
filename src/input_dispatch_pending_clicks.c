@@ -21,12 +21,13 @@ ErrorCode input_dispatch_process_pending_clicks(PixelTermApp *app) {
         if (current_time - app->input.single_click.pending_time > INPUT_DOUBLE_CLICK_THRESHOLD_US) {
             app->input.single_click.pending = FALSE;
             if (app_is_book_mode(app)) {
-                gint page_step = app_book_use_double_page(app) ? 2 : 1;
+                gint page_step = (app_book_use_double_page(app) ? 2 : 1) *
+                                 (app->input.single_click.reverse ? -1 : 1);
                 result = input_dispatch_book_change_page(app, page_step);
                 if (result == ERROR_OUTPUT_IO)
                     return result;
             } else {
-                result = app_next_image(app);
+                result = app->input.single_click.reverse ? app_previous_image(app) : app_next_image(app);
                 if (result == ERROR_OUTPUT_IO)
                     return result;
                 if (result == ERROR_NONE && app->needs_redraw) {
