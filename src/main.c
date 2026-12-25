@@ -96,11 +96,11 @@ static gint event_loop_timeout_ms(PixelTermApp *app, InputHandler *input_handler
     return (gint)MIN((deadline - now_us - 1) / 1000 + 1, G_MAXINT);
 }
 
-static void event_loop_wait(PixelTermApp *app, InputHandler *input_handler, gboolean resize_pending,
-                            gint64 resize_deadline_us, gint64 output_blocked_since_us,
-                            gint64 now_us) {
+static ErrorCode event_loop_wait(PixelTermApp *app, InputHandler *input_handler,
+                                 gboolean resize_pending, gint64 resize_deadline_us,
+                                 gint64 output_blocked_since_us, gint64 now_us) {
     if (!app->running || input_handler->should_exit || g_terminate_requested)
-        return;
+        return ERROR_NONE;
     struct pollfd fds[3] = {
         {.fd = resize_pending && !output_blocked_since_us ? -1 : STDIN_FILENO, .events = POLLIN},
         {.fd = g_wakeup_pipe[0], .events = POLLIN},
@@ -115,10 +115,8 @@ static void event_loop_wait(PixelTermApp *app, InputHandler *input_handler, gboo
         /* Include GLib's wakeup fd: a decoder can advance an existing PTS deadline.
          * Leave dispatch to process_animations after the output gate. */
         GMainContext *context = g_main_context_default();
-        if (!g_main_context_acquire(context)) {
-            app->last_error = ERROR_THREAD_CREATE;
-            return;
-        }
+        if (!g_main_context_acquire(context))
+            return ERROR_THREAD_CREATE;
         gint priority, delay;
         g_main_context_prepare(context, &priority);
         gint capacity = 4;
@@ -145,17 +143,16 @@ static void event_loop_wait(PixelTermApp *app, InputHandler *input_handler, gboo
         result = poll(fds, G_N_ELEMENTS(fds), timeout);
     }
     if (result < 0) {
-        if (errno != EINTR)
-            app->last_error = ERROR_INPUT_EOF;
-        return;
+        return errno == EINTR ? ERROR_NONE : ERROR_INPUT_EOF;
     }
     if (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))
-        app->last_error = ERROR_INPUT_EOF;
+        return ERROR_INPUT_EOF;
     if (fds[1].revents & POLLIN) {
         char bytes[64];
         while (read(g_wakeup_pipe[0], bytes, sizeof(bytes)) > 0) {
         }
     }
+    return ERROR_NONE;
 }
 
 static ErrorCode run_application_cleanup(InputHandler *input_handler) {
@@ -277,9 +274,12 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
                 error = ERROR_OUTPUT_IO;
                 break;
             }
-            if (!input_has_pending_input(input_handler))
-                event_loop_wait(app, input_handler, resize_pending, resize_deadline_us,
-                                output_blocked_since_us, g_get_monotonic_time());
+            if (!input_has_pending_input(input_handler)) {
+                error = event_loop_wait(app, input_handler, resize_pending, resize_deadline_us,
+                                        output_blocked_since_us, g_get_monotonic_time());
+                if (error != ERROR_NONE)
+                    break;
+            }
             continue;
         }
         output_blocked_since_us = 0;
@@ -332,8 +332,10 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
 
         if (resize_pending) {
             if (g_get_monotonic_time() < resize_deadline_us) {
-                event_loop_wait(app, input_handler, resize_pending, resize_deadline_us,
-                                output_blocked_since_us, g_get_monotonic_time());
+                error = event_loop_wait(app, input_handler, resize_pending, resize_deadline_us,
+                                        output_blocked_since_us, g_get_monotonic_time());
+                if (error != ERROR_NONE)
+                    break;
                 continue;
             }
             resize_pending = FALSE;
@@ -388,8 +390,10 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
         }
 
         if (!input_has_pending_input(input_handler)) {
-            event_loop_wait(app, input_handler, resize_pending, resize_deadline_us,
-                            output_blocked_since_us, g_get_monotonic_time());
+            error = event_loop_wait(app, input_handler, resize_pending, resize_deadline_us,
+                                    output_blocked_since_us, g_get_monotonic_time());
+            if (error != ERROR_NONE)
+                break;
             continue;
         }
 
