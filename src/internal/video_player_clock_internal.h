@@ -7,8 +7,7 @@ gint video_player_frame_delay_from_rate(gint numerator, gint denominator);
 gint64 video_player_smooth_pts_ms(VideoPlayer *player, gint64 raw_pts_ms, gint frame_delay);
 
 void video_player_set_fallback_pts_ms(VideoPlayer *player, gint64 pts_ms);
-gint64 video_player_resolve_and_advance_fallback_pts_ms(VideoPlayer *player,
-                                                        gint64 raw_pts_ms,
+gint64 video_player_resolve_and_advance_fallback_pts_ms(VideoPlayer *player, gint64 raw_pts_ms,
                                                         gint frame_delay,
                                                         gint64 *next_fallback_pts_ms);
 gint64 video_player_current_position_ms(VideoPlayer *player);

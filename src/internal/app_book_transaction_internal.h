@@ -7,7 +7,8 @@
 static inline ErrorCode app_open_book_preview(PixelTermApp *app, const char *path) {
     PixelTermApp staged = {0};
     ErrorCode error = app_open_book(&staged, path);
-    if (error != ERROR_NONE) return error;
+    if (error != ERROR_NONE)
+        return error;
     BookState previous = app->book;
     gchar *directory = app->current_directory;
     ModeSnapshot mode = app_save_mode(app);
@@ -17,7 +18,8 @@ static inline ErrorCode app_open_book_preview(PixelTermApp *app, const char *pat
     staged.book = (BookState){0};
     staged.current_directory = NULL;
     error = app_enter_book_preview(app);
-    if (error == ERROR_NONE) error = app_render_book_preview(app);
+    if (error == ERROR_NONE)
+        error = app_render_book_preview(app);
     if (error != ERROR_NONE) {
         staged.book = app->book;
         staged.current_directory = app->current_directory;

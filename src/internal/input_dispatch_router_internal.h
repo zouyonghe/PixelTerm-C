@@ -4,8 +4,7 @@
 #include "app.h"
 #include "input.h"
 
-typedef void (*ModeKeyPressHandler)(PixelTermApp *app,
-                                    InputHandler *input_handler,
+typedef void (*ModeKeyPressHandler)(PixelTermApp *app, InputHandler *input_handler,
                                     const InputEvent *event);
 typedef void (*ModeMouseHandler)(PixelTermApp *app, const InputEvent *event);
 

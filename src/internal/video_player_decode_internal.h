@@ -1,9 +1,9 @@
 #ifndef VIDEO_PLAYER_DECODE_INTERNAL_H
 #define VIDEO_PLAYER_DECODE_INTERNAL_H
 
-#include "video_player.h"
-
 #include <stdint.h>
+
+#include "video_player.h"
 
 struct AVCodecContext;
 struct AVFormatContext;
@@ -25,26 +25,23 @@ void video_player_ffmpeg_init_once(void);
 
 /* Create sws context from codec context dimensions */
 struct SwsContext *video_player_create_sws_context(const struct AVCodecContext *codec_context,
-                                                    gint width,
-                                                    gint height);
+                                                   gint width, gint height);
 
 /* Allocate RGBA buffer into rgba_frame, set *rgba_buffer_out.
  * Returns buffer size on success, -1 on failure. */
-gint video_player_alloc_rgba_buffer(struct AVFrame *rgba_frame,
-                                     gint width,
-                                     gint height,
-                                     guint8 **rgba_buffer_out);
+gint video_player_alloc_rgba_buffer(struct AVFrame *rgba_frame, gint width, gint height,
+                                    guint8 **rgba_buffer_out);
 
 /* Clear / free all decoder resources on player */
 void video_player_clear_decode(VideoPlayer *player);
 
 /* Decoder utility functions */
 gboolean video_player_frame_buffer_size(gint height, gint rowstride, gsize *buffer_size_out);
-gboolean video_player_rgba_layout_within_limits(gint width, gint height, gint rowstride, gsize *buffer_size_out);
+gboolean video_player_rgba_layout_within_limits(gint width, gint height, gint rowstride,
+                                                gsize *buffer_size_out);
 gboolean video_player_dimensions_within_limits(gint width, gint height);
 gboolean video_player_io_should_interrupt(VideoPlayer *player);
-gboolean video_player_frame_layout_matches(const VideoPlayer *player,
-                                           const struct AVFrame *frame);
+gboolean video_player_frame_layout_matches(const VideoPlayer *player, const struct AVFrame *frame);
 gboolean video_player_convert_decoded_frame(VideoPlayer *player);
 
 /* Decode PTS rescaling (needs player->time_base from playback module) */

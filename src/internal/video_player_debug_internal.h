@@ -12,24 +12,13 @@ typedef enum {
 } VideoPlayerTestQueueKind;
 
 typedef void (*VideoPlayerQueueWaitHook)(void *user_data);
-typedef int (*VideoPlayerSeekHook)(struct AVFormatContext *format_context,
-                                   int stream_index,
-                                   int64_t timestamp,
-                                   int flags);
+typedef int (*VideoPlayerSeekHook)(struct AVFormatContext *format_context, int stream_index,
+                                   int64_t timestamp, int flags);
 
-void video_player_debug_log(VideoPlayer *player,
-                                   const gchar *event,
-                                   gint64 a,
-                                   gint64 b,
-                                   gint64 c,
-                                   gint64 d);
-void video_player_debug_log_snapshot(VideoPlayer *player,
-                                            const gchar *event,
-                                            gint64 a,
-                                            gint64 b,
-                                            gint64 c,
-                                            gint64 d,
-                                            guint backlog);
+void video_player_debug_log(VideoPlayer *player, const gchar *event, gint64 a, gint64 b, gint64 c,
+                            gint64 d);
+void video_player_debug_log_snapshot(VideoPlayer *player, const gchar *event, gint64 a, gint64 b,
+                                     gint64 c, gint64 d, guint backlog);
 
 gboolean video_player_debug_enabled(void);
 FILE *video_player_debug_get_stream(void);
@@ -38,19 +27,12 @@ gboolean video_player_debug_should_log_for_test(const gchar *event);
 gboolean video_player_debug_should_write(const gchar *event);
 void video_player_debug_reset_for_test(void);
 void video_player_debug_close_stream(void);
-void video_player_debug_write_log(const gchar *event,
-                                  gint64 a,
-                                  gint64 b,
-                                  gint64 c,
-                                  gint64 d,
-                                  guint backlog,
-                                  gint frame_delay,
-                                  gint slow_level);
+void video_player_debug_write_log(const gchar *event, gint64 a, gint64 b, gint64 c, gint64 d,
+                                  guint backlog, gint frame_delay, gint slow_level);
 
 void video_player_set_queue_wait_hook_for_test(VideoPlayer *player,
                                                VideoPlayerTestQueueKind queue_kind,
-                                               VideoPlayerQueueWaitHook hook,
-                                               void *user_data);
+                                               VideoPlayerQueueWaitHook hook, void *user_data);
 void video_player_notify_queue_wait_hook(VideoPlayer *player, VideoPlayerTestQueueKind queue_kind);
 
 void video_player_set_seek_hook_for_test(VideoPlayerSeekHook hook);
