@@ -25,12 +25,13 @@ static gchar *create_delete_test_gallery(PixelTermApp *app, gint count) {
     g_assert_nonnull(directory);
     app->current_directory = g_strdup(directory);
     app->total_images = count;
+    app->image_files = g_ptr_array_new_with_free_func(g_free);
     for (gint index = 0; index < count; index++) {
         gchar *name = g_strdup_printf("image-%d.png", index);
         gchar *path = g_build_filename(directory, name, NULL);
         g_assert_true(g_file_set_contents(path, "regular-image", -1, &error));
         g_assert_no_error(error);
-        app->image_files = g_list_append(app->image_files, path);
+        g_ptr_array_add(app->image_files, path);
         g_free(name);
     }
     return directory;
@@ -61,7 +62,7 @@ static void remove_delete_test_gallery(PixelTermApp *app, gchar *directory) {
     }
     g_dir_close(dir);
     g_rmdir(directory);
-    g_list_free_full(app->image_files, g_free);
+    g_clear_pointer(&app->image_files, g_ptr_array_unref);
     g_free(app->current_directory);
     g_free(directory);
 }
@@ -137,13 +138,14 @@ static void test_preview_delete_confirmation_captures_selected_image(void) {
     g_assert_cmpint(close(fixture), ==, 0);
     PixelTermApp app = {
         .mode = APP_MODE_PREVIEW,
-        .image_files = g_list_append(g_list_append(g_list_append(NULL, g_strdup("first.png")),
-                                                  g_strdup("current.png")),
-                                     selected),
+        .image_files = g_ptr_array_new_with_free_func(g_free),
         .current_directory = g_strdup("."),
         .current_index = 1,
         .total_images = 3,
     };
+    g_ptr_array_add(app.image_files, g_strdup("first.png"));
+    g_ptr_array_add(app.image_files, g_strdup("current.png"));
+    g_ptr_array_add(app.image_files, selected);
     app.preview.selected = 2;
     InputEvent arm = make_key_event((KeyCode)'r');
     InputEvent cancel = make_key_event(KEY_ESCAPE);
@@ -161,7 +163,7 @@ static void test_preview_delete_confirmation_captures_selected_image(void) {
     g_assert_cmpint(fstat(pinned, &st), ==, -1);
     g_assert_cmpint(errno, ==, EBADF);
 
-    g_list_free_full(app.image_files, g_free);
+    g_ptr_array_unref(app.image_files);
     g_free(app.current_directory);
 }
 
@@ -263,7 +265,7 @@ static void test_delete_request_executes_preview_delete_after_confirmation(void)
     g_free(expected_path);
     g_assert_true(input_dispatch_handle_delete_request(&app, &confirm));
     g_assert_cmpint(g_input_dispatch_stub_state.delete_calls, ==, 2);
-    g_assert_cmpuint(g_list_length(app.image_files), ==, 2);
+    g_assert_cmpuint(app.image_files->len, ==, 2);
     remove_delete_test_gallery(&app, directory);
 }
 
@@ -371,7 +373,7 @@ static void test_delete_request_rejects_unpinnable_target(void) {
     gchar *directory = create_delete_test_gallery(&app, 0);
     gchar *folder = g_build_filename(directory, "folder.png", NULL);
     g_assert_cmpint(g_mkdir(folder, 0700), ==, 0);
-    app.image_files = g_list_append(NULL, folder);
+    g_ptr_array_add(app.image_files, folder);
     app.total_images = 1;
     InputEvent arm = make_key_event((KeyCode)'r');
     InputEvent confirm = make_key_event((KeyCode)'y');
@@ -399,9 +401,10 @@ static void test_delete_request_rejects_unpinnable_target(void) {
     PixelTermApp missing = {
         .mode = APP_MODE_SINGLE,
         .current_directory = g_strdup(directory),
-        .image_files = g_list_append(NULL, g_build_filename(directory, "missing.png", NULL)),
+        .image_files = g_ptr_array_new_with_free_func(g_free),
         .total_images = 1,
     };
+    g_ptr_array_add(missing.image_files, g_build_filename(directory, "missing.png", NULL));
     sink.bytes = g_string_new(NULL);
     stream = test_output_stream(&sink, prompt_sink_write);
     g_assert_nonnull(stream);
@@ -415,7 +418,7 @@ static void test_delete_request_rejects_unpinnable_target(void) {
     fclose(stream);
     stdout = saved;
     g_string_free(sink.bytes, TRUE);
-    g_list_free_full(missing.image_files, g_free);
+    g_ptr_array_unref(missing.image_files);
     g_free(missing.current_directory);
     remove_delete_test_gallery(&app, directory);
 }
