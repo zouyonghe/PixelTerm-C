@@ -4,6 +4,23 @@
 #include <glib.h>
 #include <sys/types.h>
 
+/* Borrowed, synchronous byte sink. write returns the number consumed; zero or
+ * a negative result stops submission. A NULL flush means no buffering. */
+typedef struct {
+    gpointer data;
+    gssize (*write)(gpointer data, const char *bytes, gsize length);
+    gboolean (*flush)(gpointer data);
+} TerminalSink;
+
+/* Main-context only. Uses the current terminal_output session and its recovery rules. */
+TerminalSink terminal_sink_stdout(void);
+/* Appends to a caller-owned buffer, which must outlive the sink. */
+TerminalSink terminal_sink_gstring(GString *buffer);
+/* Write up to G_MAXSSIZE bytes, continuing short writes at the first unsent byte.
+ * An empty write is a no-op. FALSE may mean partial delivery; never replay. */
+gboolean terminal_sink_write(const TerminalSink *sink, const char *bytes, gsize length);
+gboolean terminal_sink_flush(const TerminalSink *sink);
+
 typedef enum {
     TERMINAL_OUTPUT_ONCE,
     TERMINAL_OUTPUT_RESTORE
