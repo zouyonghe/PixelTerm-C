@@ -7,137 +7,15 @@
 #include "terminal_output.h"
 
 static PreviewLayout app_preview_calculate_layout(PixelTermApp *app) {
-    PreviewLayout layout = {1, 1, app ? app->term_width : 80, 10, ui_preview_header_lines(app), 1};
-    if (!app || app->total_images <= 0) {
-        return layout;
-    }
-
-    const gint header_lines = ui_preview_header_lines(app);
-    gint usable_width = app->term_width > 0 ? app->term_width : 80;
-    gint bottom_reserved = app_preview_bottom_reserved_lines(app);
-    gint usable_height = app->term_height > header_lines + bottom_reserved
-                             ? app->term_height - header_lines - bottom_reserved
-                             : 6;
-
-    // If preview_zoom (target cell width) is uninitialized, default to ~30 chars/col
-    if (app->preview.zoom <= 0) {
+    if (app->preview.zoom <= 0)
         app->preview.zoom = 30;
-    }
-
-    // Calculate columns based on target width
-    gint cols = usable_width / app->preview.zoom;
-
-    // Enforce minimum of 2 columns as requested
-    if (cols < 2) cols = 2;
-
-    // Enforce reasonable minimum width per column (e.g. 4 chars) to prevent garbage
-    if (usable_width / cols < 4) {
-        cols = usable_width / 4;
-        if (cols < 2) cols = 2; // Priority to min 2 columns if width allows
-    }
-
-    gint cell_width = usable_width / cols;
-
-    // Determine cell height based on aspect ratio (approx 2:1 char aspect)
-    // We add 1 to compensate for the border padding (2 chars) which affects height proportionately more than width
-    // Target: (w-2)/(h-2) = 2  =>  w-2 = 2h-4  =>  2h = w+2  =>  h = w/2 + 1
-    gint cell_height = cell_width / 2 + 1;
-    if (cell_height < 4) cell_height = 4;
-
-    // Calculate rows
-    gint rows = (app->total_images + cols - 1) / cols;
-    if (rows < 1) rows = 1;
-
-    gint visible_rows = usable_height / cell_height;
-    if (visible_rows < 1) visible_rows = 1;
-
-    layout.cols = cols;
-    layout.rows = rows;
-    layout.cell_width = cell_width;
-    layout.cell_height = cell_height;
-    layout.header_lines = header_lines;
-    layout.visible_rows = visible_rows;
-    return layout;
-}
-
-static gint app_preview_rows_per_page(const PreviewLayout *layout) {
-    if (!layout || layout->visible_rows < 1) {
-        return 1;
-    }
-    return layout->visible_rows;
-}
-
-static gint app_preview_last_page_scroll(const PreviewLayout *layout) {
-    if (!layout || layout->rows <= 0) {
-        return 0;
-    }
-
-    gint rows_per_page = app_preview_rows_per_page(layout);
-    return ((layout->rows - 1) / rows_per_page) * rows_per_page;
-}
-
-static gint app_preview_page_scroll_for_row(const PreviewLayout *layout, gint row) {
-    if (!layout || layout->rows <= 0) {
-        return 0;
-    }
-
-    gint clamped_row = row;
-    if (clamped_row < 0) {
-        clamped_row = 0;
-    }
-    if (clamped_row >= layout->rows) {
-        clamped_row = layout->rows - 1;
-    }
-
-    gint rows_per_page = app_preview_rows_per_page(layout);
-    gint scroll = (clamped_row / rows_per_page) * rows_per_page;
-    gint last_page_scroll = app_preview_last_page_scroll(layout);
-    if (scroll > last_page_scroll) {
-        scroll = last_page_scroll;
-    }
-    return scroll;
-}
-
-static gint app_preview_page_virtual_row_offset(const PreviewLayout *layout, gint scroll) {
-    if (!layout || layout->rows <= 0) {
-        return 0;
-    }
-
-    gint rows_per_page = app_preview_rows_per_page(layout);
-    gint last_page_scroll = app_preview_last_page_scroll(layout);
-    if (scroll != last_page_scroll) {
-        return 0;
-    }
-
-    gint rows_on_page = layout->rows - scroll;
-    if (rows_on_page < 0) {
-        rows_on_page = 0;
-    }
-    if (rows_on_page >= rows_per_page) {
-        return 0;
-    }
-    return rows_per_page - rows_on_page;
+    return preview_layout_new(app->term_width, app->term_height, ui_preview_header_lines(app),
+                              app_preview_bottom_reserved_lines(app), app->preview.zoom,
+                              app->total_images);
 }
 
 static void app_preview_adjust_scroll(PixelTermApp *app, const PreviewLayout *layout) {
-    if (!app || !layout) {
-        return;
-    }
-
-    gint last_page_scroll = app_preview_last_page_scroll(layout);
-    if (app->preview.scroll > last_page_scroll) {
-        app->preview.scroll = last_page_scroll;
-    }
-    if (app->preview.scroll < 0) {
-        app->preview.scroll = 0;
-    }
-
-    if (layout->cols <= 0) {
-        return;
-    }
-
-    gint row = app->preview.selected / layout->cols;
-    app->preview.scroll = app_preview_page_scroll_for_row(layout, row);
+    app->preview.scroll = preview_layout_page_start(layout, app->preview.selected);
 }
 
 static const gchar *app_preview_get_filepath_at(const PixelTermApp *app, gint target_index) {
@@ -215,60 +93,9 @@ ErrorCode app_preview_move_selection(PixelTermApp *app, gint delta_row, gint del
 
     PreviewLayout layout = app_preview_calculate_layout(app);
     app_preview_normalize_state(app, &layout);
-    gint cols = layout.cols;
-    gint rows = layout.rows;
-    gint rows_per_page = app_preview_rows_per_page(&layout);
-    gint last_page_scroll = app_preview_last_page_scroll(&layout);
-
     gint old_scroll = app->preview.scroll;
-
-    gint row = app->preview.selected / cols;
-    gint col = app->preview.selected % cols;
-
-    // Page-aware movement: if moving past the visible window, jump by a full page and select first item
-    row += delta_row;
-    col += delta_col;
-
-    // Horizontal wrap within current row
-    if (delta_col < 0 && col < 0) {
-        col = cols - 1;
-    } else if (delta_col > 0 && col >= cols) {
-        col = 0;
-    }
-
-    // Wrap vertically across pages
-    if (delta_row > 0 && row >= rows) {
-        row = 0;
-        app->preview.scroll = 0;
-    } else if (delta_row < 0 && row < 0) {
-        row = rows - 1;
-        app->preview.scroll = last_page_scroll;
-    } else if (delta_row > 0 && row >= app->preview.scroll + layout.visible_rows) {
-        gint new_scroll = MIN(app->preview.scroll + rows_per_page, last_page_scroll);
-        app->preview.scroll = new_scroll;
-        row = new_scroll; // first row of next page, keep column
-    } else if (delta_row < 0 && row < app->preview.scroll) {
-        gint new_scroll = MAX(app->preview.scroll - rows_per_page, 0);
-        app->preview.scroll = new_scroll;
-        row = MIN(new_scroll + rows_per_page - 1, rows - 1); // last row of prev page, keep column
-    }
-
-    if (row < 0) row = 0;
-    if (row >= rows) row = rows - 1;
-    if (col < 0) col = 0;
-    if (col >= cols) col = cols - 1;
-
-    gint new_index = row * cols + col;
-    // Keep selection inside current row bounds when wrapping on incomplete rows
-    gint row_start = row * cols;
-    gint row_end = MIN(app->total_images - 1, row_start + cols - 1);
-    if (new_index < row_start) new_index = row_start;
-    if (new_index > row_end) new_index = row_end;
-    if (new_index >= app->total_images) {
-        new_index = app->total_images - 1;
-    }
-    app->preview.selected = new_index;
-
+    app->preview.selected =
+        preview_layout_move(&layout, app->preview.selected, delta_row, delta_col);
     app_preview_adjust_scroll(app, &layout);
     if (app->preview.scroll != old_scroll) {
         app->needs_screen_clear = TRUE;
@@ -290,58 +117,11 @@ ErrorCode app_preview_page_move(PixelTermApp *app, gint direction) {
 
     PreviewLayout layout = app_preview_calculate_layout(app);
     app_preview_normalize_state(app, &layout);
-    gint rows_per_page = app_preview_rows_per_page(&layout);
-    gint total_pages = (layout.rows + rows_per_page - 1) / rows_per_page;
-    if (total_pages <= 1) {
-        // Page scrolling is a no-op when everything fits on one page.
-        return ERROR_NONE;
-    }
-
-    gint old_selected = app->preview.selected;
     gint old_scroll = app->preview.scroll;
-    gint rows = layout.rows;
-    gint cols = layout.cols;
-    gint last_page_scroll = app_preview_last_page_scroll(&layout);
-
-    gint current_row = cols > 0 ? app->preview.selected / cols : 0;
-    gint current_col = cols > 0 ? app->preview.selected % cols : 0;
-    gint current_page_virtual_row_offset = app_preview_page_virtual_row_offset(&layout, app->preview.scroll);
-    // Keep the same row position across PgUp/PgDn. A short final page uses a
-    // virtual top-row offset so its real rows stay bottom-aligned within the page.
-    gint page_row_position = current_row - app->preview.scroll + current_page_virtual_row_offset;
-    if (page_row_position < 0) page_row_position = 0;
-    if (page_row_position >= rows_per_page) page_row_position = rows_per_page - 1;
-
-    gint delta_scroll = direction >= 0 ? rows_per_page : -rows_per_page;
-    gint new_scroll = app->preview.scroll + delta_scroll;
-    if (new_scroll < 0) new_scroll = 0;
-    if (new_scroll > last_page_scroll) new_scroll = last_page_scroll;
-
-    gint new_page_virtual_row_offset = app_preview_page_virtual_row_offset(&layout, new_scroll);
-    gint new_row = new_scroll + page_row_position - new_page_virtual_row_offset;
-    gint new_page_last_row = MIN(rows - 1, new_scroll + rows_per_page - 1);
-    if (new_row < new_scroll) new_row = new_scroll;
-    if (new_row > new_page_last_row) new_row = new_page_last_row;
-
-    if (current_col < 0) current_col = 0;
-    if (current_col >= cols) current_col = cols - 1;
-
-    gint new_index = new_row * cols + current_col;
-    gint row_start = new_row * cols;
-    gint row_end = MIN(app->total_images - 1, row_start + cols - 1);
-    if (new_index < row_start) new_index = row_start;
-    if (new_index > row_end) new_index = row_end;
-    if (new_index >= app->total_images) new_index = app->total_images - 1;
-    if (new_index < 0) new_index = 0;
-
-    app->preview.scroll = new_scroll;
-    app->preview.selected = new_index;
-
+    app->preview.selected = preview_layout_page_move(&layout, app->preview.selected, direction);
+    app_preview_adjust_scroll(app, &layout);
     if (app->preview.scroll != old_scroll) {
         app->needs_screen_clear = TRUE;
-    }
-    if (app->preview.selected == old_selected && app->preview.scroll == old_scroll) {
-        return ERROR_NONE;
     }
     return ERROR_NONE;
 }
@@ -356,40 +136,10 @@ ErrorCode app_preview_change_zoom(PixelTermApp *app, gint delta) {
     }
 
     gint usable_width = app->term_width > 0 ? app->term_width : 80;
-
-    // Initialize if needed (default to 4 columns)
-    if (app->preview.zoom <= 0) {
-        app->preview.zoom = usable_width / 4; // Start with 4 columns
-    }
-
-    // Calculate current implied columns with proper rounding
-    gint current_cols = (gint)(usable_width / app->preview.zoom + 0.5f);
-    if (current_cols < 2) current_cols = 2;
-    if (current_cols > 12) current_cols = 12;
-
-    // Apply delta to columns.
-    // +delta means Zoom In -> Larger Images -> Fewer Columns
-    // -delta means Zoom Out -> Smaller Images -> More Columns
-    gint new_cols = current_cols - delta;
-
-    // Apply limits
-    if (new_cols < 2) new_cols = 2;   // Minimum 2 columns
-    if (new_cols > 12) new_cols = 12; // Maximum 12 columns
-
-    // Check if we're already at limits and trying to go further
-    if (new_cols == current_cols) {
-        // Already at zoom limit, don't refresh
+    if (!preview_change_zoom(usable_width, 12, delta, &app->preview.zoom)) {
         return ERROR_NONE;
     }
-
-    // Update target width based on new column count
-    app->preview.zoom = (gdouble)usable_width / new_cols;
-    if (app->preview.zoom < 1) app->preview.zoom = 1;
-
-    // Mark for screen clear since layout changed
     app->needs_screen_clear = TRUE;
-
-    // Only refresh if zoom actually changed
     return app_render_preview_grid(app);
 }
 
@@ -412,32 +162,9 @@ ErrorCode app_handle_mouse_click_preview(PixelTermApp *app,
     if (out_hit) *out_hit = FALSE; // Default to no hit
 
     PreviewLayout layout = app_preview_calculate_layout(app);
-    gint start_row = app->preview.scroll;
-    gint end_row = MIN(layout.rows, start_row + layout.visible_rows);
-    gint vertical_offset = app_preview_compute_vertical_offset(app, &layout, start_row, end_row);
-    gint grid_top_y = layout.header_lines + 1 + vertical_offset;
-
-    // Check if click is in header area
-    if (mouse_y < grid_top_y) {
-        return ERROR_NONE; // Ignore clicks in header
-    }
-
-    // Calculate clicked cell position
-    gint col = (mouse_x - 1) / layout.cell_width;
-    gint row_in_visible = (mouse_y - grid_top_y) / layout.cell_height;
-    gint absolute_row = start_row + row_in_visible;
-
-    // Check bounds
-    gint rows_drawn = MAX(0, end_row - start_row);
-    if (col < 0 || col >= layout.cols || row_in_visible < 0 || row_in_visible >= rows_drawn) {
-        return ERROR_NONE; // Out of bounds
-    }
-
-    // Calculate image index
-    gint index = absolute_row * layout.cols + col;
-
-    // Check if index is valid
-    if (index >= 0 && index < app->total_images) {
+    preview_layout_scroll_to(&layout, app->preview.scroll);
+    gint index = preview_layout_index_at(&layout, mouse_x, mouse_y);
+    if (index >= 0) {
         if (out_hit) *out_hit = TRUE;
         if (app->preview.selected != index) { // Check if selection actually changed
             app->preview.selected = index;
@@ -615,20 +342,13 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
         ui_render_centered_row(3, app->term_width, page_text, NULL);
     }
 
-    gint start_row = app->preview.scroll;
-    gint end_row = MIN(layout.rows, start_row + layout.visible_rows);
-    gint vertical_offset = app_preview_compute_vertical_offset(app, &layout, start_row, end_row);
-    GridRenderContext grid_context = {
-        .layout = &layout,
-        .start_row = start_row,
-        .end_row = end_row,
-        .vertical_offset = vertical_offset,
-        .content_width = content_width,
-        .content_height = content_height,
-        .total_items = app->total_images,
-        .selected_index = app->preview.selected
-    };
-    app_preview_render_cells(&grid_context, app, renderer, start_row * layout.cols);
+    preview_layout_scroll_to(&layout, app->preview.scroll);
+    gint start_index = layout.start_row * layout.cols;
+    GridRenderContext grid_context = {.layout = &layout,
+                                      .content_width = content_width,
+                                      .content_height = content_height,
+                                      .selected_index = app->preview.selected};
+    app_preview_render_cells(&grid_context, app, renderer, start_index);
 
     app_preview_render_selected_filename(app);
 
@@ -688,14 +408,12 @@ ErrorCode app_render_preview_selection_change(PixelTermApp *app, gint old_index)
 
     app_preview_queue_preloads(app, &layout);
 
-    gint start_row = app->preview.scroll;
-    gint end_row = MIN(layout.rows, start_row + layout.visible_rows);
-    gint vertical_offset = app_preview_compute_vertical_offset(app, &layout, start_row, end_row);
+    preview_layout_scroll_to(&layout, app->preview.scroll);
 
     if (old_index != app->preview.selected) {
-        app_preview_clear_cell_border(app, &layout, old_index, start_row, vertical_offset);
+        app_preview_clear_cell_border(app, &layout, old_index);
     }
-    app_preview_draw_cell_border(app, &layout, app->preview.selected, start_row, vertical_offset);
+    app_preview_draw_cell_border(app, &layout, app->preview.selected);
     app_preview_render_selected_filename(app);
 
     ui_end_sync_update();

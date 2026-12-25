@@ -635,39 +635,18 @@ gint app_preview_bottom_reserved_lines(const PixelTermApp *app) {
     return 0;
 }
 
-void app_preview_clear_cell_border(const PixelTermApp *app,
-                                   const PreviewLayout *layout,
-                                   gint index,
-                                   gint start_row,
-                                   gint vertical_offset) {
+void app_preview_clear_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                   gint index) {
     (void)app;
     (void)layout;
     (void)index;
-    (void)start_row;
-    (void)vertical_offset;
 }
 
-gint app_preview_compute_vertical_offset(const PixelTermApp *app,
-                                         const PreviewLayout *layout,
-                                         gint start_row,
-                                         gint end_row) {
-    (void)app;
-    (void)layout;
-    (void)start_row;
-    (void)end_row;
-    return 0;
-}
-
-void app_preview_draw_cell_border(const PixelTermApp *app,
-                                  const PreviewLayout *layout,
-                                  gint index,
-                                  gint start_row,
-                                  gint vertical_offset) {
+void app_preview_draw_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                  gint index) {
     (void)app;
     (void)layout;
     (void)index;
-    (void)start_row;
-    (void)vertical_offset;
 }
 
 void app_preview_render_cells(const GridRenderContext *context, PixelTermApp *app,
@@ -751,8 +730,59 @@ ErrorCode video_player_stop(VideoPlayer *player) {
     return ERROR_NONE;
 }
 
+static void test_preview_viewport_boundary(void) {
+    PixelTermApp app;
+    gboolean hit, redraw;
+    init_preview_app(&app, 9, 40, 80, 63);
+    app.current_index = 2;
+    app.preview.selected = 5;
+    g_assert_cmpint(app_preview_move_selection(&app, 1, 0), ==, ERROR_NONE);
+    g_assert_cmpint(app.current_index, ==, 2);
+    g_assert_cmpint(app.preview.selected, ==, 7);
+    g_assert_cmpint(app.preview.scroll, ==, 3);
+    app_handle_mouse_click_preview(&app, 41, 32, &redraw, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_preview(&app, 1, 32, &redraw, &hit);
+    g_assert_true(hit);
+    g_assert_true(redraw);
+    g_assert_cmpint(app.preview.selected, ==, 8);
+    g_assert_cmpint(app.current_index, ==, 8);
+    app.term_width = 1;
+    app.preview.zoom = 0;
+    g_assert_cmpint(app_preview_change_zoom(&app, 0), ==, ERROR_NONE);
+    g_assert_cmpint(app.preview.zoom, ==, 1);
+    cleanup_preview_app(&app);
+}
+
+static void test_preview_hit_bounds(void) {
+    PixelTermApp app;
+    gboolean hit;
+    init_preview_app(&app, 3, 20, 41, 30);
+    app_handle_mouse_click_preview(&app, 0, 6, NULL, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_preview(&app, 21, 4, NULL, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_preview(&app, 21, 5, NULL, &hit);
+    g_assert_true(hit);
+    g_assert_cmpint(app.preview.selected, ==, 1);
+    app_handle_mouse_click_preview(&app, 41, 5, NULL, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_preview(&app, 21, 16, NULL, &hit);
+    g_assert_false(hit);
+    app.term_width = 1;
+    app_handle_mouse_click_preview(&app, 1, 15, NULL, &hit);
+    g_assert_true(hit);
+    cleanup_preview_app(&app);
+    init_preview_app(&app, 0, 20, 41, 30);
+    app_handle_mouse_click_preview(&app, 1, 15, NULL, &hit);
+    g_assert_false(hit);
+    cleanup_preview_app(&app);
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
+    g_test_add_func("/app_preview_grid/hit_bounds", test_preview_hit_bounds);
+    g_test_add_func("/app_preview_grid/viewport_boundary", test_preview_viewport_boundary);
     g_test_add_data_func("/app_preview_grid/transaction/success", GINT_TO_POINTER(0), test_preview_transaction);
     g_test_add_data_func("/app_preview_grid/transaction/renderer_failure", GINT_TO_POINTER(1), test_preview_transaction);
     g_test_add_data_func("/app_preview_grid/transaction/final_flush_failure", GINT_TO_POINTER(2), test_preview_transaction);

@@ -175,47 +175,29 @@ void app_preview_render_selected_filename(PixelTermApp *app) {
     g_free(base);
 }
 
-void app_preview_clear_cell_border(const PixelTermApp *app,
-                                   const PreviewLayout *layout,
-                                   gint index,
-                                   gint start_row,
-                                   gint vertical_offset) {
+void app_preview_clear_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                   gint index) {
     if (!app || !layout) {
         return;
     }
 
     gint cell_x = 0;
     gint cell_y = 0;
-    if (!app_grid_get_cell_origin(layout,
-                                  index,
-                                  app->total_images,
-                                  start_row,
-                                  vertical_offset,
-                                  &cell_x,
-                                  &cell_y)) {
+    if (!preview_layout_cell_origin(layout, index, &cell_x, &cell_y)) {
         return;
     }
     app_grid_clear_cell_border(layout, cell_x, cell_y);
 }
 
-void app_preview_draw_cell_border(const PixelTermApp *app,
-                                  const PreviewLayout *layout,
-                                  gint index,
-                                  gint start_row,
-                                  gint vertical_offset) {
+void app_preview_draw_cell_border(const PixelTermApp *app, const PreviewLayout *layout,
+                                  gint index) {
     if (!app || !layout) {
         return;
     }
 
     gint cell_x = 0;
     gint cell_y = 0;
-    if (!app_grid_get_cell_origin(layout,
-                                  index,
-                                  app->total_images,
-                                  start_row,
-                                  vertical_offset,
-                                  &cell_x,
-                                  &cell_y)) {
+    if (!preview_layout_cell_origin(layout, index, &cell_x, &cell_y)) {
         return;
     }
     const char *border_style = (app->return_to_mode == RETURN_MODE_PREVIEW_VIRTUAL)
