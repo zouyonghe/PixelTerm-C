@@ -9,12 +9,19 @@ curl --fail --location --retry 3 --output "${macports_pkg}" \
 echo "87b2e87ed7adc4aca947b42eb7ff991614cc0edfccb486237f2bbc75f28aae63  ${macports_pkg}" | shasum -a 256 -c -
 sudo installer -pkg "${macports_pkg}" -target /
 port=/opt/local/bin/port
-sudo "$port" -b install pkgconf
-# Universal archives are available when Intel-only archives lag behind.
-for dep in xz python314 cairo; do
-  sudo "$port" -b install "$dep" +universal
-done
-sudo "$port" -b install glib2 gdk-pixbuf2
+
+install_port() {
+  local dep
+  for dep in "$@"; do
+    # Prefer native x86_64 binary archives, fall back to +universal archives if
+    # x86_64 lags behind, and finally allow building missing ports from source.
+    sudo "$port" -b install "$dep" ||
+      sudo "$port" -b install "$dep" +universal ||
+      sudo "$port" install "$dep"
+  done
+}
+
+install_port pkgconf xz python314 cairo glib2 gdk-pixbuf2
 
 # Build only libchafa against the MacPorts libraries.
 curl --fail --location --retry 3 --output chafa-1.18.3.tar.xz \
@@ -28,7 +35,7 @@ tar -xJf chafa-1.18.3.tar.xz
   sudo make install
 )
 
-sudo "$port" -b install autoconf automake libtool meson nasm ninja clang-18
+install_port autoconf automake libtool meson nasm ninja clang-18
 sudo "$port" install dav1d libmodplug mpg123
 # FFmpeg's optional SVG decoder fails its configure probe on Intel runners.
 ffmpeg_portfile="$(sudo find /opt/local/var/macports/sources -path '*/multimedia/ffmpeg/Portfile' -print -quit)"
@@ -42,4 +49,4 @@ sudo /usr/bin/awk '!/^[[:space:]]*#/ && /--enable-librsvg/ {
   exit 1
 }' "$ffmpeg_portfile"
 sudo "$port" install ffmpeg
-sudo "$port" -b install mupdf
+install_port mupdf
