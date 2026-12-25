@@ -18,6 +18,7 @@
 #include "input.h"
 #include "input_dispatch.h"
 #include "media_utils.h"
+#include "preloader.h"
 #include "terminal_output.h"
 #include "terminal_probe.h"
 #include "text_utils.h"
@@ -73,9 +74,6 @@ static gint event_loop_timeout_ms(PixelTermApp *app, InputHandler *input_handler
     } else if (resize_pending) {
         deadline = MIN(deadline, resize_deadline_us);
     } else {
-        /* The preloader has no completion descriptor. Only retry while awaiting a task. */
-        if (app->async.image_pending && !app->delete_pending)
-            deadline = MIN(deadline, now_us + 10000);
         if (app->delete_pending && app->delete_deadline_us)
             deadline = MIN(deadline, app->delete_deadline_us);
         gint64 click_deadline = INPUT_DOUBLE_CLICK_THRESHOLD_US;
@@ -204,6 +202,9 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
         input_handler_destroy(input_handler);
         return error;
     }
+    app->event_wakeup_fd = g_wakeup_pipe[1];
+    if (app->preloader)
+        preloader_set_wakeup_fd(app->preloader, app->event_wakeup_fd);
 
     error = input_enable_raw_mode(input_handler);
     if (error != ERROR_NONE) {

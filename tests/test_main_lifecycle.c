@@ -690,7 +690,7 @@ static void test_loop_deadlines(void) {
     const gint64 now = G_TIME_SPAN_SECOND;
     g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, -1);
     app.async.image_pending = TRUE;
-    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, 10);
+    g_assert_cmpint(event_loop_timeout_ms(&app, &input, FALSE, 0, 0, now), ==, -1);
     app.delete_pending = TRUE;
     app.delete_deadline_us = now + 20000;
     app.input.preview_click.pending = TRUE;

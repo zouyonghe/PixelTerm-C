@@ -1,5 +1,19 @@
+#include <errno.h>
+#include <unistd.h>
+
 #include "preloader_cache_internal.h"
 #include "renderer.h"
+
+static void preloader_notify(ImagePreloader *preloader) {
+    g_mutex_lock(&preloader->mutex);
+    gint fd = preloader->wakeup_fd;
+    g_mutex_unlock(&preloader->mutex);
+    if (fd < 0)
+        return;
+    const char byte = 1;
+    while (write(fd, &byte, 1) < 0 && errno == EINTR) {
+    }
+}
 
 static void preloader_clear_queue_locked(ImagePreloader *preloader) {
     while (!g_queue_is_empty(preloader->task_queue)) {
@@ -24,6 +38,7 @@ ImagePreloader* preloader_create(void) {
     g_cond_init(&preloader->condition);
 
     preloader->status = PRELOADER_IDLE;
+    preloader->wakeup_fd = -1;
     preloader->enabled = TRUE;
     preloader->max_queue_size = PRELOAD_QUEUE_SIZE;
     preloader->profile = render_profile_default();
@@ -33,6 +48,14 @@ ImagePreloader* preloader_create(void) {
     preloader->term_height = 24;
 
     return preloader;
+}
+
+void preloader_set_wakeup_fd(ImagePreloader *preloader, gint fd) {
+    if (!preloader)
+        return;
+    g_mutex_lock(&preloader->mutex);
+    preloader->wakeup_fd = fd;
+    g_mutex_unlock(&preloader->mutex);
 }
 
 // Destroy preloader and free resources
@@ -313,6 +336,7 @@ ErrorCode preloader_clear_queue(ImagePreloader *preloader) {
     preloader_clear_queue_locked(preloader);
 
     g_mutex_unlock(&preloader->mutex);
+    preloader_notify(preloader);
 
     return ERROR_NONE;
 }
@@ -376,6 +400,7 @@ static void preloader_worker_start_failed(ImagePreloader *preloader) {
     preloader->status = PRELOADER_STOPPING;
     preloader_clear_queue_locked(preloader);
     g_mutex_unlock(&preloader->mutex);
+    preloader_notify(preloader);
 }
 
 // Worker thread function
@@ -489,6 +514,7 @@ gpointer preloader_worker_thread(gpointer data) {
             g_mutex_lock(&preloader->mutex);
             preloader->active_task = NULL;
             g_mutex_unlock(&preloader->mutex);
+            preloader_notify(preloader);
             g_free(task->filepath);
             g_free(task);
         }
