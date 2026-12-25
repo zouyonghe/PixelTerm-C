@@ -1,5 +1,3 @@
-#define _GNU_SOURCE
-
 #include "video_player.h"
 #include "video_player_clock_internal.h"
 #include "video_player_debug_internal.h"

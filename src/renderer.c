@@ -7,6 +7,12 @@
 #include "media_buffer.h"
 #include "pixbuf_utils.h"
 
+static void renderer_cache_add_unlocked(ImageRenderer *renderer,
+                                        const char *filepath,
+                                        GString *rendered);
+static GString *renderer_cache_get_unlocked(ImageRenderer *renderer, const char *filepath);
+static void renderer_cache_clear_unlocked(ImageRenderer *renderer);
+
 #if defined(CHAFA_MAJOR_VERSION) && defined(CHAFA_MINOR_VERSION)
 #define PIXELTERM_CHAFA_AT_LEAST(major, minor) \
     ((CHAFA_MAJOR_VERSION > (major)) || \
@@ -405,9 +411,7 @@ ErrorCode renderer_initialize(ImageRenderer *renderer, const RendererConfig *con
     renderer->canvas_symbol_tags = tags;
     renderer->canvas_config_dirty = FALSE;
     renderer->canvas_config_override = FALSE;
-    g_mutex_lock(&renderer->cache_mutex);
-    g_hash_table_remove_all(renderer->cache);
-    g_mutex_unlock(&renderer->cache_mutex);
+    renderer_cache_clear(renderer);
 
     return ERROR_NONE;
 }
@@ -422,7 +426,7 @@ G_GNUC_INTERNAL void renderer_set_canvas_config_for_test(ImageRenderer *renderer
     renderer->canvas_config = copy;
     renderer->canvas_config_dirty = TRUE;
     renderer->canvas_config_override = TRUE;
-    g_hash_table_remove_all(renderer->cache);
+    renderer_cache_clear_unlocked(renderer);
     g_mutex_unlock(&renderer->cache_mutex);
 }
 
@@ -434,8 +438,7 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
 
     // Check cache first
     g_mutex_lock(&renderer->cache_mutex);
-    GString *cached = renderer_cache_get(renderer, filepath);
-    if (cached) cached = g_string_new_len(cached->str, cached->len);
+    GString *cached = renderer_cache_get_unlocked(renderer, filepath);
     g_mutex_unlock(&renderer->cache_mutex);
 
     if (cached) {
@@ -460,10 +463,9 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
     gint n_channels = gdk_pixbuf_get_n_channels(pixbuf);
     guchar *pixels = gdk_pixbuf_get_pixels(pixbuf);
 
-    // Render the image
-    g_mutex_lock(&renderer->cache_mutex);
+    // Render the image. Cache locking is limited to cache access; rendering owns
+    // the renderer canvas and must not hold the cache mutex while it runs.
     GString *result = renderer_render_image_data(renderer, pixels, width, height, rowstride, n_channels);
-    g_mutex_unlock(&renderer->cache_mutex);
 
     g_object_unref(pixbuf);
 
@@ -520,7 +522,7 @@ GString* renderer_render_image_data(ImageRenderer *renderer,
     g_free(enhanced);
     g_free(adjusted);
 
-    // Generate output - use NULL for term_info to force generic ANSI output with RGB
+    // Generate output using detected terminal capabilities.
     GString *output = chafa_canvas_print(renderer->canvas, renderer->term_info);
 
     return output;
@@ -581,8 +583,9 @@ ErrorCode renderer_setup_canvas(ImageRenderer *renderer, gint width, gint height
     return ERROR_NONE;
 }
 
-// Add rendered image to cache
-void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *rendered) {
+static void renderer_cache_add_unlocked(ImageRenderer *renderer,
+                                        const char *filepath,
+                                        GString *rendered) {
     if (!renderer || !filepath || !rendered) {
         return;
     }
@@ -594,13 +597,42 @@ void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *
     g_hash_table_insert(renderer->cache, key, value);
 }
 
-// Get rendered image from cache
-GString* renderer_cache_get(ImageRenderer *renderer, const char *filepath) {
+static GString *renderer_cache_get_unlocked(ImageRenderer *renderer, const char *filepath) {
     if (!renderer || !filepath) {
         return NULL;
     }
 
-    return g_hash_table_lookup(renderer->cache, filepath);
+    GString *cached = g_hash_table_lookup(renderer->cache, filepath);
+    return cached ? g_string_new_len(cached->str, cached->len) : NULL;
+}
+
+static void renderer_cache_clear_unlocked(ImageRenderer *renderer) {
+    if (!renderer) {
+        return;
+    }
+
+    g_hash_table_remove_all(renderer->cache);
+}
+
+// Add rendered image to cache
+void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *rendered) {
+    if (!renderer) {
+        return;
+    }
+    g_mutex_lock(&renderer->cache_mutex);
+    renderer_cache_add_unlocked(renderer, filepath, rendered);
+    g_mutex_unlock(&renderer->cache_mutex);
+}
+
+// Get rendered image from cache
+GString *renderer_cache_get(ImageRenderer *renderer, const char *filepath) {
+    if (!renderer) {
+        return NULL;
+    }
+    g_mutex_lock(&renderer->cache_mutex);
+    GString *rendered = renderer_cache_get_unlocked(renderer, filepath);
+    g_mutex_unlock(&renderer->cache_mutex);
+    return rendered;
 }
 
 // Clear all cached images
@@ -608,8 +640,9 @@ void renderer_cache_clear(ImageRenderer *renderer) {
     if (!renderer) {
         return;
     }
-
-    g_hash_table_remove_all(renderer->cache);
+    g_mutex_lock(&renderer->cache_mutex);
+    renderer_cache_clear_unlocked(renderer);
+    g_mutex_unlock(&renderer->cache_mutex);
 }
 
 // Update terminal size information
@@ -718,7 +751,7 @@ ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
     renderer->cache_cell_aspect = aspect;
 
     if (width != renderer->config.max_width || height - 3 != renderer->config.max_height) invalidate_cache = TRUE;
-    if (!invalidate_cache && previous_term && g_hash_table_size(renderer->cache)) {
+    if (!invalidate_cache && previous_term) {
         for (gint seq = 0; seq < CHAFA_TERM_SEQ_MAX; seq++) {
             if (g_strcmp0(chafa_term_info_get_seq(previous_term, seq), chafa_term_info_get_seq(term_info, seq))) {
                 invalidate_cache = TRUE;
@@ -726,7 +759,9 @@ ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
             }
         }
     }
-    if (invalidate_cache) g_hash_table_remove_all(renderer->cache);
+    if (invalidate_cache) {
+        renderer_cache_clear_unlocked(renderer);
+    }
     if (previous_term) chafa_term_info_unref(previous_term);
     renderer->config.max_width = width;
     renderer->config.max_height = height - 3; // Leave space for UI

@@ -1,5 +1,3 @@
-#define _GNU_SOURCE
-#define _DARWIN_C_SOURCE
 #include "video_player.h"
 #include "terminal_output.h"
 #include "test_output_stream.h"

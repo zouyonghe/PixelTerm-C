@@ -1,5 +1,3 @@
-#define _GNU_SOURCE
-
 #include "app.h"
 #include "preload_control.h"
 #include "ui_render_utils.h"
@@ -179,19 +177,6 @@ void app_destroy(PixelTermApp *app) {
     app_close_book(app);
 
 
-    // Cleanup Chafa resources
-    if (app->canvas) {
-        chafa_canvas_unref(app->canvas);
-    }
-
-    if (app->canvas_config) {
-        chafa_canvas_config_unref(app->canvas_config);
-    }
-
-    if (app->term_info) {
-        chafa_term_info_unref(app->term_info);
-    }
-
     // Cleanup file list
     if (app->image_files) {
         g_list_free_full(app->image_files, (GDestroyNotify)g_free);
@@ -217,11 +202,6 @@ void app_destroy(PixelTermApp *app) {
     app_file_manager_clear_listing(app);
     g_free(app->async.image_path);
 
-    // Cleanup error
-    if (app->gerror) {
-        g_error_free(app->gerror);
-    }
-
     g_free(app);
 }
 
@@ -232,37 +212,8 @@ ErrorCode app_initialize(PixelTermApp *app, gboolean dither_enabled) {
     }
     app->dither_enabled = dither_enabled;
 
-    // Detect terminal capabilities
-    ChafaTermDb *term_db = chafa_term_db_get_default();
-    if (!term_db) {
-        return ERROR_CHAFA_INIT;
-    }
-
-    app->term_info = chafa_term_db_detect(term_db, NULL);
-    if (!app->term_info) {
-        return ERROR_CHAFA_INIT;
-    }
-
     // Get terminal dimensions
     get_terminal_size(&app->term_width, &app->term_height);
-
-    // Create canvas configuration
-    app->canvas_config = chafa_canvas_config_new();
-    if (!app->canvas_config) {
-        return ERROR_CHAFA_INIT;
-    }
-
-    // Configure canvas for optimal terminal display
-    chafa_canvas_config_set_geometry(app->canvas_config, app->term_width, app->term_height - 6);
-    chafa_canvas_config_set_canvas_mode(app->canvas_config, CHAFA_CANVAS_MODE_TRUECOLOR);
-    chafa_canvas_config_set_color_space(app->canvas_config, CHAFA_COLOR_SPACE_RGB);
-    chafa_canvas_config_set_pixel_mode(app->canvas_config, CHAFA_PIXEL_MODE_SYMBOLS);
-
-    // Create canvas
-    app->canvas = chafa_canvas_new(app->canvas_config);
-    if (!app->canvas) {
-        return ERROR_CHAFA_INIT;
-    }
 
     // Initialize GIF player
     app->gif_player = gif_player_new(app->render_work_factor, app->force_text, app->force_sixel,
