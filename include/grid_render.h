@@ -22,6 +22,11 @@ PreviewLayout preview_layout_new(gint width, gint height, gint header, gint foot
 void preview_layout_scroll_to(PreviewLayout *layout, gint start_row);
 gint preview_layout_index_at(const PreviewLayout *layout, gint x, gint y);
 gboolean preview_layout_cell_origin(const PreviewLayout *layout, gint index, gint *x, gint *y);
+gint preview_layout_page_start(const PreviewLayout *layout, gint selected);
+gint preview_layout_move(const PreviewLayout *layout, gint selected, gint delta_row,
+                         gint delta_col);
+gint preview_layout_page_move(const PreviewLayout *layout, gint selected, gint direction);
+gboolean preview_change_zoom(gint width, gint max_cols, gint delta, gint *zoom);
 
 typedef enum {
     GRID_RENDER_CONTINUE = 0,

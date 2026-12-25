@@ -711,6 +711,27 @@ static void test_book_page_frame_failure(gconstpointer data) {
     cleanup_book_preview_app(&app);
 }
 
+static void test_book_preview_viewport_boundary(void) {
+    PixelTermApp app;
+    gboolean hit, redraw;
+    init_book_preview_app(&app, 9, 40, 80, 63);
+    app.book.preview_selected = 5;
+    g_assert_cmpint(app_book_preview_move_selection(&app, 1, 0), ==, ERROR_NONE);
+    g_assert_cmpint(app.book.preview_selected, ==, 7);
+    g_assert_cmpint(app.book.preview_scroll, ==, 3);
+    app_handle_mouse_click_book_preview(&app, 41, 32, &redraw, &hit);
+    g_assert_false(hit);
+    app_handle_mouse_click_book_preview(&app, 1, 32, &redraw, &hit);
+    g_assert_true(hit);
+    g_assert_true(redraw);
+    g_assert_cmpint(app.book.preview_selected, ==, 8);
+    app.term_width = 1;
+    app.book.preview_zoom = 0;
+    g_assert_cmpint(app_book_preview_change_zoom(&app, 0), ==, ERROR_NONE);
+    g_assert_cmpint(app.book.preview_zoom, ==, 1);
+    cleanup_book_preview_app(&app);
+}
+
 static void test_book_preview_hit_bounds(void) {
     PixelTermApp app;
     gboolean hit;
@@ -739,6 +760,7 @@ static void test_book_preview_hit_bounds(void) {
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/app_book_preview/hit_bounds", test_book_preview_hit_bounds);
+    g_test_add_func("/app_book_preview/viewport_boundary", test_book_preview_viewport_boundary);
     g_test_add_data_func("/app_book_toc/output/begin_failure", GINT_TO_POINTER(8), test_book_page_frame_failure);
     g_test_add_data_func("/app_book_toc/output/clear_failure", GINT_TO_POINTER(9), test_book_page_frame_failure);
     g_test_add_data_func("/app_book_toc/output/final_failure", GINT_TO_POINTER(11), test_book_page_frame_failure);

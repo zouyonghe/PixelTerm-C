@@ -52,3 +52,66 @@ gboolean preview_layout_cell_origin(const PreviewLayout *layout, gint index, gin
     *y = layout->top_y + (row - layout->start_row) * layout->cell_height;
     return TRUE;
 }
+
+gint preview_layout_page_start(const PreviewLayout *layout, gint selected) {
+    if (!layout->total_items)
+        return 0;
+    gint row = CLAMP(selected, 0, layout->total_items - 1) / layout->cols;
+    return row - row % layout->visible_rows;
+}
+
+static gint index_in_row(const PreviewLayout *layout, gint row, gint col) {
+    gint start = row * layout->cols;
+    return start + MIN(col, layout->total_items - 1 - start);
+}
+
+gint preview_layout_move(const PreviewLayout *layout, gint selected, gint delta_row,
+                         gint delta_col) {
+    if (!layout->total_items)
+        return -1;
+    selected = CLAMP(selected, 0, layout->total_items - 1);
+    gint start = preview_layout_page_start(layout, selected);
+    gint64 row = (gint64)(selected / layout->cols) + delta_row;
+    gint64 col = (gint64)(selected % layout->cols) + delta_col;
+    if (col < 0)
+        col = layout->cols - 1;
+    else if (col >= layout->cols)
+        col = 0;
+    if (row < 0)
+        row = layout->rows - 1;
+    else if (row >= layout->rows)
+        row = 0;
+    else if (row < start)
+        row = start - 1;
+    else if (row - start >= layout->visible_rows)
+        row = start + layout->visible_rows;
+    return index_in_row(layout, row, col);
+}
+
+gint preview_layout_page_move(const PreviewLayout *layout, gint selected, gint direction) {
+    if (!layout->total_items)
+        return -1;
+    selected = CLAMP(selected, 0, layout->total_items - 1);
+    gint start = preview_layout_page_start(layout, selected);
+    gint last = preview_layout_page_start(layout, layout->total_items - 1);
+    if ((direction < 0 && !start) || (direction >= 0 && start == last))
+        return selected;
+    gint next = start + (direction < 0 ? -layout->visible_rows : layout->visible_rows);
+    // Anchor the selection to the bottom of a short final page on round trips.
+    gint end = MIN(layout->visible_rows, layout->rows - start) + start;
+    gint next_end = MIN(layout->visible_rows, layout->rows - next) + next;
+    gint from_end = end - selected / layout->cols;
+    return index_in_row(layout, MAX(next, next_end - from_end), selected % layout->cols);
+}
+
+gboolean preview_change_zoom(gint width, gint max_cols, gint delta, gint *zoom) {
+    if (*zoom <= 0)
+        *zoom = MAX(1, width / 4);
+    gint min_cols = MIN(2, max_cols);
+    gint current = CLAMP(width / *zoom, min_cols, max_cols);
+    gint cols = CLAMP((gint64)current - delta, min_cols, max_cols);
+    if (cols == current)
+        return FALSE;
+    *zoom = MAX(1, width / cols);
+    return TRUE;
+}
