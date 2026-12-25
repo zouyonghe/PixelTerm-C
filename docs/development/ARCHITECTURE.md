@@ -48,13 +48,13 @@ The Python version of PixelTerm suffers from several performance bottlenecks:
   - `src/input_dispatch_pending_clicks.c` for delayed single-click timeout handling across single/book, preview/book-preview, and file-manager modes.
   This keeps `src/input_dispatch_core.c` focused on routing and shared flow control.
 - Preview mode now splits state/navigation from render-only helpers:
-  - `src/app_preview_grid.c` owns layout, selection movement, selection cache hints, page movement, zoom, and preview hit-testing.
+  - `src/app_preview_grid.c` owns layout, selection movement, page movement, zoom, and preview hit-testing.
   - `src/app_preview_render.c` owns preview grid cell rendering, selection border repaint helpers, selected filename redraw, and preview info/status output.
-- List-navigation hot paths now use index+pointer hints instead of repeated head-based lookup:
-  - `FileManagerState.selected_link` / `selected_link_index`
-  - `PreviewState.selected_link` / `selected_link_index`
-  - `FileBrowser.current_index`
-  This reduces repeated linear random-access calls in high-frequency render/input paths.
+- Media and directory collections use owning `GPtrArray` instances with direct O(1) index lookups:
+  - `PixelTermApp.image_files` (elements freed via `g_free`)
+  - `FileManagerState.entries` (elements freed via `file_manager_entry_free`)
+  - `FileBrowser.image_files` (elements freed via `g_free`)
+  This replaces linked-list cursor hints with constant-time indexing across render, preview, preloader, and input hot paths.
 - Video playback internals now use focused internal seams:
   - `src/video_player_queue.c` owns decoded and rendered frame queues, capacity waits, generation checks and frame destruction. The player still schedules ticks, taking the state mutex while the queue mutex is held when advancing a deadline.
   - `include/video_player_clock_internal.h` / `src/video_player_clock.c` for current-position snapshots, fallback PTS tracking, and timing reset/paused-position restoration.
@@ -76,7 +76,7 @@ typedef struct {
     ChafaTermInfo *term_info;
 
     // Media list + navigation
-    GList *image_files;
+    GPtrArray *image_files;
     gchar *current_directory;
     gint current_index;
     gint total_images;

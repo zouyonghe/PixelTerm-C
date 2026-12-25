@@ -440,7 +440,9 @@ ErrorCode app_book_preview_scroll_pages(PixelTermApp *app, gint direction) {
 }
 
 const gchar *app_preview_get_selected_filepath(PixelTermApp *app) {
-    if (!app || app->preview.selected < 0 || app->preview.selected >= app->total_images) {
+    if (!app || !app->image_files || app->preview.selected < 0 ||
+        app->preview.selected >= app->total_images ||
+        (guint)app->preview.selected >= app->image_files->len) {
         return NULL;
     }
     return g_ptr_array_index(app->image_files, app->preview.selected);
