@@ -380,6 +380,16 @@ static void test_renderer_color_enhance_skips_short_pixel_formats(void) {
     g_assert_null(adjusted);
 }
 
+static void test_renderer_adjustments_apply_gamma_then_vivid_in_one_copy(void) {
+    const guint8 pixels[] = {64, 128, 192, 255};
+    const guint8 expected[] = {8, 65, 161, 255};
+    guint8 *adjusted = renderer_adjustments_copy_for_test(pixels, 1, 1, 4, 4, 2.0,
+                                                          COLOR_ENHANCE_VIVID);
+    g_assert_nonnull(adjusted);
+    g_assert_cmpmem(adjusted, sizeof(expected), expected, sizeof(expected));
+    g_free(adjusted);
+}
+
 static void test_renderer_validate_pixel_data_rejects_short_rowstride(void) {
     gsize buffer_size = 0;
 
@@ -538,6 +548,8 @@ void register_renderer_tests(void) {
                     test_renderer_color_enhance_unpadded_last_row);
     g_test_add_func("/renderer/color_enhance/skips_short_pixel_formats",
                     test_renderer_color_enhance_skips_short_pixel_formats);
+    g_test_add_func("/renderer/adjustments/gamma_then_vivid",
+                    test_renderer_adjustments_apply_gamma_then_vivid_in_one_copy);
     g_test_add_func("/renderer/validate_pixel_data/rejects_short_rowstride",
                     test_renderer_validate_pixel_data_rejects_short_rowstride);
     g_test_add_func("/renderer/validate_pixel_data/rejects_unsupported_channels",

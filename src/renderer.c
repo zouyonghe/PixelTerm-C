@@ -120,16 +120,6 @@ static RenderProtocol renderer_get_protocol(const ImageRenderer *renderer) {
     return renderer->config.profile.protocol;
 }
 
-static gboolean renderer_should_apply_gamma(const ImageRenderer *renderer) {
-    if (!renderer) {
-        return FALSE;
-    }
-    if (renderer->config.profile.gamma <= 0.0 || renderer->config.profile.gamma == 1.0) {
-        return FALSE;
-    }
-    return TRUE;
-}
-
 static gboolean renderer_validate_pixel_data(gint width,
                                              gint height,
                                              gint rowstride,
@@ -151,11 +141,29 @@ static gboolean renderer_validate_pixel_data(gint width,
     return media_buffer_validate_layout(width, height, rowstride, n_channels, 1, buffer_size_out);
 }
 
-static guint8 *renderer_apply_gamma_copy(const guint8 *pixel_data, gint width, gint height,
-                                          gint rowstride, gint n_channels, gdouble gamma) {
+static guint8 renderer_clamp_channel(double value) {
+    if (value < 0.0) {
+        return 0;
+    }
+    if (value > 255.0) {
+        return 255;
+    }
+    return (guint8)(value + 0.5);
+}
+
+static guint8 *renderer_apply_adjustments_copy(const guint8 *pixel_data,
+                                               gint width,
+                                               gint height,
+                                               gint rowstride,
+                                               gint n_channels,
+                                               gdouble gamma,
+                                               ColorEnhanceMode mode) {
     if (!pixel_data || width <= 0 || height <= 0 || rowstride <= 0 || n_channels < 3) {
         return NULL;
     }
+    gboolean apply_gamma = gamma > 0.0 && gamma != 1.0;
+    gboolean apply_vivid = mode == COLOR_ENHANCE_VIVID;
+    if (!apply_gamma && !apply_vivid) return NULL;
 
     gsize buffer_size = 0;
     if (!renderer_validate_pixel_data(width, height, rowstride, n_channels, &buffer_size)) {
@@ -168,65 +176,24 @@ static guint8 *renderer_apply_gamma_copy(const guint8 *pixel_data, gint width, g
     memcpy(adjusted, pixel_data, buffer_size);
 
     guint8 lut[256];
-    for (int i = 0; i < 256; i++) {
-        double normalized = (double)i / 255.0;
-        double corrected = pow(normalized, gamma);
-        int value = (int)(corrected * 255.0 + 0.5);
-        if (value < 0) value = 0;
-        if (value > 255) value = 255;
-        lut[i] = (guint8)value;
-    }
-
-    for (gint y = 0; y < height; y++) {
-        guint8 *row = adjusted + ((gsize)y * (gsize)rowstride);
-        for (gint x = 0; x < width; x++) {
-            guint8 *px = row + (gsize)x * (gsize)n_channels;
-            px[0] = lut[px[0]];
-            px[1] = lut[px[1]];
-            px[2] = lut[px[2]];
+    if (apply_gamma) {
+        for (int i = 0; i < 256; i++) {
+            double normalized = (double)i / 255.0;
+            int value = (int)(pow(normalized, gamma) * 255.0 + 0.5);
+            lut[i] = (guint8)CLAMP(value, 0, 255);
         }
     }
 
-    return adjusted;
-}
-
-static guint8 renderer_clamp_channel(double value) {
-    if (value < 0.0) {
-        return 0;
-    }
-    if (value > 255.0) {
-        return 255;
-    }
-    return (guint8)(value + 0.5);
-}
-
-static guint8 *renderer_apply_color_enhance_copy(const guint8 *pixel_data,
-                                                 gint width,
-                                                 gint height,
-                                                 gint rowstride,
-                                                 gint n_channels,
-                                                 ColorEnhanceMode mode) {
-    if (!pixel_data || width <= 0 || height <= 0 || rowstride <= 0 || n_channels < 3) {
-        return NULL;
-    }
-    if (mode == COLOR_ENHANCE_OFF) {
-        return NULL;
-    }
-
-    gsize buffer_size = 0;
-    if (!renderer_validate_pixel_data(width, height, rowstride, n_channels, &buffer_size)) {
-        return NULL;
-    }
-    guint8 *adjusted = g_malloc(buffer_size);
-    if (!adjusted) {
-        return NULL;
-    }
-    memcpy(adjusted, pixel_data, buffer_size);
-
     for (gint y = 0; y < height; y++) {
         guint8 *row = adjusted + ((gsize)y * (gsize)rowstride);
         for (gint x = 0; x < width; x++) {
             guint8 *px = row + (gsize)x * (gsize)n_channels;
+            if (apply_gamma) {
+                px[0] = lut[px[0]];
+                px[1] = lut[px[1]];
+                px[2] = lut[px[2]];
+            }
+            if (!apply_vivid) continue;
             double r = px[0];
             double g = px[1];
             double b = px[2];
@@ -241,6 +208,16 @@ static guint8 *renderer_apply_color_enhance_copy(const guint8 *pixel_data,
     return adjusted;
 }
 
+static guint8 *renderer_apply_color_enhance_copy(const guint8 *pixel_data,
+                                                 gint width,
+                                                 gint height,
+                                                 gint rowstride,
+                                                 gint n_channels,
+                                                 ColorEnhanceMode mode) {
+    return renderer_apply_adjustments_copy(pixel_data, width, height, rowstride, n_channels, 1.0,
+                                           mode);
+}
+
 guint8 *renderer_color_enhance_copy_for_test(const guint8 *pixel_data,
                                              gint width,
                                              gint height,
@@ -248,6 +225,17 @@ guint8 *renderer_color_enhance_copy_for_test(const guint8 *pixel_data,
                                              gint n_channels,
                                              ColorEnhanceMode mode) {
     return renderer_apply_color_enhance_copy(pixel_data, width, height, rowstride, n_channels, mode);
+}
+
+guint8 *renderer_adjustments_copy_for_test(const guint8 *pixel_data,
+                                           gint width,
+                                           gint height,
+                                           gint rowstride,
+                                           gint n_channels,
+                                           gdouble gamma,
+                                           ColorEnhanceMode mode) {
+    return renderer_apply_adjustments_copy(pixel_data, width, height, rowstride, n_channels, gamma,
+                                           mode);
 }
 
 gboolean renderer_validate_pixel_data_for_test(gint width,
@@ -507,27 +495,14 @@ GString* renderer_render_image_data(ImageRenderer *renderer,
         return NULL;
     }
 
-    const guint8 *pixels_to_draw = pixel_data;
-    guint8 *adjusted = NULL;
-    guint8 *enhanced = NULL;
-    if (renderer_should_apply_gamma(renderer)) {
-        adjusted = renderer_apply_gamma_copy(pixel_data, width, height, rowstride, n_channels,
-                                             renderer->config.profile.gamma);
-        if (adjusted) {
-            pixels_to_draw = adjusted;
-        }
-    }
-    enhanced =
-        renderer_apply_color_enhance_copy(pixels_to_draw, width, height, rowstride, n_channels,
-                                          renderer->config.profile.color_enhance);
-    if (enhanced) {
-        pixels_to_draw = enhanced;
-    }
+    guint8 *adjusted = renderer_apply_adjustments_copy(pixel_data, width, height, rowstride,
+                                                       n_channels, renderer->config.profile.gamma,
+                                                       renderer->config.profile.color_enhance);
+    const guint8 *pixels_to_draw = adjusted ? adjusted : pixel_data;
 
     // Draw pixels to canvas
     chafa_canvas_draw_all_pixels(renderer->canvas, pixel_type,
                                 pixels_to_draw, width, height, rowstride);
-    g_free(enhanced);
     g_free(adjusted);
 
     // Generate output using detected terminal capabilities.
