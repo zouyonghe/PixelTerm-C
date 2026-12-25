@@ -5,7 +5,7 @@
 void input_dispatch_handle_key_press_preview(PixelTermApp *app,
                                              InputHandler *input_handler,
                                              const InputEvent *event) {
-    switch (event->key_code) {
+    switch ((gint)event->key_code) {
         case KEY_LEFT:
         case (KeyCode)'h': {
             gint old_selected = app->preview.selected;

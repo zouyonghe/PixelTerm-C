@@ -1,4 +1,3 @@
-#define _GNU_SOURCE
 #include <glib.h>
 
 #include "input_dispatch.h"
@@ -209,7 +208,7 @@ static void process_animation_events(PixelTermApp *app) {
 static gboolean handle_key_press_common(PixelTermApp *app,
                                         InputHandler *input_handler,
                                         const InputEvent *event) {
-    switch (event->key_code) {
+    switch ((gint)event->key_code) {
         case KEY_ESCAPE:
             app->running = FALSE;
             input_handler->should_exit = TRUE;

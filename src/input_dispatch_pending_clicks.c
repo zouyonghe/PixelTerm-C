@@ -1,11 +1,10 @@
 #include "input_dispatch_pending_clicks_internal.h"
+#include "input.h"
 #include "input_dispatch_helpers.h"
 
 #include <glib.h>
 
 #include "input_dispatch_book_internal.h"
-
-static const gint64 k_click_threshold_us = 400000;
 
 void input_dispatch_process_pending_clicks(PixelTermApp *app) {
     if (!app) {
@@ -20,7 +19,7 @@ void input_dispatch_process_pending_clicks(PixelTermApp *app) {
     if (app->input.single_click.pending &&
         (app_is_single_mode(app) || app_is_book_mode(app))) {
         gint64 current_time = g_get_monotonic_time();
-        if (current_time - app->input.single_click.pending_time > k_click_threshold_us) {
+        if (current_time - app->input.single_click.pending_time > INPUT_DOUBLE_CLICK_THRESHOLD_US) {
             app->input.single_click.pending = FALSE;
             if (app_is_book_mode(app)) {
                 gint page_step = app_book_use_double_page(app) ? 2 : 1;
@@ -44,7 +43,7 @@ void input_dispatch_process_pending_clicks(PixelTermApp *app) {
     if (app->input.preview_click.pending &&
         (app_is_book_preview_mode(app) || app_is_preview_mode(app))) {
         gint64 current_time = g_get_monotonic_time();
-        if (current_time - app->input.preview_click.pending_time > k_click_threshold_us) {
+        if (current_time - app->input.preview_click.pending_time > INPUT_DOUBLE_CLICK_THRESHOLD_US) {
             app->input.preview_click.pending = FALSE;
             gboolean redraw_needed = FALSE;
             if (app_is_book_preview_mode(app)) {
@@ -85,7 +84,7 @@ void input_dispatch_process_pending_clicks(PixelTermApp *app) {
 
     if (app_is_file_manager_mode(app) && app->input.file_manager_click.pending) {
         gint64 current_time = g_get_monotonic_time();
-        if (current_time - app->input.file_manager_click.pending_time > k_click_threshold_us) {
+        if (current_time - app->input.file_manager_click.pending_time > INPUT_DOUBLE_CLICK_THRESHOLD_US) {
             app->input.file_manager_click.pending = FALSE;
             gint old_selected = app->file_manager.selected_entry;
             gint old_scroll = app->file_manager.scroll_offset;

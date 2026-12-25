@@ -138,7 +138,7 @@ static void handle_key_press_book_toc(PixelTermApp *app,
     gint old_selected = app->book.toc_selected;
     gint old_scroll = app->book.toc_scroll;
 
-    switch (event->key_code) {
+    switch ((gint)event->key_code) {
         case KEY_UP:
         case (KeyCode)'k':
             app_book_toc_move_selection(app, -1);
@@ -215,7 +215,7 @@ void input_dispatch_handle_key_press_book_preview(PixelTermApp *app,
     if (app && app->book.jump_active) {
         return;
     }
-    switch (event->key_code) {
+    switch ((gint)event->key_code) {
         case KEY_LEFT:
         case (KeyCode)'h': {
             gint old_selected = app->book.preview_selected;
@@ -348,7 +348,7 @@ void input_dispatch_handle_key_press_book(PixelTermApp *app,
         return;
     }
     gint page_step = app_book_use_double_page(app) ? 2 : 1;
-    switch (event->key_code) {
+    switch ((gint)event->key_code) {
         case KEY_LEFT:
         case (KeyCode)'h':
             if (input_dispatch_book_change_page(app, -1) == ERROR_OUTPUT_IO) break;

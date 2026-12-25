@@ -8,6 +8,9 @@
 #include "video_player.h"
 #include "book.h"
 
+#define APP_VIDEO_SCALE_MIN 0.3
+#define APP_VIDEO_SCALE_MAX 1.5
+
 typedef enum {
     RETURN_MODE_NONE = -1,
     RETURN_MODE_SINGLE = 0,
@@ -112,11 +115,6 @@ typedef struct {
 
 // Main application structure
 typedef struct {
-    // Chafa integration
-    ChafaCanvas *canvas;
-    ChafaCanvasConfig *canvas_config;
-    ChafaTermInfo *term_info;
-
     // File management
     GList *image_files;
     gchar *current_directory;
@@ -187,7 +185,6 @@ typedef struct {
 
     // Error handling
     ErrorCode last_error;
-    GError *gerror;
 
     // File manager state
     FileManagerState file_manager;
