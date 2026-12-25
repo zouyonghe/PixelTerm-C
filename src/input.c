@@ -672,6 +672,14 @@ finish_event: {
 }
 }
 
+/* Only a partial DCS pipe prefix can produce input without another byte. */
+gint64 input_replay_deadline_us(const InputHandler *handler) {
+    if (handler->control_prefix_pending != INPUT_PREFIX_DCS_PIPE ||
+        !handler->reply_idle_deadline_us)
+        return G_MAXINT64;
+    return MIN(handler->reply_idle_deadline_us, handler->reply_deadline_us);
+}
+
 // Check if there's pending input
 gboolean input_has_pending_input(InputHandler *handler) {
     if (!handler) {

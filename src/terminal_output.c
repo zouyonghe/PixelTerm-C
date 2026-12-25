@@ -317,6 +317,17 @@ gboolean terminal_output_ready(gint64 now_us) {
     return terminal_output_flush();
 }
 
+gint64 terminal_output_retry_deadline_us(void) {
+    gint64 deadline = next_cleanup_retry_us ? next_cleanup_retry_us : G_MAXINT64;
+    if (detached_fd >= 0 || !g_queue_is_empty(&retired_flags))
+        deadline = MIN(deadline, next_detached_retry_us);
+    return deadline;
+}
+
+gboolean terminal_output_chunk_pending(void) {
+    return pending_chunk != NULL;
+}
+
 gint64 terminal_output_chunk_progress_us(void) {
     return pending_chunk_progress_us;
 }

@@ -31,6 +31,8 @@ gboolean terminal_output_write_chunk(const char *bytes, gsize length);
 gboolean terminal_output_take_chunk_error(void);
 /* Monotonic timestamp of latest accepted chunk/progress; zero before any chunk. */
 gint64 terminal_output_chunk_progress_us(void);
+gint64 terminal_output_retry_deadline_us(void);
+gboolean terminal_output_chunk_pending(void);
 /* Internal main-owner transport: bounded write to an explicit descriptor,
  * independent of stdout sessions/queues. Returns exact progress or -1/errno.
  * Main owner only: callers must serialize all output on shared descriptors.

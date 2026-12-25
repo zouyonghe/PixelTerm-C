@@ -1,38 +1,161 @@
+#include <errno.h>
+#include <fcntl.h>
+#include <glib.h>
+#include <locale.h>
+#include <math.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <signal.h>
-#include <locale.h>
 #include <unistd.h>
-#include <math.h>
-
-#include <glib.h>
 
 #include "app.h"
-#include "app_startup.h"
 #include "app_cli.h"
 #include "app_config_runtime.h"
+#include "app_startup.h"
+#include "common.h"
 #include "input.h"
 #include "input_dispatch.h"
-#include "common.h"
-#include "terminal_output.h"
 #include "media_utils.h"
+#include "terminal_output.h"
 #include "terminal_probe.h"
-#include "ui_render_utils.h"
 #include "text_utils.h"
+#include "ui_render_utils.h"
 
 // Global application instance
 static PixelTermApp *g_app = NULL;
 static volatile sig_atomic_t g_terminate_requested = 0;
 static volatile sig_atomic_t g_last_signal = 0;
-static const useconds_t k_input_poll_sleep_us = 10000;
-static const useconds_t k_resize_sleep_us = 100000;
-
+static int g_wakeup_pipe[2] = {-1, -1};
 
 // Signal handler for graceful shutdown
 static void signal_handler(int sig) {
-    g_last_signal = sig;
-    g_terminate_requested = 1;
+    int saved_errno = errno;
+    if (sig != SIGWINCH) {
+        g_last_signal = sig;
+        g_terminate_requested = 1;
+    }
+    if (g_wakeup_pipe[1] >= 0) {
+        const char byte = 1;
+        /* A full pipe already guarantees a wakeup. */
+        while (write(g_wakeup_pipe[1], &byte, 1) < 0 && errno == EINTR) {
+        }
+    }
+    errno = saved_errno;
+}
+
+static gboolean wakeup_pipe_open(void) {
+    if (g_wakeup_pipe[0] >= 0)
+        return TRUE;
+    if (pipe(g_wakeup_pipe) != 0)
+        return FALSE;
+    for (gint i = 0; i < 2; i++) {
+        gint flags = fcntl(g_wakeup_pipe[i], F_GETFL);
+        gint fd_flags = fcntl(g_wakeup_pipe[i], F_GETFD);
+        if (flags < 0 || fd_flags < 0 || fcntl(g_wakeup_pipe[i], F_SETFL, flags | O_NONBLOCK) < 0 ||
+            fcntl(g_wakeup_pipe[i], F_SETFD, fd_flags | FD_CLOEXEC) < 0) {
+            close(g_wakeup_pipe[0]);
+            close(g_wakeup_pipe[1]);
+            g_wakeup_pipe[0] = g_wakeup_pipe[1] = -1;
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static gint event_loop_timeout_ms(PixelTermApp *app, InputHandler *input_handler,
+                                  gboolean resize_pending, gint64 resize_deadline_us,
+                                  gint64 output_blocked_since_us, gint64 now_us) {
+    gint64 deadline = terminal_output_retry_deadline_us();
+    if (output_blocked_since_us) {
+        deadline = MIN(deadline, output_blocked_since_us + 2 * G_TIME_SPAN_SECOND);
+    } else if (resize_pending) {
+        deadline = MIN(deadline, resize_deadline_us);
+    } else {
+        /* The preloader has no completion descriptor. Only retry while awaiting a task. */
+        if (app->async.image_pending && !app->delete_pending)
+            deadline = MIN(deadline, now_us + 10000);
+        if (app->delete_pending && app->delete_deadline_us)
+            deadline = MIN(deadline, app->delete_deadline_us);
+        gint64 click_deadline = INPUT_DOUBLE_CLICK_THRESHOLD_US;
+        if (app->input.single_click.pending)
+            deadline = MIN(deadline, app->input.single_click.pending_time + click_deadline + 1);
+        if (app->input.preview_click.pending)
+            deadline = MIN(deadline, app->input.preview_click.pending_time + click_deadline + 1);
+        if (app->input.file_manager_click.pending)
+            deadline =
+                MIN(deadline, app->input.file_manager_click.pending_time + click_deadline + 1);
+    }
+    if (!resize_pending || output_blocked_since_us)
+        deadline = MIN(deadline, input_replay_deadline_us(input_handler));
+    if (deadline == G_MAXINT64)
+        return -1;
+    if (deadline <= now_us)
+        return 0;
+    return (gint)MIN((deadline - now_us - 1) / 1000 + 1, G_MAXINT);
+}
+
+static void event_loop_wait(PixelTermApp *app, InputHandler *input_handler, gboolean resize_pending,
+                            gint64 resize_deadline_us, gint64 output_blocked_since_us,
+                            gint64 now_us) {
+    if (!app->running || input_handler->should_exit || g_terminate_requested)
+        return;
+    struct pollfd fds[3] = {
+        {.fd = resize_pending && !output_blocked_since_us ? -1 : STDIN_FILENO, .events = POLLIN},
+        {.fd = g_wakeup_pipe[0], .events = POLLIN},
+        {.fd = output_blocked_since_us && terminal_output_chunk_pending() ? STDOUT_FILENO : -1,
+         .events = POLLOUT}};
+    gint timeout = event_loop_timeout_ms(app, input_handler, resize_pending, resize_deadline_us,
+                                         output_blocked_since_us, now_us);
+    int result;
+    if (!resize_pending && !output_blocked_since_us &&
+        ((app->video_player && video_player_is_playing(app->video_player)) ||
+         (app->gif_player && gif_player_is_playing(app->gif_player)))) {
+        /* Include GLib's wakeup fd: a decoder can advance an existing PTS deadline.
+         * Leave dispatch to process_animations after the output gate. */
+        GMainContext *context = g_main_context_default();
+        if (!g_main_context_acquire(context)) {
+            app->last_error = ERROR_THREAD_CREATE;
+            return;
+        }
+        gint priority, delay;
+        g_main_context_prepare(context, &priority);
+        gint capacity = 4;
+        GPollFD *sources = g_new(GPollFD, capacity + G_N_ELEMENTS(fds));
+        gint count;
+        while ((count = g_main_context_query(context, priority, &delay, sources, capacity)) >
+               capacity) {
+            capacity = count;
+            sources = g_renew(GPollFD, sources, capacity + G_N_ELEMENTS(fds));
+        }
+        if (delay >= 0 && (timeout < 0 || delay < timeout))
+            timeout = delay;
+        for (guint i = 0; i < G_N_ELEMENTS(fds); i++)
+            sources[count + i] = (GPollFD){fds[i].fd, fds[i].events, 0};
+        result = g_poll(sources, count + G_N_ELEMENTS(fds), timeout);
+        int saved_errno = errno;
+        if (result > 0)
+            for (guint i = 0; i < G_N_ELEMENTS(fds); i++)
+                fds[i].revents = sources[count + i].revents;
+        g_free(sources);
+        g_main_context_release(context);
+        errno = saved_errno;
+    } else {
+        result = poll(fds, G_N_ELEMENTS(fds), timeout);
+    }
+    if (result < 0) {
+        if (errno != EINTR)
+            app->last_error = ERROR_INPUT_EOF;
+        return;
+    }
+    if (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))
+        app->last_error = ERROR_INPUT_EOF;
+    if (fds[1].revents & POLLIN) {
+        char bytes[64];
+        while (read(g_wakeup_pipe[0], bytes, sizeof(bytes)) > 0) {
+        }
+    }
 }
 
 static ErrorCode run_application_cleanup(InputHandler *input_handler) {
@@ -114,6 +237,7 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
     GQueue deferred_events = G_QUEUE_INIT;
     gint last_term_width = 0, last_term_height = 0;
     gboolean resize_pending = FALSE;
+    gint64 resize_deadline_us = 0;
     gint64 output_blocked_since_us = 0;
     // Initialize terminal size tracking
     last_term_width = input_handler->terminal_width;
@@ -153,7 +277,9 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
                 error = ERROR_OUTPUT_IO;
                 break;
             }
-            usleep(k_input_poll_sleep_us);
+            if (!input_has_pending_input(input_handler))
+                event_loop_wait(app, input_handler, resize_pending, resize_deadline_us,
+                                output_blocked_since_us, g_get_monotonic_time());
             continue;
         }
         output_blocked_since_us = 0;
@@ -183,6 +309,7 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
                 error = gif_player_pause(app->gif_player);
                 if (error != ERROR_NONE) break;
             }
+            resize_deadline_us = g_get_monotonic_time() + 100000;
             if (!terminal_output_ready(g_get_monotonic_time())) {
                 resize_pending = TRUE;
                 continue;
@@ -200,11 +327,15 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
                 break;
             }
             resize_pending = TRUE;
-            usleep(k_resize_sleep_us);
             continue;
         }
 
         if (resize_pending) {
+            if (g_get_monotonic_time() < resize_deadline_us) {
+                event_loop_wait(app, input_handler, resize_pending, resize_deadline_us,
+                                output_blocked_since_us, g_get_monotonic_time());
+                continue;
+            }
             resize_pending = FALSE;
             gboolean resume_video_after_resize = app->video_was_playing_before_resize;
             app->video_was_playing_before_resize = FALSE;
@@ -257,7 +388,8 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
         }
 
         if (!input_has_pending_input(input_handler)) {
-            usleep(k_input_poll_sleep_us);
+            event_loop_wait(app, input_handler, resize_pending, resize_deadline_us,
+                            output_blocked_since_us, g_get_monotonic_time());
             continue;
         }
 
@@ -286,11 +418,17 @@ int main(int argc, char *argv[]) {
     setlocale(LC_ALL, "");
 
     // Setup signal handlers
+    /* Keep both ends open for the lifetime of the handlers, including worker shutdown. */
+    if (!wakeup_pipe_open()) {
+        perror("signal pipe");
+        return 1;
+    }
     struct sigaction shutdown_action = {0};
     sigemptyset(&shutdown_action.sa_mask);
     shutdown_action.sa_handler = signal_handler;
     if (sigaction(SIGINT, &shutdown_action, NULL) != 0 ||
-        sigaction(SIGTERM, &shutdown_action, NULL) != 0) {
+        sigaction(SIGTERM, &shutdown_action, NULL) != 0 ||
+        sigaction(SIGWINCH, &shutdown_action, NULL) != 0) {
         perror("sigaction");
         return 1;
     }
