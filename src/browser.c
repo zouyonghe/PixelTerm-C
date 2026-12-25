@@ -92,11 +92,13 @@ ErrorCode browser_scan_directory(FileBrowser *browser, const char *directory) {
             break;
         }
         if (g_str_equal(entry->d_name, ".") || g_str_equal(entry->d_name, "..")) continue;
+#ifdef DT_UNKNOWN
+        if (entry->d_type != DT_REG && entry->d_type != DT_LNK && entry->d_type != DT_UNKNOWN) continue;
+#endif
         gchar *full_path = g_build_filename(directory, entry->d_name, NULL);
 
-        // Check if it's a regular file and a valid image
-        if (g_file_test(full_path, G_FILE_TEST_IS_REGULAR) &&
-            is_valid_media_file(full_path)) {
+        // The validator follows symlinks and checks type and size with one stat.
+        if (is_valid_media_file(full_path)) {
             all_files = g_list_prepend(all_files, full_path);
             media_count++;
         } else {
