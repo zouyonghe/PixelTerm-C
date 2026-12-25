@@ -571,13 +571,6 @@ void cleanup_gstring(GString **str) {
     }
 }
 
-// GString destroyer for GHashTable
-void gstring_destroy(gpointer data) {
-    if (data) {
-        g_string_free((GString*)data, TRUE);
-    }
-}
-
 // Terminal utilities
 void get_terminal_size(gint *width, gint *height) {
     if (!width || !height) {

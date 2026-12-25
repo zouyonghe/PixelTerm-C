@@ -7,12 +7,6 @@
 #include "media_buffer.h"
 #include "pixbuf_utils.h"
 
-static void renderer_cache_add_unlocked(ImageRenderer *renderer,
-                                        const char *filepath,
-                                        GString *rendered);
-static GString *renderer_cache_get_unlocked(ImageRenderer *renderer, const char *filepath);
-static void renderer_cache_clear_unlocked(ImageRenderer *renderer);
-
 #if defined(CHAFA_MAJOR_VERSION) && defined(CHAFA_MINOR_VERSION)
 #define PIXELTERM_CHAFA_AT_LEAST(major, minor) \
     ((CHAFA_MAJOR_VERSION > (major)) || \
@@ -274,10 +268,7 @@ ImageRenderer* renderer_create(void) {
     renderer->canvas = NULL;
     renderer->canvas_config = NULL;
     renderer->term_info = NULL;
-    renderer->cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free,
-                                           (GDestroyNotify)gstring_destroy);
-
-    g_mutex_init(&renderer->cache_mutex);
+    g_mutex_init(&renderer->state_mutex);
 
     // Set default configuration
     renderer->config.max_width = 80;
@@ -312,11 +303,7 @@ void renderer_destroy(ImageRenderer *renderer) {
         chafa_term_info_unref(renderer->term_info);
     }
 
-    if (renderer->cache) {
-        g_hash_table_destroy(renderer->cache);
-    }
-
-    g_mutex_clear(&renderer->cache_mutex);
+    g_mutex_clear(&renderer->state_mutex);
     g_free(renderer);
 }
 
@@ -421,14 +408,13 @@ ErrorCode renderer_initialize(ImageRenderer *renderer, const RendererConfig *con
     renderer->canvas_symbol_tags = tags;
     renderer->canvas_config_dirty = FALSE;
     renderer->canvas_config_override = FALSE;
-    renderer_cache_clear(renderer);
 
     return ERROR_NONE;
 }
 
 G_GNUC_INTERNAL void renderer_set_canvas_config_for_test(ImageRenderer *renderer, const ChafaCanvasConfig *config) {
     if (!renderer || !config) return;
-    g_mutex_lock(&renderer->cache_mutex);
+    g_mutex_lock(&renderer->state_mutex);
     ChafaCanvasConfig *copy = chafa_canvas_config_copy(config);
     if (renderer->canvas_config) {
         chafa_canvas_config_unref((ChafaCanvasConfig *)renderer->canvas_config);
@@ -436,24 +422,13 @@ G_GNUC_INTERNAL void renderer_set_canvas_config_for_test(ImageRenderer *renderer
     renderer->canvas_config = copy;
     renderer->canvas_config_dirty = TRUE;
     renderer->canvas_config_override = TRUE;
-    renderer_cache_clear_unlocked(renderer);
-    g_mutex_unlock(&renderer->cache_mutex);
+    g_mutex_unlock(&renderer->state_mutex);
 }
 
 // Render an image file
 GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepath) {
     if (!renderer || !filepath) {
         return NULL;
-    }
-
-    // Check cache first
-    g_mutex_lock(&renderer->cache_mutex);
-    GString *cached = renderer_cache_get_unlocked(renderer, filepath);
-    g_mutex_unlock(&renderer->cache_mutex);
-
-    if (cached) {
-        // Return a copy so callers can own/free it without affecting cache
-        return cached;
     }
 
     // Load image using stream-based loader to support very long paths
@@ -473,8 +448,6 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
     gint n_channels = gdk_pixbuf_get_n_channels(pixbuf);
     guchar *pixels = gdk_pixbuf_get_pixels(pixbuf);
 
-    // Render the image. Cache locking is limited to cache access; rendering owns
-    // the renderer canvas and must not hold the cache mutex while it runs.
     GString *result = renderer_render_image_data(renderer, pixels, width, height, rowstride, n_channels);
 
     g_object_unref(pixbuf);
@@ -593,68 +566,6 @@ ErrorCode renderer_setup_canvas(ImageRenderer *renderer, gint width, gint height
     return ERROR_NONE;
 }
 
-static void renderer_cache_add_unlocked(ImageRenderer *renderer,
-                                        const char *filepath,
-                                        GString *rendered) {
-    if (!renderer || !filepath || !rendered) {
-        return;
-    }
-
-    gchar *key = g_strdup(filepath);
-    GString *value = g_string_new_len(rendered->str, rendered->len);
-
-    g_hash_table_remove_all(renderer->cache);
-    g_hash_table_insert(renderer->cache, key, value);
-}
-
-static GString *renderer_cache_get_unlocked(ImageRenderer *renderer, const char *filepath) {
-    if (!renderer || !filepath) {
-        return NULL;
-    }
-
-    GString *cached = g_hash_table_lookup(renderer->cache, filepath);
-    return cached ? g_string_new_len(cached->str, cached->len) : NULL;
-}
-
-static void renderer_cache_clear_unlocked(ImageRenderer *renderer) {
-    if (!renderer) {
-        return;
-    }
-
-    g_hash_table_remove_all(renderer->cache);
-}
-
-// Add rendered image to cache
-void renderer_cache_add(ImageRenderer *renderer, const char *filepath, GString *rendered) {
-    if (!renderer) {
-        return;
-    }
-    g_mutex_lock(&renderer->cache_mutex);
-    renderer_cache_add_unlocked(renderer, filepath, rendered);
-    g_mutex_unlock(&renderer->cache_mutex);
-}
-
-// Get rendered image from cache
-GString *renderer_cache_get(ImageRenderer *renderer, const char *filepath) {
-    if (!renderer) {
-        return NULL;
-    }
-    g_mutex_lock(&renderer->cache_mutex);
-    GString *rendered = renderer_cache_get_unlocked(renderer, filepath);
-    g_mutex_unlock(&renderer->cache_mutex);
-    return rendered;
-}
-
-// Clear all cached images
-void renderer_cache_clear(ImageRenderer *renderer) {
-    if (!renderer) {
-        return;
-    }
-    g_mutex_lock(&renderer->cache_mutex);
-    renderer_cache_clear_unlocked(renderer);
-    g_mutex_unlock(&renderer->cache_mutex);
-}
-
 // Update terminal size information
 ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
     if (!renderer) {
@@ -667,10 +578,9 @@ ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
         return ERROR_CHAFA_INIT;
     }
 
-    g_mutex_lock(&renderer->cache_mutex);
+    g_mutex_lock(&renderer->state_mutex);
     ChafaTermInfo *previous_term = renderer->term_info;
     renderer->term_info = term_info;
-    gboolean invalidate_cache = FALSE;
 
     // Apply best modes from the new terminal info
     if (renderer->canvas_config && !renderer->canvas_config_override) {
@@ -690,7 +600,6 @@ ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
             tags != renderer->canvas_symbol_tags ||
             (pixel_mode != CHAFA_PIXEL_MODE_SYMBOLS && (grain_w != 1 || grain_h != 1))) {
             renderer->canvas_config_dirty = TRUE;
-            invalidate_cache = TRUE;
             chafa_canvas_config_set_canvas_mode(config, mode);
             chafa_canvas_config_set_pixel_mode(config, pixel_mode);
             chafa_canvas_config_set_color_space(config, renderer->config.color_space);
@@ -711,31 +620,10 @@ ErrorCode renderer_update_terminal_size(ImageRenderer *renderer) {
     // Update canvas configuration with new terminal size
     gint width, height;
     get_terminal_size(&width, &height);
-    gint cell_w, cell_h;
-    get_terminal_cell_geometry(&cell_w, &cell_h);
-    gdouble aspect = get_terminal_cell_aspect_ratio();
-    if (cell_w != renderer->cache_cell_width || cell_h != renderer->cache_cell_height ||
-        aspect != renderer->cache_cell_aspect) invalidate_cache = TRUE;
-    renderer->cache_cell_width = cell_w;
-    renderer->cache_cell_height = cell_h;
-    renderer->cache_cell_aspect = aspect;
-
-    if (width != renderer->config.max_width || height - 3 != renderer->config.max_height) invalidate_cache = TRUE;
-    if (!invalidate_cache && previous_term) {
-        for (gint seq = 0; seq < CHAFA_TERM_SEQ_MAX; seq++) {
-            if (g_strcmp0(chafa_term_info_get_seq(previous_term, seq), chafa_term_info_get_seq(term_info, seq))) {
-                invalidate_cache = TRUE;
-                break;
-            }
-        }
-    }
-    if (invalidate_cache) {
-        renderer_cache_clear_unlocked(renderer);
-    }
     if (previous_term) chafa_term_info_unref(previous_term);
     renderer->config.max_width = width;
     renderer->config.max_height = height - 3; // Leave space for UI
-    g_mutex_unlock(&renderer->cache_mutex);
+    g_mutex_unlock(&renderer->state_mutex);
 
     return ERROR_NONE;
 }
