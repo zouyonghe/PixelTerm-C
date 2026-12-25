@@ -1,15 +1,11 @@
 #include "input_dispatch_pending_clicks_internal.h"
+#include "input_dispatch_helpers.h"
 
 #include <glib.h>
 
 #include "input_dispatch_book_internal.h"
 
 static const gint64 k_click_threshold_us = 400000;
-
-static ErrorCode record_output_error(PixelTermApp *app, ErrorCode result) {
-    if (result == ERROR_OUTPUT_IO) app->last_error = result;
-    return result;
-}
 
 void input_dispatch_process_pending_clicks(PixelTermApp *app) {
     if (!app) {
@@ -31,12 +27,12 @@ void input_dispatch_process_pending_clicks(PixelTermApp *app) {
                 if (input_dispatch_book_change_page(app, page_step) == ERROR_OUTPUT_IO) return;
             } else {
                 ErrorCode result = app_next_image(app);
-                record_output_error(app, result);
+                input_dispatch_record_output_error(app, result);
                 if (result == ERROR_OUTPUT_IO) return;
                 if (result == ERROR_NONE && app->needs_redraw) {
                     app->suppress_full_clear = TRUE;
                     app->async.render_request = TRUE;
-                    if (record_output_error(app, app_refresh_display(app)) == ERROR_OUTPUT_IO) return;
+                    if (input_dispatch_record_output_error(app, app_refresh_display(app)) == ERROR_OUTPUT_IO) return;
                     app->needs_redraw = FALSE;
                 }
             }
@@ -54,31 +50,31 @@ void input_dispatch_process_pending_clicks(PixelTermApp *app) {
             if (app_is_book_preview_mode(app)) {
                 gint old_selected = app->book.preview_selected;
                 gint old_scroll = app->book.preview_scroll;
-                if (record_output_error(app, app_handle_mouse_click_book_preview(app,
+                if (input_dispatch_record_output_error(app, app_handle_mouse_click_book_preview(app,
                                                     app->input.preview_click.x,
                                                     app->input.preview_click.y,
                                                     &redraw_needed,
                                                     NULL)) == ERROR_OUTPUT_IO) return;
                 if (redraw_needed) {
                     if (app->book.preview_scroll != old_scroll) {
-                        if (record_output_error(app, app_render_book_preview(app)) == ERROR_OUTPUT_IO) return;
+                        if (input_dispatch_record_output_error(app, app_render_book_preview(app)) == ERROR_OUTPUT_IO) return;
                     } else if (app->book.preview_selected != old_selected) {
-                        if (record_output_error(app, app_render_book_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) return;
+                        if (input_dispatch_record_output_error(app, app_render_book_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) return;
                     }
                 }
             } else if (app_is_preview_mode(app)) {
                 gint old_selected = app->preview.selected;
                 gint old_scroll = app->preview.scroll;
-                if (record_output_error(app, app_handle_mouse_click_preview(app,
+                if (input_dispatch_record_output_error(app, app_handle_mouse_click_preview(app,
                                                app->input.preview_click.x,
                                                app->input.preview_click.y,
                                                &redraw_needed,
                                                NULL)) == ERROR_OUTPUT_IO) return;
                 if (redraw_needed) {
                     if (app->preview.scroll != old_scroll) {
-                        if (record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) return;
+                        if (input_dispatch_record_output_error(app, app_render_preview_grid(app)) == ERROR_OUTPUT_IO) return;
                     } else if (app->preview.selected != old_selected) {
-                        if (record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) return;
+                        if (input_dispatch_record_output_error(app, app_render_preview_selection_change(app, old_selected)) == ERROR_OUTPUT_IO) return;
                     }
                 }
             }
@@ -93,11 +89,11 @@ void input_dispatch_process_pending_clicks(PixelTermApp *app) {
             app->input.file_manager_click.pending = FALSE;
             gint old_selected = app->file_manager.selected_entry;
             gint old_scroll = app->file_manager.scroll_offset;
-            if (record_output_error(app, app_handle_mouse_file_manager(app,
+            if (input_dispatch_record_output_error(app, app_handle_mouse_file_manager(app,
                                           app->input.file_manager_click.x,
                                           app->input.file_manager_click.y)) == ERROR_OUTPUT_IO) return;
             if (app->file_manager.selected_entry != old_selected || app->file_manager.scroll_offset != old_scroll) {
-                record_output_error(app, app_render_file_manager(app));
+                input_dispatch_record_output_error(app, app_render_file_manager(app));
             }
         }
     } else if (!app_is_file_manager_mode(app) && app->input.file_manager_click.pending) {
