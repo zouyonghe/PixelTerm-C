@@ -3482,6 +3482,36 @@ static void test_centered_text_diff_and_restoration(void) {
     g_string_free(output.output, TRUE);
 }
 
+static void test_output_buffer_reused_between_frames(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_DIRECT);
+    g_assert_nonnull(player);
+    g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
+    video_player_set_render_area(player, 80, 40, 4, 8, 80, 8);
+    DeleteOutput output = {.output = g_string_new(NULL), .attempts = 1};
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
+
+    VideoFrame *frame = make_test_frame_with_generation(0, player->playback_generation);
+    g_string_assign(frame->rendered, "first\nframe");
+    frame->rendered_height = 2;
+    video_player_queue_push(player, frame);
+    g_assert_true(video_player_render_frame_for_test(player));
+    g_assert_nonnull(player->render_output);
+    GString *render_output = player->render_output;
+    gsize capacity = render_output->allocated_len;
+
+    frame = make_test_frame_with_generation(0, player->playback_generation);
+    g_string_assign(frame->rendered, "second\nframe");
+    frame->rendered_height = 2;
+    video_player_queue_push(player, frame);
+    g_assert_true(video_player_render_frame_for_test(player));
+    g_assert_true(player->render_output == render_output);
+    g_assert_cmpuint(player->render_output->allocated_len, >=, capacity);
+
+    terminal_output_set_sink(NULL);
+    video_player_destroy(player);
+    g_string_free(output.output, TRUE);
+}
+
 static void test_layout_replacement_clears_old_coverage(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_DIRECT);
@@ -4288,6 +4318,8 @@ void register_video_player_tests(void) {
     g_test_add_data_func("/video_player/public_api/protocol_cycle_cleanup_failure", GINT_TO_POINTER(1), test_cleanup_failure_aborts_media_change);
     g_test_add_func("/video_player/public_api/protocol_cycle_resume_failure", test_checked_protocol_cycle_reports_resume_failure);
     g_test_add_func("/video_player/output/centered_text_diff_and_restoration", test_centered_text_diff_and_restoration);
+    g_test_add_func("/video_player/output/buffer_reused_between_frames",
+                    test_output_buffer_reused_between_frames);
     g_test_add_func("/video_player/direct_kitty/deferred_cleanup_retry_deadline", test_deferred_cleanup_retry_deadline);
     g_test_add_func("/video_player/output/background_frame_waits_for_restore_deadline",
                     test_background_frame_waits_for_restore_deadline);

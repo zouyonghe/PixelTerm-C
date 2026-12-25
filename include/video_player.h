@@ -87,6 +87,7 @@ typedef struct {
     gboolean fixed_frame_valid;
     GPtrArray *last_frame_lines;
     GString *last_frame_text; /* Owns the NUL-separated lines indexed above. */
+    GString *render_output;   /* Reused terminal output buffer; main-context only. */
     gint last_frame_pad;
     gdouble io_avg_ms;
     gboolean io_avg_valid;

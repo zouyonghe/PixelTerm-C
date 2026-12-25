@@ -2363,7 +2363,9 @@ void video_player_destroy(VideoPlayer *player) {
     video_player_stop(player);
     video_player_clear_text_cache(player);
     video_player_clear_decode(player);
-    g_string_free(player->render_output, TRUE);
+    if (player->render_output) {
+        g_string_free(player->render_output, TRUE);
+    }
 
     g_free(player->filepath);
 
