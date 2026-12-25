@@ -83,7 +83,11 @@ static GridRenderResult app_preview_render_cell(const GridRenderContext *context
     if (!rendered) {
         if (cacheable) before = preload_file_signature(filepath);
         if (is_video) {
-            if (!render_ctx->completing)
+            gboolean worker_failed =
+                render_ctx->completing &&
+                preloader_consume_failed_render(app->preloader, filepath, context->content_width,
+                                                context->content_height);
+            if (!worker_failed)
                 rendered = video_player_render_thumbnail(render_ctx->renderer, filepath);
         } else {
             rendered = renderer_render_image_file(render_ctx->renderer, filepath);

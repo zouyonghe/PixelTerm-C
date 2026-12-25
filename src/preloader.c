@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <unistd.h>
 
+#include "media_utils.h"
 #include "preloader_cache_internal.h"
 #include "renderer.h"
 #include "video_player.h"
@@ -231,10 +232,12 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
         return ERROR_MEMORY_ALLOC;
     }
 
-    gboolean is_video = !is_image_file(filepath);
-    if (is_video && (priority != PRELOAD_VISIBLE_PRIORITY ||
-                     (!is_video_file(filepath) && !is_valid_video_file(filepath)))) {
-        return ERROR_NONE;
+    gboolean is_video = FALSE;
+    if (!is_image_file(filepath)) {
+        if (priority != PRELOAD_VISIBLE_PRIORITY || !media_is_video(media_classify(filepath))) {
+            return ERROR_NONE;
+        }
+        is_video = TRUE;
     }
 
     PreloadFileSignature signature = preload_file_signature(filepath);
@@ -562,6 +565,9 @@ gpointer preloader_worker_thread(gpointer data) {
                                     task_height, before);
             } else if (rendered) {
                 g_string_free(rendered, TRUE);
+            } else {
+                preloader_record_failed_render(preloader, task->filepath, task->target_width,
+                                               task->target_height, before);
             }
 
             g_mutex_lock(&preloader->mutex);

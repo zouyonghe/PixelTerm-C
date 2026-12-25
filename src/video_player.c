@@ -2187,7 +2187,7 @@ ErrorCode video_player_get_dimensions(const gchar *filepath, gint *width, gint *
 GString *video_player_render_thumbnail(ImageRenderer *renderer, const char *filepath) {
     if (!renderer || !filepath)
         return NULL;
-    gint cell_w, cell_h, width, height, stride;
+    gint cell_w = 0, cell_h = 0, width = 0, height = 0, stride = 0;
     get_terminal_cell_geometry(&cell_w, &cell_h);
     gint64 max_w = (gint64)renderer->config.max_width * cell_w * 2;
     gint64 max_h = (gint64)renderer->config.max_height * cell_h * 2;
