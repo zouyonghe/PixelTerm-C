@@ -87,6 +87,7 @@ typedef struct {
     gboolean fixed_frame_valid;
     GPtrArray *last_frame_lines;
     GString *last_frame_text; /* Owns the NUL-separated lines indexed above. */
+    GString *render_output;   /* Reused terminal output buffer; main-context only. */
     gint last_frame_pad;
     gdouble io_avg_ms;
     gboolean io_avg_valid;
@@ -117,6 +118,7 @@ typedef struct {
     GThread *worker_thread;
     GThread *render_workers[2];
     GMutex queue_mutex;
+    GCond decode_idle_stop;
     GCond frame_queue_has_space;
     GCond decode_queue_has_space;
     GCond decode_queue_has_items;
@@ -126,6 +128,7 @@ typedef struct {
     DecodedFrame *spare_frames[2]; /* Protected by queue_mutex; drained after worker joins. */
     /* Atomic stop flag read by decode/render workers. */
     gint worker_stop;
+    gint decode_idle_waits; /* Atomic count of idle waits over the player's lifetime. */
     gboolean render_workers_started;
 } VideoPlayer;
 

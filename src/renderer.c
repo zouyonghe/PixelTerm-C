@@ -141,14 +141,16 @@ static gboolean renderer_validate_pixel_data(gint width,
     return media_buffer_validate_layout(width, height, rowstride, n_channels, 1, buffer_size_out);
 }
 
-static guint8 renderer_clamp_channel(double value) {
-    if (value < 0.0) {
+static guint8 renderer_apply_vivid_channel(guint8 channel, gint32 luma) {
+    gint32 value = luma * 256 + ((gint32)channel - luma) * 302 + 128;
+    value /= 256;
+    if (value < 0) {
         return 0;
     }
-    if (value > 255.0) {
+    if (value > 255) {
         return 255;
     }
-    return (guint8)(value + 0.5);
+    return (guint8)value;
 }
 
 static guint8 *renderer_apply_adjustments_copy(const guint8 *pixel_data,
@@ -195,13 +197,10 @@ static guint8 *renderer_apply_adjustments_copy(const guint8 *pixel_data,
             guint8 g8 = apply_gamma ? lut[src_px[1]] : src_px[1];
             guint8 b8 = apply_gamma ? lut[src_px[2]] : src_px[2];
             if (apply_vivid) {
-                double r = r8;
-                double g = g8;
-                double b = b8;
-                double luma = 0.299 * r + 0.587 * g + 0.114 * b;
-                r8 = renderer_clamp_channel(luma + (r - luma) * 1.18);
-                g8 = renderer_clamp_channel(luma + (g - luma) * 1.18);
-                b8 = renderer_clamp_channel(luma + (b - luma) * 1.18);
+                gint32 luma = (77 * (gint32)r8 + 150 * (gint32)g8 + 29 * (gint32)b8 + 128) / 256;
+                r8 = renderer_apply_vivid_channel(r8, luma);
+                g8 = renderer_apply_vivid_channel(g8, luma);
+                b8 = renderer_apply_vivid_channel(b8, luma);
             }
             dst_px[0] = r8;
             dst_px[1] = g8;

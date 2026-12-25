@@ -455,7 +455,200 @@ static void test_layout_last_page_coordinates(void) {
     g_assert_cmpint(preview_layout_new(80, 30, 3, 3, zoom, 20).cols, <, 10);
 }
 
+#include <poll.h>
+
+#include "../src/app_preview_render.c"
+#include "../src/grid_render.c"
+
+static void draw_image_page(gpointer data) {
+    PixelTermApp *app = data;
+    PreviewLayout layout = preview_layout_new(120, 80, 0, 0, 30, app->total_images);
+    preview_layout_scroll_to(&layout, 0);
+    GridRenderContext grid = {&layout, layout.cell_width - 2, layout.cell_height - 2, 0};
+    ImageRenderer *renderer =
+        app_create_grid_renderer(app, grid.content_width, grid.content_height, NULL);
+    g_assert_nonnull(renderer);
+    app_preview_render_cells(&grid, app, renderer, 0);
+    renderer_destroy(renderer);
+}
+
+static void complete_page(gpointer data) {
+    app_process_preview_completions(data);
+}
+
+static void test_visible_image_page(void) {
+    gint fds[2];
+    g_assert_cmpint(pipe(fds), ==, 0);
+    PixelTermApp app = {.mode = APP_MODE_PREVIEW,
+                        .render_profile = render_profile_default(),
+                        .preloader = preloader_create(),
+                        .preload_enabled = TRUE,
+                        .image_files = g_ptr_array_new_with_free_func(g_free),
+                        .total_images = 16,
+                        .term_width = 120,
+                        .term_height = 80,
+                        .ui_text_hidden = TRUE};
+    app.preview.zoom = 30;
+    for (gint i = 0; i < app.total_images; i++) {
+        gchar *dots = g_strnfill(i, '/');
+        g_ptr_array_add(app.image_files,
+                        g_strdup_printf("tests/fixtures/%sterminal-startup.png", dots));
+        g_free(dots);
+    }
+    preloader_set_wakeup_fd(app.preloader, fds[1]);
+    g_assert_cmpint(preloader_start(app.preloader), ==, ERROR_NONE);
+    gint64 start = g_get_monotonic_time();
+    gchar *output = capture_output(draw_image_page, &app);
+    g_test_message("16-cell first paint: %lld us", (long long)(g_get_monotonic_time() - start));
+    g_assert_nonnull(strstr(output, "..."));
+    g_free(output);
+    g_assert_cmpuint(app.preloader->worker_count, >=, 2);
+    g_assert_cmpuint(app.preloader->worker_count, <=, 4);
+    guint redraws = 0;
+    while (app.preloader->preview_pending->len) {
+        struct pollfd wait = {.fd = fds[0], .events = POLLIN};
+        g_assert_cmpint(poll(&wait, 1, 5000), ==, 1);
+        char bytes[64];
+        g_assert_cmpint(read(fds[0], bytes, sizeof(bytes)), >, 0);
+        output = capture_output(complete_page, &app);
+        if (*output)
+            redraws++;
+        g_assert_null(strstr(output, "..."));
+        g_free(output);
+    }
+    g_test_message("16-cell complete: %lld us", (long long)(g_get_monotonic_time() - start));
+    g_assert_cmpuint(redraws, >, 0);
+    preloader_destroy(app.preloader);
+    g_ptr_array_unref(app.image_files);
+    close(fds[0]);
+    close(fds[1]);
+}
+
+typedef struct {
+    GString *bytes;
+    gboolean fail;
+} PreviewCompletionSink;
+
+static gssize preview_completion_sink_write(gpointer data, const char *bytes, gsize length) {
+    PreviewCompletionSink *sink = data;
+    if (sink->fail) {
+        return -1;
+    }
+    g_string_append_len(sink->bytes, bytes, (gssize)length);
+    return (gssize)length;
+}
+
+static void test_preview_completion_retains_cells_on_flush_failure(void) {
+    gint fds[2];
+    g_assert_cmpint(pipe(fds), ==, 0);
+    PixelTermApp app = {.mode = APP_MODE_PREVIEW,
+                        .render_profile = render_profile_default(),
+                        .preloader = preloader_create(),
+                        .preload_enabled = TRUE,
+                        .image_files = g_ptr_array_new_with_free_func(g_free),
+                        .total_images = 2,
+                        .term_width = 120,
+                        .term_height = 80,
+                        .ui_text_hidden = TRUE};
+    app.preview.zoom = 30;
+    g_ptr_array_add(app.image_files, g_strdup("tests/fixtures/terminal-startup.png"));
+    g_ptr_array_add(app.image_files, g_strdup("tests/fixtures//terminal-startup.png"));
+    preloader_set_wakeup_fd(app.preloader, fds[1]);
+    g_assert_cmpint(preloader_start(app.preloader), ==, ERROR_NONE);
+
+    gchar *initial = capture_output(draw_image_page, &app);
+    g_assert_nonnull(strstr(initial, "..."));
+    g_free(initial);
+    g_assert_cmpuint(app.preloader->preview_pending->len, ==, 2);
+
+    /* Wait until both tasks finish preloading in the background. */
+    for (gint wait_ms = 0; wait_ms < 5000; wait_ms += 10) {
+        if (!preloader_has_pending_task(app.preloader, g_ptr_array_index(app.image_files, 0), 28,
+                                        14) &&
+            !preloader_has_pending_task(app.preloader, g_ptr_array_index(app.image_files, 1), 28,
+                                        14)) {
+            break;
+        }
+        g_usleep(10000);
+    }
+
+    PreviewCompletionSink sink = {.bytes = g_string_new(NULL), .fail = TRUE};
+    terminal_output_set_sink(
+        &(TerminalSink){.data = &sink, .write = preview_completion_sink_write});
+    app_process_preview_completions(&app);
+    g_assert_true(app.needs_redraw);
+    g_assert_cmpuint(app.preloader->preview_pending->len, ==, 2);
+
+    sink.fail = FALSE;
+    g_assert_true(terminal_output_ready(g_get_monotonic_time() + 200000));
+    g_string_truncate(sink.bytes, 0);
+    app_process_preview_completions(&app);
+    terminal_output_set_sink(NULL);
+
+    g_assert_cmpuint(app.preloader->preview_pending->len, ==, 0);
+    g_assert_cmpuint(sink.bytes->len, >, 0);
+    g_assert_null(strstr(sink.bytes->str, "..."));
+
+    g_string_free(sink.bytes, TRUE);
+    preloader_destroy(app.preloader);
+    g_ptr_array_unref(app.image_files);
+    close(fds[0]);
+    close(fds[1]);
+}
+
+static void test_preview_completion_discards_stale_ui_or_count(void) {
+    gint fds[2];
+    g_assert_cmpint(pipe(fds), ==, 0);
+    PixelTermApp app = {.mode = APP_MODE_PREVIEW,
+                        .render_profile = render_profile_default(),
+                        .preloader = preloader_create(),
+                        .preload_enabled = TRUE,
+                        .image_files = g_ptr_array_new_with_free_func(g_free),
+                        .total_images = 2,
+                        .term_width = 120,
+                        .term_height = 80,
+                        .ui_text_hidden = TRUE};
+    app.preview.zoom = 30;
+    g_ptr_array_add(app.image_files, g_strdup("tests/fixtures/terminal-startup.png"));
+    g_ptr_array_add(app.image_files, g_strdup("tests/fixtures//terminal-startup.png"));
+    preloader_set_wakeup_fd(app.preloader, fds[1]);
+    g_assert_cmpint(preloader_start(app.preloader), ==, ERROR_NONE);
+
+    gchar *initial = capture_output(draw_image_page, &app);
+    g_free(initial);
+    g_assert_cmpuint(app.preloader->preview_pending->len, ==, 2);
+
+    /* Toggling Zen mode invalidates cached placeholder cell coordinates. */
+    app.ui_text_hidden = FALSE;
+    gchar *output = capture_output(complete_page, &app);
+    g_assert_cmpstr(output, ==, "");
+    g_assert_cmpuint(app.preloader->preview_pending->len, ==, 0);
+    g_free(output);
+
+    /* In-place deletion mutates image_files length while keeping the same pointer. */
+    app.ui_text_hidden = TRUE;
+    initial = capture_output(draw_image_page, &app);
+    g_free(initial);
+    g_assert_cmpuint(app.preloader->preview_pending->len, ==, 2);
+    g_ptr_array_remove_index(app.image_files, 0);
+    app.total_images = 1;
+    output = capture_output(complete_page, &app);
+    g_assert_cmpstr(output, ==, "");
+    g_assert_cmpuint(app.preloader->preview_pending->len, ==, 0);
+    g_free(output);
+
+    preloader_destroy(app.preloader);
+    g_ptr_array_unref(app.image_files);
+    close(fds[0]);
+    close(fds[1]);
+}
+
 void register_preview_shared_tests(void) {
+    g_test_add_func("/preview_shared/visible_page", test_visible_image_page);
+    g_test_add_func("/preview_shared/completion_retains_on_flush_failure",
+                    test_preview_completion_retains_cells_on_flush_failure);
+    g_test_add_func("/preview_shared/completion_discards_stale_ui_or_count",
+                    test_preview_completion_discards_stale_ui_or_count);
     g_test_add_func("/preview_shared/layout/last_page", test_layout_last_page_coordinates);
     g_test_add_func("/preview_shared/draw_rendered_lines/centers_both_axes",
                     test_draw_rendered_lines_centers_both_axes);

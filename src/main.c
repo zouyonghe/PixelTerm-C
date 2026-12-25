@@ -13,6 +13,7 @@
 #include "app.h"
 #include "app_cli.h"
 #include "app_config_runtime.h"
+#include "app_preview.h"
 #include "app_startup.h"
 #include "common.h"
 #include "input.h"
@@ -395,6 +396,7 @@ static ErrorCode run_application_loop(PixelTermApp *app, gboolean alt_screen_ena
         input_dispatch_process_animations(app);
         if (!terminal_output_ready(g_get_monotonic_time())) continue;
         app_process_async_render(app);
+        app_process_preview_completions(app);
         if (!terminal_output_ready(g_get_monotonic_time())) continue;
         error = app_update_video_progress(app);
         if (error != ERROR_NONE) break;

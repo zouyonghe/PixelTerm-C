@@ -9,6 +9,7 @@ ErrorCode app_preview_move_selection(PixelTermApp *app, gint delta_row, gint del
 ErrorCode app_preview_change_zoom(PixelTermApp *app, gint delta);
 ErrorCode app_preview_page_move(PixelTermApp *app, gint direction);
 ErrorCode app_render_preview_grid(PixelTermApp *app);
+void app_process_preview_completions(PixelTermApp *app);
 ErrorCode app_render_preview_selection_change(PixelTermApp *app, gint old_index);
 ErrorCode app_preview_print_info(PixelTermApp *app);
 ErrorCode app_handle_mouse_click_preview(PixelTermApp *app,

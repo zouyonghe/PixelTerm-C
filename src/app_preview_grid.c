@@ -58,10 +58,12 @@ static void app_preview_queue_preloads(PixelTermApp *app, const PreviewLayout *l
     gint content_width = MAX(2, layout->cell_width - 2);
     gint content_height = MAX(2, layout->cell_height - 2);
 
-    // Preload current screen plus one row of lookahead/behind to smooth paging
+    // Visible misses are already submitted by app_preview_render_cells().
     gint start_row = MAX(0, app->preview.scroll - 1);
     gint end_row = MIN(layout->rows, app->preview.scroll + layout->visible_rows + 1);
     for (gint row = start_row; row < end_row; row++) {
+        if (row >= app->preview.scroll && row < app->preview.scroll + layout->visible_rows)
+            continue;
         for (gint col = 0; col < layout->cols; col++) {
             gint idx = row * layout->cols + col;
             if (idx >= app->total_images) {
@@ -285,6 +287,9 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
     if (!app_has_images(app)) {
         return ERROR_INVALID_IMAGE;
     }
+    if (app->preloader && app->preloader->preview_pending) {
+        g_array_set_size(app->preloader->preview_pending, 0);
+    }
     if (!terminal_output_ready(g_get_monotonic_time())) {
         app->needs_redraw = TRUE;
         app->needs_screen_clear = TRUE;
@@ -302,7 +307,6 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
 
     PreviewLayout layout = app_preview_calculate_layout(app);
     app_preview_normalize_state(app, &layout);
-    app_preview_queue_preloads(app, &layout);
 
     gboolean cleared_screen = app->needs_screen_clear;
     if (app->needs_screen_clear) {
@@ -356,6 +360,7 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
                                       .content_height = content_height,
                                       .selected_index = app->preview.selected};
     app_preview_render_cells(&grid_context, app, renderer, start_index);
+    app_preview_queue_preloads(app, &layout);
 
     app_preview_render_selected_filename(app);
 
@@ -378,6 +383,9 @@ ErrorCode app_render_preview_grid(PixelTermApp *app) {
     gboolean output_success = terminal_output_flush();
     renderer_destroy(renderer);
     if (!output_success) {
+        if (app->preloader && app->preloader->preview_pending) {
+            g_array_set_size(app->preloader->preview_pending, 0);
+        }
         app->needs_redraw = TRUE;
         app->needs_screen_clear = TRUE;
     }

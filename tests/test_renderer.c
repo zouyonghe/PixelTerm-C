@@ -382,9 +382,46 @@ static void test_renderer_color_enhance_skips_short_pixel_formats(void) {
 
 static void test_renderer_adjustments_apply_gamma_then_vivid_in_one_copy(void) {
     const guint8 pixels[] = {64, 128, 192, 255};
-    const guint8 expected[] = {8, 65, 161, 255};
+    const guint8 expected[] = {8, 65, 160, 255};
     guint8 *adjusted = renderer_adjustments_copy_for_test(pixels, 1, 1, 4, 4, 2.0,
                                                           COLOR_ENHANCE_VIVID);
+    g_assert_nonnull(adjusted);
+    g_assert_cmpmem(adjusted, sizeof(expected), expected, sizeof(expected));
+    g_free(adjusted);
+}
+
+static void test_renderer_vivid_matches_float_reference(void) {
+    guint8 pixels[16 * 16 * 16 * 3];
+    for (int i = 0; i < 4096; i++) {
+        pixels[3 * i] = (i >> 8) * 17;
+        pixels[3 * i + 1] = ((i >> 4) & 15) * 17;
+        pixels[3 * i + 2] = (i & 15) * 17;
+    }
+    guint8 *adjusted =
+        renderer_adjustments_copy_for_test(pixels, 64, 64, 64 * 3, 3, 1.0, COLOR_ENHANCE_VIVID);
+    g_assert_nonnull(adjusted);
+    for (gsize i = 0; i < sizeof(pixels); i += 3) {
+        double luma = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+        for (int c = 0; c < 3; c++) {
+            double value = luma + (pixels[i + c] - luma) * 1.18;
+            int reference = (int)(CLAMP(value, 0.0, 255.0) + 0.5);
+            g_assert_cmpint(ABS(adjusted[i + c] - reference), <=, 1);
+        }
+    }
+    g_free(adjusted);
+}
+
+static void test_renderer_vivid_fixed_point_preserves_pixel_layout(void) {
+    const guint8 pixels[] = {
+        0,   0, 85,  17, 120, 80,  70,  255, 0xee, 0xee, 0xee, 0xee,
+        255, 0, 127, 0,  64,  128, 192, 81,  0xee, 0xee, 0xee, 0xee,
+    };
+    const guint8 expected[] = {
+        0, 0, 98, 17, 125, 78, 66, 255, 0, 0, 0, 0, 255, 0, 133, 0, 55, 130, 206, 81, 0, 0, 0, 0,
+    };
+
+    guint8 *adjusted =
+        renderer_adjustments_copy_for_test(pixels, 2, 2, 12, 4, 1.0, COLOR_ENHANCE_VIVID);
     g_assert_nonnull(adjusted);
     g_assert_cmpmem(adjusted, sizeof(expected), expected, sizeof(expected));
     g_free(adjusted);
@@ -551,6 +588,10 @@ void register_renderer_tests(void) {
                     test_renderer_color_enhance_skips_short_pixel_formats);
     g_test_add_func("/renderer/adjustments/gamma_then_vivid",
                     test_renderer_adjustments_apply_gamma_then_vivid_in_one_copy);
+    g_test_add_func("/renderer/adjustments/vivid_matches_float_reference",
+                    test_renderer_vivid_matches_float_reference);
+    g_test_add_func("/renderer/adjustments/fixed_point_vivid_preserves_layout",
+                    test_renderer_vivid_fixed_point_preserves_pixel_layout);
     g_test_add_func("/renderer/validate_pixel_data/rejects_short_rowstride",
                     test_renderer_validate_pixel_data_rejects_short_rowstride);
     g_test_add_func("/renderer/validate_pixel_data/rejects_unsupported_channels",
