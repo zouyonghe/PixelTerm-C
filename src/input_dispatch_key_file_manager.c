@@ -12,41 +12,11 @@ static const gchar* file_manager_selected_path(PixelTermApp *app) {
     if (!app || !app->file_manager.entries || app->file_manager.selected_entry < 0) {
         return NULL;
     }
-    if (app->file_manager.entries_count > 0 &&
-        app->file_manager.selected_entry >= app->file_manager.entries_count) {
+    if ((guint)app->file_manager.selected_entry >= app->file_manager.entries->len) {
         return NULL;
     }
 
-    GList *cursor = app->file_manager.selected_link;
-    gint idx = app->file_manager.selected_link_index;
-    if (!cursor || idx < 0) {
-        cursor = app->file_manager.entries;
-        idx = 0;
-    }
-
-    while (cursor && idx < app->file_manager.selected_entry) {
-        cursor = cursor->next;
-        idx++;
-    }
-    while (cursor && idx > app->file_manager.selected_entry) {
-        cursor = cursor->prev;
-        idx--;
-    }
-    if (!cursor || idx != app->file_manager.selected_entry) {
-        cursor = app->file_manager.entries;
-        idx = 0;
-        while (cursor && idx < app->file_manager.selected_entry) {
-            cursor = cursor->next;
-            idx++;
-        }
-    }
-    if (!cursor || idx != app->file_manager.selected_entry) {
-        return NULL;
-    }
-
-    app->file_manager.selected_link = cursor;
-    app->file_manager.selected_link_index = idx;
-    return (const gchar*)cursor->data;
+    return g_ptr_array_index(app->file_manager.entries, app->file_manager.selected_entry);
 }
 
 void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
@@ -56,7 +26,7 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
         case KEY_LEFT: {
             gint old_selected = app->file_manager.selected_entry;
             gint old_scroll = app->file_manager.scroll_offset;
-            GList *old_entries = app->file_manager.entries;
+            GPtrArray *old_entries = app->file_manager.entries;
             gchar *old_dir = app->file_manager.directory ? g_strdup(app->file_manager.directory) : NULL;
             ErrorCode err = input_dispatch_record_output_error(app, app_file_manager_left(app));
             gboolean dir_changed = (g_strcmp0(old_dir, app->file_manager.directory) != 0);
@@ -73,7 +43,7 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
         case KEY_RIGHT: {
             gint old_selected = app->file_manager.selected_entry;
             gint old_scroll = app->file_manager.scroll_offset;
-            GList *old_entries = app->file_manager.entries;
+            GPtrArray *old_entries = app->file_manager.entries;
             gchar *old_dir = app->file_manager.directory ? g_strdup(app->file_manager.directory) : NULL;
             ErrorCode err = input_dispatch_record_output_error(app, app_file_manager_right(app));
             if (err == ERROR_OUTPUT_IO) {
@@ -146,11 +116,10 @@ void input_dispatch_handle_key_press_file_manager(PixelTermApp *app,
             if (selection_is_media) {
                 app->return_to_mode = RETURN_MODE_PREVIEW;
                 gint selected_image_index = -1;
-                gint idx = 0;
-                for (GList *cur = app->image_files; cur; cur = cur->next, idx++) {
-                    const gchar *image_path = (const gchar*)cur->data;
+                for (guint i = 0; app->image_files && i < app->image_files->len; i++) {
+                    const gchar *image_path = g_ptr_array_index(app->image_files, i);
                     if (g_strcmp0(selected_path, image_path) == 0) {
-                        selected_image_index = idx;
+                        selected_image_index = i;
                         break;
                     }
                 }
