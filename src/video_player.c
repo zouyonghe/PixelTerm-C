@@ -2184,6 +2184,24 @@ ErrorCode video_player_get_dimensions(const gchar *filepath, gint *width, gint *
     return ERROR_NONE;
 }
 
+GString *video_player_render_thumbnail(ImageRenderer *renderer, const char *filepath) {
+    if (!renderer || !filepath)
+        return NULL;
+    gint cell_w = 0, cell_h = 0, width = 0, height = 0, stride = 0;
+    get_terminal_cell_geometry(&cell_w, &cell_h);
+    gint64 max_w = (gint64)renderer->config.max_width * cell_w * 2;
+    gint64 max_h = (gint64)renderer->config.max_height * cell_h * 2;
+    guint8 *pixels = NULL;
+    GString *result = NULL;
+    if (video_player_get_first_frame_at_scale(filepath, CLAMP(max_w, 0, G_MAXINT),
+                                              CLAMP(max_h, 0, G_MAXINT), &pixels, &width, &height,
+                                              &stride) == ERROR_NONE) {
+        result = renderer_render_image_data(renderer, pixels, width, height, stride, 4);
+    }
+    av_free(pixels);
+    return result;
+}
+
 ErrorCode video_player_get_first_frame(const gchar *filepath,
                                        guint8 **pixels,
                                        gint *width,

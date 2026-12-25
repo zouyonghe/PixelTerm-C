@@ -476,6 +476,141 @@ static void complete_page(gpointer data) {
     app_process_preview_completions(data);
 }
 
+static void unlink_temp_path(gpointer data) {
+    gchar *path = data;
+    if (path) {
+        g_unlink(path);
+        g_free(path);
+    }
+}
+
+static gchar *create_test_video_fixture(void) {
+    gchar *path = NULL;
+    gint fd = g_file_open_tmp("grid-XXXXXX.mp4", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    gchar frame[] = "YUV4MPEG2 W16 H8 F25:1 Ip A1:1 C420jpeg\nFRAME\n";
+    gchar video[sizeof(frame) - 1 + 192];
+    memset(video, 128, sizeof(video));
+    memcpy(video, frame, sizeof(frame) - 1);
+    g_assert_true(g_file_set_contents(path, video, sizeof(video), NULL));
+    g_test_queue_destroy(unlink_temp_path, g_strdup(path));
+    return path;
+}
+
+static void test_visible_video_page(void) {
+    gint fds[2];
+    g_assert_cmpint(pipe(fds), ==, 0);
+    PixelTermApp app = {.mode = APP_MODE_PREVIEW,
+                        .render_profile = render_profile_default(),
+                        .preloader = preloader_create(),
+                        .preload_enabled = TRUE,
+                        .image_files = g_ptr_array_new_with_free_func(g_free),
+                        .total_images = 3,
+                        .term_width = 120,
+                        .term_height = 80,
+                        .ui_text_hidden = TRUE};
+    app.preview.zoom = 30;
+    gchar *path = create_test_video_fixture();
+    g_ptr_array_add(app.image_files, path);
+    g_ptr_array_add(app.image_files, g_strconcat(path, ".missing.mp4", NULL));
+    g_ptr_array_add(app.image_files, g_strdup("tests/fixtures/terminal-startup.png"));
+    preloader_set_wakeup_fd(app.preloader, fds[1]);
+    g_assert_cmpint(preloader_start(app.preloader), ==, ERROR_NONE);
+    gchar *output = capture_output(draw_image_page, &app);
+    g_assert_nonnull(strstr(output, "..."));
+    g_assert_null(strstr(output, "VIDEO"));
+    g_free(output);
+    g_assert_cmpuint(app.preloader->preview_pending->len, ==, 3);
+    gboolean failed_label = FALSE;
+    while (app.preloader->preview_pending->len) {
+        struct pollfd wait = {.fd = fds[0], .events = POLLIN};
+        g_assert_cmpint(poll(&wait, 1, 5000), ==, 1);
+        char bytes[64];
+        g_assert_cmpint(read(fds[0], bytes, sizeof(bytes)), >, 0);
+        output = capture_output(complete_page, &app);
+        failed_label |= strstr(output, "VIDEO") != NULL;
+        g_free(output);
+    }
+    g_assert_true(failed_label);
+    output = capture_output(draw_image_page, &app);
+    g_assert_cmpuint(app.preloader->preview_pending->len, ==, 1);
+    g_assert_cmpint(g_array_index(app.preloader->preview_pending, PendingCell, 0).cell.index, ==,
+                    1);
+    g_free(output);
+    struct pollfd wake = {.fd = fds[0], .events = POLLIN};
+    g_assert_cmpint(poll(&wake, 1, 2000), ==, 1);
+    app.preview.scroll++;
+    output = capture_output(complete_page, &app);
+    g_assert_cmpstr(output, ==, "");
+    g_free(output);
+    preloader_destroy(app.preloader);
+    g_ptr_array_unref(app.image_files);
+    close(fds[0]);
+    close(fds[1]);
+}
+
+static void test_visible_video_evicted_renders_thumbnail(void) {
+    gint fds[2];
+    g_assert_cmpint(pipe(fds), ==, 0);
+    PixelTermApp app = {.mode = APP_MODE_PREVIEW,
+                        .render_profile = render_profile_default(),
+                        .preloader = preloader_create(),
+                        .preload_enabled = TRUE,
+                        .image_files = g_ptr_array_new_with_free_func(g_free),
+                        .total_images = 1,
+                        .term_width = 120,
+                        .term_height = 80,
+                        .ui_text_hidden = TRUE};
+    app.preview.zoom = 30;
+    /* Force cache rejection so the valid thumbnail misses cache on completion. */
+    app.preloader->max_cache_bytes = 1;
+    g_ptr_array_add(app.image_files, create_test_video_fixture());
+    preloader_set_wakeup_fd(app.preloader, fds[1]);
+    g_assert_cmpint(preloader_start(app.preloader), ==, ERROR_NONE);
+
+    gchar *output = capture_output(draw_image_page, &app);
+    g_assert_nonnull(strstr(output, "..."));
+    g_free(output);
+    g_assert_cmpuint(app.preloader->preview_pending->len, ==, 1);
+
+    GString *completed = g_string_new(NULL);
+    while (app.preloader->preview_pending->len) {
+        struct pollfd wait = {.fd = fds[0], .events = POLLIN};
+        g_assert_cmpint(poll(&wait, 1, 5000), ==, 1);
+        char bytes[64];
+        g_assert_cmpint(read(fds[0], bytes, sizeof(bytes)), >, 0);
+        output = capture_output(complete_page, &app);
+        g_string_append(completed, output);
+        g_free(output);
+    }
+    PreviewLayout layout = preview_layout_new(
+        app.term_width, app.term_height, ui_preview_header_lines(&app),
+        app_preview_bottom_reserved_lines(&app), app.preview.zoom, app.total_images);
+    ImageRenderer *expected_renderer = app_create_grid_renderer(
+        &app, MAX(1, layout.cell_width - 2), MAX(1, layout.cell_height - 2), NULL);
+    g_assert_nonnull(expected_renderer);
+    GString *expected =
+        video_player_render_thumbnail(expected_renderer, g_ptr_array_index(app.image_files, 0));
+    g_assert_nonnull(expected);
+    gchar *newline = strchr(expected->str, '\n');
+    gchar *first_line = newline ? g_strndup(expected->str, (gsize)(newline - expected->str))
+                                : g_strdup(expected->str);
+    g_assert_cmpuint(completed->len, >, 0);
+    g_assert_null(strstr(completed->str, "..."));
+    g_assert_null(strstr(completed->str, "VIDEO"));
+    g_assert_nonnull(strstr(completed->str, first_line));
+    g_free(first_line);
+    g_string_free(expected, TRUE);
+    renderer_destroy(expected_renderer);
+    g_string_free(completed, TRUE);
+
+    preloader_destroy(app.preloader);
+    g_ptr_array_unref(app.image_files);
+    close(fds[0]);
+    close(fds[1]);
+}
+
 static void test_visible_image_page(void) {
     gint fds[2];
     g_assert_cmpint(pipe(fds), ==, 0);
@@ -645,6 +780,9 @@ static void test_preview_completion_discards_stale_ui_or_count(void) {
 
 void register_preview_shared_tests(void) {
     g_test_add_func("/preview_shared/visible_page", test_visible_image_page);
+    g_test_add_func("/preview_shared/visible_video", test_visible_video_page);
+    g_test_add_func("/preview_shared/visible_video_evicted_fallback",
+                    test_visible_video_evicted_renders_thumbnail);
     g_test_add_func("/preview_shared/completion_retains_on_flush_failure",
                     test_preview_completion_retains_cells_on_flush_failure);
     g_test_add_func("/preview_shared/completion_discards_stale_ui_or_count",

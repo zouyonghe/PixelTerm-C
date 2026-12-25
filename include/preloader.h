@@ -21,6 +21,7 @@ typedef struct {
     gint64 timestamp;
     gint target_width;
     gint target_height;
+    gboolean is_video;
 } PreloadTask;
 
 // Cached image data with dimensions
@@ -50,6 +51,7 @@ typedef struct {
     GCond condition;
     GQueue *task_queue;
     GHashTable *preload_cache;
+    GHashTable *failed_renders; /* Bounded recent failed-render keys; protected by mutex. */
     GQueue *lru_queue;
     PreloaderStatus status;
     gboolean enabled;
@@ -113,6 +115,10 @@ ErrorCode preloader_initialize(ImagePreloader *preloader, const RenderProfile *p
 ErrorCode preloader_start(ImagePreloader *preloader);
 void preloader_set_wakeup_fd(ImagePreloader *preloader, gint fd);
 gboolean preloader_can_notify(ImagePreloader *preloader);
+gboolean preloader_has_failed_render(ImagePreloader *preloader, const char *filepath,
+                                     gint target_width, gint target_height);
+void preloader_clear_failed_render(ImagePreloader *preloader, const char *filepath,
+                                   gint target_width, gint target_height);
 /**
  * @brief Stops the preloader's worker thread and clears its task queue.
  * 

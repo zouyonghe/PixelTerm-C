@@ -222,6 +222,8 @@ void preloader_cache_init(ImagePreloader *preloader) {
                                                     preload_cache_key_equal,
                                                     preload_cache_key_destroy,
                                                     (GDestroyNotify)cached_image_data_destroy);
+    preloader->failed_renders = g_hash_table_new_full(
+        preload_cache_key_hash, preload_cache_key_equal, preload_cache_key_destroy, NULL);
     preloader->lru_queue = g_queue_new();
     preloader->max_cache_size = MAX_CACHE_SIZE;
     preloader->max_cache_bytes = 64u * 1024 * 1024;
@@ -232,9 +234,67 @@ void preloader_cache_destroy(ImagePreloader *preloader) {
     if (preloader->preload_cache) {
         g_hash_table_destroy(preloader->preload_cache);
     }
+    if (preloader->failed_renders) {
+        g_hash_table_destroy(preloader->failed_renders);
+    }
     if (preloader->lru_queue) {
         g_queue_free(preloader->lru_queue);
     }
+}
+
+void preloader_record_failed_render(ImagePreloader *preloader, const char *filepath,
+                                    gint target_width, gint target_height,
+                                    PreloadFileSignature signature) {
+    if (!preloader || !filepath || !preloader->failed_renders) {
+        return;
+    }
+    g_mutex_lock(&preloader->mutex);
+    gint key_width = target_width;
+    gint key_height = target_height;
+    preloader_normalize_dims(preloader, &key_width, &key_height);
+    if (g_hash_table_size(preloader->failed_renders) >= 128) {
+        g_hash_table_remove_all(preloader->failed_renders);
+    }
+    PreloadCacheKey *key = preload_cache_key_new(filepath, key_width, key_height, signature);
+    if (key) {
+        g_hash_table_replace(preloader->failed_renders, key, GINT_TO_POINTER(1));
+    }
+    g_mutex_unlock(&preloader->mutex);
+}
+
+gboolean preloader_has_failed_render(ImagePreloader *preloader, const char *filepath,
+                                     gint target_width, gint target_height) {
+    if (!preloader || !filepath || !preloader->failed_renders) {
+        return FALSE;
+    }
+    PreloadCacheKey lookup = {
+        .filepath = (gchar *)filepath,
+        .target_width = target_width,
+        .target_height = target_height,
+        .signature = preload_file_signature(filepath),
+    };
+    g_mutex_lock(&preloader->mutex);
+    preloader_normalize_dims(preloader, &lookup.target_width, &lookup.target_height);
+    gboolean failed = g_hash_table_contains(preloader->failed_renders, &lookup);
+    g_mutex_unlock(&preloader->mutex);
+    return failed;
+}
+
+void preloader_clear_failed_render(ImagePreloader *preloader, const char *filepath,
+                                   gint target_width, gint target_height) {
+    if (!preloader || !filepath || !preloader->failed_renders) {
+        return;
+    }
+    PreloadCacheKey lookup = {
+        .filepath = (gchar *)filepath,
+        .target_width = target_width,
+        .target_height = target_height,
+        .signature = preload_file_signature(filepath),
+    };
+    g_mutex_lock(&preloader->mutex);
+    preloader_normalize_dims(preloader, &lookup.target_width, &lookup.target_height);
+    g_hash_table_remove(preloader->failed_renders, &lookup);
+    g_mutex_unlock(&preloader->mutex);
 }
 
 gboolean preloader_cache_contains_locked(ImagePreloader *preloader, const gchar *path,
@@ -385,6 +445,9 @@ void preloader_cache_take(ImagePreloader *preloader, const char *filepath, GStri
         .target_height = key_height,
         .signature = signature,
     };
+    if (preloader->failed_renders) {
+        g_hash_table_remove(preloader->failed_renders, &lookup);
+    }
     if (g_hash_table_lookup_extended(preloader->preload_cache, &lookup, &stored_key, &stored_value)) {
         CacheEntry *existing = (CacheEntry*)stored_value;
         cached_image_data_take(existing, preloader, copy, rendered_width, rendered_height,
@@ -435,6 +498,17 @@ void preloader_cache_remove(ImagePreloader *preloader, const char *filepath) {
         }
         link = next;
     }
+    if (preloader->failed_renders) {
+        GHashTableIter iter;
+        gpointer k = NULL;
+        g_hash_table_iter_init(&iter, preloader->failed_renders);
+        while (g_hash_table_iter_next(&iter, &k, NULL)) {
+            const PreloadCacheKey *key = (const PreloadCacheKey *)k;
+            if (key && g_strcmp0(key->filepath, filepath) == 0) {
+                g_hash_table_iter_remove(&iter);
+            }
+        }
+    }
     g_mutex_unlock(&preloader->mutex);
 }
 
@@ -448,6 +522,9 @@ void preloader_cache_clear(ImagePreloader *preloader) {
     while (!g_queue_is_empty(preloader->lru_queue)) {
         PreloadCacheKey *key = g_queue_peek_head(preloader->lru_queue);
         preloader_cache_remove_key_locked(preloader, key);
+    }
+    if (preloader->failed_renders) {
+        g_hash_table_remove_all(preloader->failed_renders);
     }
     g_mutex_unlock(&preloader->mutex);
 }
