@@ -462,7 +462,10 @@ static void test_layout_last_page_coordinates(void) {
 
 static void draw_image_page(gpointer data) {
     PixelTermApp *app = data;
-    PreviewLayout layout = preview_layout_new(120, 80, 0, 0, 30, app->total_images);
+    gint width = app->term_width > 0 ? app->term_width : 120;
+    gint height = app->term_height > 0 ? app->term_height : 80;
+    gint zoom = app->preview.zoom > 0 ? app->preview.zoom : 30;
+    PreviewLayout layout = preview_layout_new(width, height, 0, 0, zoom, app->total_images);
     preview_layout_scroll_to(&layout, app->preview.scroll);
     GridRenderContext grid = {&layout, layout.cell_width - 2, layout.cell_height - 2, 0};
     ImageRenderer *renderer =
@@ -624,7 +627,11 @@ static void test_page_change_discards_queued_previews(void) {
                         .preloader = p,
                         .preload_enabled = TRUE,
                         .image_files = g_ptr_array_new_with_free_func(g_free),
-                        .total_images = 32};
+                        .total_images = 32,
+                        .term_width = 120,
+                        .term_height = 80,
+                        .ui_text_hidden = TRUE};
+    app.preview.zoom = 30;
     for (gint i = 0; i < app.total_images; i++)
         g_ptr_array_add(app.image_files, g_strdup_printf("clip%d.mp4", i));
     g_free(capture_output(draw_image_page, &app));
@@ -634,6 +641,14 @@ static void test_page_change_discards_queued_previews(void) {
     g_assert_cmpuint(p->task_queue->length, ==, p->max_queue_size);
     PreloadTask *first = g_queue_peek_head(p->task_queue);
     g_assert_cmpstr(first->filepath, ==, "clip16.mp4");
+    gint old_width = first->target_width;
+
+    /* Zooming without changing scroll must also drop stale-size queued tasks. */
+    app.preview.zoom = 20;
+    g_free(capture_output(draw_image_page, &app));
+    g_assert_cmpuint(p->task_queue->length, >, 0);
+    first = g_queue_peek_head(p->task_queue);
+    g_assert_cmpint(first->target_width, !=, old_width);
     p->live_workers = 0;
     p->status = PRELOADER_IDLE;
     preloader_destroy(p);
