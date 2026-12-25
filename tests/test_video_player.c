@@ -3491,21 +3491,26 @@ static void test_output_buffer_reused_between_frames(void) {
     terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
 
     VideoFrame *frame = make_test_frame_with_generation(0, player->playback_generation);
-    g_string_assign(frame->rendered, "first\nframe");
+    g_string_set_size(frame->rendered, 4096);
+    memset(frame->rendered->str, 'A', 4096);
+    g_string_append(frame->rendered, "\nframe");
     frame->rendered_height = 2;
     video_player_queue_push(player, frame);
     g_assert_true(video_player_render_frame_for_test(player));
     g_assert_nonnull(player->render_output);
     GString *render_output = player->render_output;
     gsize capacity = render_output->allocated_len;
+    g_assert_cmpuint(capacity, >=, 4096);
 
+    /* A much smaller frame would allocate a smaller GString if the buffer were recreated. */
     frame = make_test_frame_with_generation(0, player->playback_generation);
     g_string_assign(frame->rendered, "second\nframe");
     frame->rendered_height = 2;
     video_player_queue_push(player, frame);
     g_assert_true(video_player_render_frame_for_test(player));
     g_assert_true(player->render_output == render_output);
-    g_assert_cmpuint(player->render_output->allocated_len, >=, capacity);
+    g_assert_cmpuint(player->render_output->allocated_len, ==, capacity);
+    g_assert_cmpuint(player->render_output->len, <, 1024);
 
     terminal_output_set_sink(NULL);
     video_player_destroy(player);

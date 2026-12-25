@@ -722,6 +722,34 @@ static void test_preview_hit_bounds(void) {
     cleanup_preview_app(&app);
 }
 
+static void test_selection_change_preserves_pending_until_scroll_rebuild(void) {
+    PixelTermApp app;
+    init_preview_app(&app, 12, 40, 80, 30);
+    ImagePreloader preloader = {0};
+    preloader.preview_pending = g_array_new(FALSE, FALSE, sizeof(gint));
+    gint pending_marker = 1;
+    g_array_append_val(preloader.preview_pending, pending_marker);
+    app.preloader = &preloader;
+    app.preview.selected = 1;
+
+    PreviewOutput sink = {.delivered = g_string_new(NULL)};
+    terminal_output_set_sink(&(TerminalSink){.data = &sink, .write = preview_output_write});
+
+    /* Same-page selection move only redraws borders and must keep pending cells. */
+    g_assert_cmpint(app_render_preview_selection_change(&app, 0), ==, ERROR_NONE);
+    g_assert_cmpuint(preloader.preview_pending->len, ==, 1);
+
+    /* Moving off-page triggers a full grid rebuild, which clears stale pending cells. */
+    app.preview.selected = 11;
+    g_assert_cmpint(app_render_preview_selection_change(&app, 1), ==, ERROR_NONE);
+    g_assert_cmpuint(preloader.preview_pending->len, ==, 0);
+
+    terminal_output_set_sink(NULL);
+    g_string_free(sink.delivered, TRUE);
+    g_array_unref(preloader.preview_pending);
+    cleanup_preview_app(&app);
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/app_preview_grid/hit_bounds", test_preview_hit_bounds);
@@ -769,6 +797,8 @@ int main(int argc, char **argv) {
                     test_page_move_round_trip_uses_clamped_column_on_partial_final_row);
     g_test_add_func("/app_preview_grid/render_preview_grid/preserves_visible_layout_contract",
                     test_render_preview_grid_preserves_visible_layout_contract);
+    g_test_add_func("/app_preview_grid/selection_change/preserves_pending_until_scroll_rebuild",
+                    test_selection_change_preserves_pending_until_scroll_rebuild);
 
     return g_test_run();
 }
