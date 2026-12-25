@@ -281,7 +281,9 @@ ErrorCode preloader_add_task(ImagePreloader *preloader, const char *filepath, gi
 }
 
 // Add tasks for adjacent images
-ErrorCode preloader_add_tasks_for_directory(ImagePreloader *preloader, GList *files, gint current_index, gint target_width, gint target_height) {
+ErrorCode preloader_add_tasks_for_directory(ImagePreloader *preloader, GPtrArray *files,
+                                            gint current_index, gint target_width,
+                                            gint target_height) {
     if (!preloader || !files) {
         return ERROR_MEMORY_ALLOC;
     }
@@ -292,34 +294,25 @@ ErrorCode preloader_add_tasks_for_directory(ImagePreloader *preloader, GList *fi
     preloader_normalize_dims(preloader, &task_width, &task_height);
     g_mutex_unlock(&preloader->mutex);
 
-    if (current_index < 0) {
+    if (current_index < 0 || (guint)current_index >= files->len) {
         return ERROR_NONE;
     }
 
-    GList *current = files;
-    for (gint idx = 0; current && idx < current_index; idx++) {
-        current = current->next;
-    }
-    if (!current) {
+    if (files->len == 1) {
         return ERROR_NONE;
     }
-    if (!current->prev && !current->next) {
-        return ERROR_NONE;
-    }
-    GList *walker = current ? current->next : NULL;
-    for (gint priority = 1; walker && priority <= 3; priority++) {
-        if (is_image_file((gchar*)walker->data)) {
-            preloader_add_task(preloader, (gchar*)walker->data, priority, task_width, task_height);
+    for (gint offset = 1; offset <= 3 && (guint)(current_index + offset) < files->len; offset++) {
+        const gchar *filepath = g_ptr_array_index(files, current_index + offset);
+        if (is_image_file(filepath)) {
+            preloader_add_task(preloader, filepath, offset, task_width, task_height);
         }
-        walker = walker->next;
     }
 
-    walker = current ? current->prev : NULL;
-    for (gint distance = 1; walker && distance <= 2; distance++) {
-        if (is_image_file((gchar*)walker->data)) {
-            preloader_add_task(preloader, (gchar*)walker->data, 10 + distance, task_width, task_height);
+    for (gint distance = 1; distance <= 2 && current_index - distance >= 0; distance++) {
+        const gchar *filepath = g_ptr_array_index(files, current_index - distance);
+        if (is_image_file(filepath)) {
+            preloader_add_task(preloader, filepath, 10 + distance, task_width, task_height);
         }
-        walker = walker->prev;
     }
 
     return ERROR_NONE;

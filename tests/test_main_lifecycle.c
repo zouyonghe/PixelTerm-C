@@ -549,7 +549,8 @@ static void test_resize_render_failure_does_not_resume(gconstpointer data) {
 static void test_repeated_resize_preserves_playback_intent(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
     PixelTermApp app = {.running = TRUE, .mode = APP_MODE_SINGLE};
-    app.image_files = g_list_append(NULL, g_strdup(mode < 2 ? "clip.mp4" : "anim.gif"));
+    app.image_files = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(app.image_files, g_strdup(mode < 2 ? "clip.mp4" : "anim.gif"));
     app.total_images = 1;
     resize_expected_pause = mode % 2 == 0;
     if (mode < 2) {
@@ -581,7 +582,7 @@ static void test_repeated_resize_preserves_playback_intent(gconstpointer data) {
     g_assert_false(app.preserve_media_pause_on_redraw);
     if (app.video_player) video_player_destroy(app.video_player);
     if (app.gif_player) gif_player_destroy(app.gif_player);
-    g_list_free_full(app.image_files, g_free);
+    g_clear_pointer(&app.image_files, g_ptr_array_unref);
 }
 
 static void test_already_raw_retries_pending_probe_restore(void) {

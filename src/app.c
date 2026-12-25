@@ -16,16 +16,12 @@ void app_get_image_target_dimensions(const PixelTermApp *app, gint *max_width, g
 static void app_init_preview_state(PixelTermApp *app) {
     app->preview.selected = 0;
     app->preview.scroll = 0;
-    app->preview.zoom = 0; // 0 indicates uninitialized target cell width
-    app->preview.selected_link = NULL;
-    app->preview.selected_link_index = -1;
+    app->preview.zoom = 0;  // 0 indicates uninitialized target cell width
 }
 
 static void app_init_file_manager_state(PixelTermApp *app) {
     app->file_manager.entries_count = 0;
     app->file_manager.selected_entry = 0;
-    app->file_manager.selected_link = NULL;
-    app->file_manager.selected_link_index = -1;
     app->file_manager.scroll_offset = 0;
     app->file_manager.previous_selected_entry = 0;
 }
@@ -176,7 +172,7 @@ void app_destroy(PixelTermApp *app) {
 
     // Cleanup file list
     if (app->image_files) {
-        g_list_free_full(app->image_files, (GDestroyNotify)g_free);
+        g_ptr_array_free(app->image_files, TRUE);
     }
 
     // Cleanup directory path

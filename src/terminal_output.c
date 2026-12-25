@@ -510,3 +510,45 @@ gboolean terminal_output_write(const char *bytes, gsize length) {
     terminal_output_recover();
     return FALSE;
 }
+
+static gssize stdout_sink_write(gpointer data, const char *bytes, gsize length) {
+    (void)data;
+    return terminal_output_write(bytes, length) ? (gssize)length : -1;
+}
+
+static gboolean stdout_sink_flush(gpointer data) {
+    (void)data;
+    return terminal_output_flush();
+}
+
+TerminalSink terminal_sink_stdout(void) {
+    return (TerminalSink){.write = stdout_sink_write, .flush = stdout_sink_flush};
+}
+
+static gssize gstring_sink_write(gpointer data, const char *bytes, gsize length) {
+    g_string_append_len(data, bytes, (gssize)length);
+    return (gssize)length;
+}
+
+TerminalSink terminal_sink_gstring(GString *buffer) {
+    if (!buffer)
+        return (TerminalSink){0};
+    return (TerminalSink){.data = buffer, .write = gstring_sink_write};
+}
+
+gboolean terminal_sink_write(const TerminalSink *sink, const char *bytes, gsize length) {
+    if (!sink || !sink->write || (!bytes && length) || length > G_MAXSSIZE)
+        return FALSE;
+    while (length) {
+        gssize count = sink->write(sink->data, bytes, length);
+        if (count <= 0 || (gsize)count > length)
+            return FALSE;
+        bytes += count;
+        length -= (gsize)count;
+    }
+    return TRUE;
+}
+
+gboolean terminal_sink_flush(const TerminalSink *sink) {
+    return sink && sink->write && (!sink->flush || sink->flush(sink->data));
+}

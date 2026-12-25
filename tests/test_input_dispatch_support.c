@@ -323,11 +323,9 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
 
 void app_file_manager_clear_listing(PixelTermApp *app) {
     g_input_dispatch_stub_state.clear_listing_calls++;
-    g_list_free_full(app->file_manager.entries, g_free);
+    g_clear_pointer(&app->file_manager.entries, g_ptr_array_unref);
     app->file_manager.entries = NULL;
     app->file_manager.entries_count = 0;
-    app->file_manager.selected_link = NULL;
-    app->file_manager.selected_link_index = -1;
     g_clear_pointer(&app->file_manager.directory, g_free);
 }
 
@@ -385,14 +383,13 @@ ErrorCode app_load_directory(PixelTermApp *app, const char *directory) {
         g_assert_false(app->preload_enabled);
     }
     if (g_input_dispatch_stub_state.load_directory_replaces_media) {
-        g_list_free_full(app->image_files, g_free);
-        app->image_files = g_list_append(NULL, g_strdup("/candidate/image.jpg"));
+        g_clear_pointer(&app->image_files, g_ptr_array_unref);
+        app->image_files = g_ptr_array_new_with_free_func(g_free);
+        g_ptr_array_add(app->image_files, g_strdup("/candidate/image.jpg"));
         g_free(app->current_directory);
         app->current_directory = g_strdup(directory);
         app->total_images = 1;
         app->current_index = 0;
-        app->preview.selected_link = app->image_files;
-        app->preview.selected_link_index = 0;
     }
     return g_input_dispatch_stub_state.load_directory_result;
 }
@@ -441,27 +438,25 @@ ErrorCode app_book_preview_scroll_pages(PixelTermApp *app, gint direction) {
 }
 
 const gchar *app_preview_get_selected_filepath(PixelTermApp *app) {
-    if (!app || app->preview.selected < 0 || app->preview.selected >= app->total_images) {
+    if (!app || !app->image_files || app->preview.selected < 0 ||
+        app->preview.selected >= app->total_images ||
+        (guint)app->preview.selected >= app->image_files->len) {
         return NULL;
     }
-    return g_list_nth_data(app->image_files, app->preview.selected);
+    return g_ptr_array_index(app->image_files, app->preview.selected);
 }
 
 ErrorCode app_delete_current_image(PixelTermApp *app, gint *out_errno) {
     g_input_dispatch_stub_state.delete_calls++;
     if (out_errno) *out_errno = g_input_dispatch_stub_state.delete_errno;
     if (g_input_dispatch_stub_state.delete_result == ERROR_NONE && app && app->total_images > 0) {
-        GList *link = g_list_nth(app->image_files, app->current_index);
-        if (link) {
-            g_free(link->data);
-            app->image_files = g_list_delete_link(app->image_files, link);
+        if (app->image_files && (guint)app->current_index < app->image_files->len) {
+            g_ptr_array_remove_index(app->image_files, app->current_index);
         }
-        app->preview.selected_link = NULL;
-        app->preview.selected_link_index = -1;
         app->total_images--;
         if (app->total_images <= 0) {
             app->total_images = 0;
-            app->image_files = NULL;
+            g_clear_pointer(&app->image_files, g_ptr_array_unref);
         }
         if (app->current_index >= app->total_images && app->current_index > 0) {
             app->current_index--;

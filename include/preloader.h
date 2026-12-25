@@ -151,18 +151,20 @@ gboolean preloader_has_pending_task(ImagePreloader *preloader, const char *filep
                                     gint target_width, gint target_height);
 /**
  * @brief Adds preload tasks for multiple files, typically from a directory listing.
- * 
+ *
  * This function is designed to efficiently add multiple preload tasks. It
  * prioritizes files around the `current_index` to optimize for user experience.
- * 
+ *
  * @param preloader A pointer to the `ImagePreloader` instance.
- * @param files A `GList` of `gchar*` filepaths to add as tasks.
+ * @param files A borrowed `GPtrArray` of `gchar*` filepaths to add as tasks.
  * @param current_index The index of the currently displayed file, used for prioritizing tasks.
  * @param target_width The target width (in characters) for rendering the images.
  * @param target_height The target height (in characters) for rendering the images.
  * @return `ERROR_NONE` on success, or an appropriate `ErrorCode` if task creation fails.
  */
-ErrorCode preloader_add_tasks_for_directory(ImagePreloader *preloader, GList *files, gint current_index, gint target_width, gint target_height);
+ErrorCode preloader_add_tasks_for_directory(ImagePreloader *preloader, GPtrArray *files,
+                                            gint current_index, gint target_width,
+                                            gint target_height);
 /**
  * @brief Clears all pending preload tasks from the queue.
  * 

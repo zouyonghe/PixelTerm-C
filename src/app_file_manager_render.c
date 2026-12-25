@@ -281,7 +281,6 @@ ErrorCode app_handle_mouse_file_manager(PixelTermApp *app, gint mouse_x, gint mo
     }
 
     app->file_manager.selected_entry = hit_index;
-    app_file_manager_invalidate_selection_cache(app);
 
     gint cols = 0, visible_rows = 0, total_rows = 0;
     app_file_manager_layout(app, -1, &cols, &visible_rows, &total_rows);
@@ -306,12 +305,10 @@ ErrorCode app_file_manager_enter_at_position(PixelTermApp *app, gint mouse_x, gi
     gint prev_selected = app->file_manager.selected_entry;
     gint prev_scroll = app->file_manager.scroll_offset;
     app->file_manager.selected_entry = hit_index;
-    app_file_manager_invalidate_selection_cache(app);
     ErrorCode err = app_file_manager_enter(app);
 
     if (err != ERROR_NONE && app_is_file_manager_mode(app)) {
         app->file_manager.selected_entry = prev_selected;
-        app_file_manager_invalidate_selection_cache(app);
         app->file_manager.scroll_offset = prev_scroll;
     }
 
@@ -432,14 +429,6 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
         list_bottom_row = list_top_row;
     }
     gint list_visible_rows = list_bottom_row - list_top_row + 1;
-    GList *render_cursor = NULL;
-    if (total_entries > 0 && start_row >= 0) {
-        render_cursor = app_file_manager_find_link_with_hint(app,
-                                                             start_row,
-                                                             app->file_manager.selected_link,
-                                                             app->file_manager.selected_link_index);
-    }
-
     for (gint i = 0; i < list_visible_rows; i++) {
         gint y = list_top_row + i;
         printf("\033[%d;1H\033[2K", y);
@@ -467,10 +456,7 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
             continue;
         }
 
-        gchar *entry = render_cursor ? (gchar*)render_cursor->data : NULL;
-        if (render_cursor) {
-            render_cursor = render_cursor->next;
-        }
+        gchar *entry = g_ptr_array_index(app->file_manager.entries, idx);
         if (!entry) {
             continue;
         }
