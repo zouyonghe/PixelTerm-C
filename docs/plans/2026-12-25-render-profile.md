@@ -30,7 +30,7 @@
 
 **Files:**
 - Declare `render_protocol_from_terminal()` in `include/render_profile.h` and implement it in `src/terminal_protocol_resolver.c`.
-- Modify `src/renderer.c`, `src/app_cli.c`, and configuration conversion code.
+- Modify `src/renderer.c`, `src/app_cli.c`, and `src/terminal_protocol_resolver.c`.
 - Test: terminal protocol resolver tests and renderer configuration tests.
 
 **Steps:**
@@ -44,7 +44,11 @@
 ### Task 3: Migrate construction and call sites
 
 **Files:**
-- Modify `src/app.c`, `src/app_core.c`, `src/app_file_manager.c`, `src/app_preview_book.c`, `src/app_preview_render.c`, `src/app_preview_shared.c`, `src/app_single_render.c`, `src/app_config_runtime.c`, `src/gif_player.c`, `src/video_player.c`, `src/preloader.c`, and related tests identified by the compiler.
+- Startup and runtime configuration: `src/main.c`, `src/app.c`, `src/app_config_runtime.c`.
+- Rendering: `src/app_book_page_render.c`, `src/app_preview_shared.c`, `src/app_single_render.c`, `src/ui_render_utils.c`.
+- Navigation and input: `src/app_file_manager.c`, `src/input_dispatch_core.c`, `src/input_dispatch_key_single.c`.
+- Playback and preloading: `src/gif_player.c`, `src/video_player.c`, `src/preload_control.c`, `src/preloader.c`.
+- Tests: `tests/render_profile_fixture.h` and the affected suites under `tests/`.
 
 **Steps:**
 1. Update renderer, preloader, GIF, and video initialization to copy or reference the profile according to existing ownership rules.

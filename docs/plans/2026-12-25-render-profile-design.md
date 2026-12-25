@@ -25,8 +25,9 @@ renderer, preloader, GIF player, and video player.
 
 ## Boundaries
 
-- No changes to GridView, mode dispatch, playback vtables, terminal output, or
-  the main event loop.
+- Update startup, mode dispatch, and terminal output utilities only where they
+  read or pass the render profile. Keep the existing GridView, mode dispatch,
+  playback, terminal output, and event loop architecture.
 - No new dependency.
 - Preserve public behavior and existing protocol precedence.
 
