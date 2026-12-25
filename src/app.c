@@ -150,6 +150,8 @@ void app_destroy(PixelTermApp *app) {
     if (!app) {
         return;
     }
+    g_clear_object(&app->image_source_cache);
+    g_clear_pointer(&app->image_source_cache_path, g_free);
 
     // Stop any running threads
     app->running = FALSE;

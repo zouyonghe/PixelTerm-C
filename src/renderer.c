@@ -431,9 +431,33 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
         return NULL;
     }
 
-    // Load image using stream-based loader to support very long paths
+    // Probe dimensions before decoding so oversized images can be sampled at display size.
     GError *error = NULL;
-    GdkPixbuf *pixbuf = pixbuf_utils_load_from_stream(filepath, &error);
+    gint source_width = 0;
+    gint source_height = 0;
+    GdkPixbufFormat *format = gdk_pixbuf_get_file_info(filepath, &source_width, &source_height);
+    gint cell_width = 0;
+    gint cell_height = 0;
+    get_terminal_cell_geometry(&cell_width, &cell_height);
+    gint64 target_width = (gint64)renderer->config.max_width * cell_width * 2;
+    gint64 target_height = (gint64)renderer->config.max_height * cell_height * 2;
+    GdkPixbuf *pixbuf = NULL;
+    // JPEG can subsample during decode. Scaling PNG here adds another full-image pass.
+    gchar *format_name = format ? gdk_pixbuf_format_get_name(format) : NULL;
+    gboolean jpeg = g_strcmp0(format_name, "jpeg") == 0;
+    g_free(format_name);
+    if (jpeg && source_width > 0 && source_height > 0 &&
+        target_width > 0 && target_height > 0 &&
+        target_width <= G_MAXINT && target_height <= G_MAXINT &&
+        (source_width > target_width || source_height > target_height)) {
+        pixbuf = pixbuf_utils_load_from_stream_at_scale(filepath,
+                                                        (gint)target_width,
+                                                        (gint)target_height,
+                                                        &error);
+    } else {
+        // Keep stream loading as fallback for long paths and formats without probe support.
+        pixbuf = pixbuf_utils_load_from_stream(filepath, &error);
+    }
     if (!pixbuf) {
         if (error) {
             g_error_free(error);
@@ -521,10 +545,11 @@ ErrorCode renderer_setup_canvas(ImageRenderer *renderer, gint width, gint height
     gint output_width = renderer->config.max_width;
     gint output_height = renderer->config.max_height;
 
+    gint cell_w, cell_h;
+    gdouble font_ratio = 0.5;
+    get_terminal_cell_metrics(&cell_w, &cell_h, &font_ratio);
     if (renderer->config.preserve_aspect_ratio) {
         // Calculate font aspect ratio dynamically based on terminal pixel dimensions
-        gdouble font_ratio = get_terminal_cell_aspect_ratio();
-
         // Calculate geometry that fits within bounds
         chafa_calc_canvas_geometry(width, height, &output_width, &output_height,
                                    font_ratio, TRUE, FALSE);
@@ -534,8 +559,6 @@ ErrorCode renderer_setup_canvas(ImageRenderer *renderer, gint width, gint height
         return ERROR_CHAFA_INIT;
     }
 
-    gint cell_w, cell_h;
-    get_terminal_cell_geometry(&cell_w, &cell_h);
     if (renderer->canvas && !renderer->canvas_config_dirty) {
         const ChafaCanvasConfig *active = chafa_canvas_peek_config(renderer->canvas);
         gint active_width, active_height, active_cell_w, active_cell_h;
@@ -639,19 +662,20 @@ ErrorCode renderer_get_image_dimensions(const char *filepath, gint *width, gint 
         return ERROR_INVALID_IMAGE;
     }
 
-    GError *error = NULL;
-    GdkPixbuf *pixbuf = pixbuf_utils_load_from_stream(filepath, &error);
-    if (!pixbuf) {
-        if (error) {
-            g_error_free(error);
+    if (!gdk_pixbuf_get_file_info(filepath, width, height)) {
+        GError *error = NULL;
+        GdkPixbuf *pixbuf = pixbuf_utils_load_from_stream(filepath, &error);
+        if (!pixbuf) {
+            if (error) g_error_free(error);
+            return ERROR_INVALID_IMAGE;
         }
+        *width = gdk_pixbuf_get_width(pixbuf);
+        *height = gdk_pixbuf_get_height(pixbuf);
+        g_object_unref(pixbuf);
+    }
+    if (*width <= 0 || *height <= 0) {
         return ERROR_INVALID_IMAGE;
     }
-
-    *width = gdk_pixbuf_get_width(pixbuf);
-    *height = gdk_pixbuf_get_height(pixbuf);
-
-    g_object_unref(pixbuf);
     return ERROR_NONE;
 }
 

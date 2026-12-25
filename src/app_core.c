@@ -170,9 +170,7 @@ ErrorCode app_load_single_file(PixelTermApp *app, const char *filepath) {
     app->needs_redraw = TRUE;
     app->info_visible = FALSE;
     app->return_to_mode = RETURN_MODE_SINGLE;
-    app->image_zoom = 1.0;
-    app->image_pan_x = 0.0;
-    app->image_pan_y = 0.0;
+    app_reset_image_view(app);
 
     return ERROR_NONE;
 }
@@ -250,9 +248,7 @@ ErrorCode app_next_image(PixelTermApp *app) {
         app->needs_redraw = TRUE;
         app->info_visible = FALSE;  // Reset info visibility when switching images
         app->help_visible = FALSE;  // Reset help overlay so rendering returns to the active protocol
-        app->image_zoom = 1.0;
-        app->image_pan_x = 0.0;
-        app->image_pan_y = 0.0;
+        app_reset_image_view(app);
 
         // Update preload tasks for new position
         app_preloader_queue_directory(app);
@@ -281,9 +277,7 @@ ErrorCode app_previous_image(PixelTermApp *app) {
         app->needs_redraw = TRUE;
         app->info_visible = FALSE;  // Reset info visibility when switching images
         app->help_visible = FALSE;  // Reset help overlay so rendering returns to the active protocol
-        app->image_zoom = 1.0;
-        app->image_pan_x = 0.0;
-        app->image_pan_y = 0.0;
+        app_reset_image_view(app);
 
         // Update preload tasks for new position
         app_preloader_queue_directory(app);
@@ -304,9 +298,7 @@ ErrorCode app_goto_image(PixelTermApp *app, gint index) {
             app->needs_redraw = TRUE;
             app->info_visible = FALSE;  // Reset info visibility when switching images
             app->help_visible = FALSE;  // Reset help overlay so rendering returns to the active protocol
-            app->image_zoom = 1.0;
-            app->image_pan_x = 0.0;
-            app->image_pan_y = 0.0;
+            app_reset_image_view(app);
 
             // Update preload tasks for new position
             app_preloader_queue_directory(app);

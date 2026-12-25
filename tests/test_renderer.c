@@ -7,6 +7,7 @@
 
 #include "renderer.h"
 #include "renderer_test_internal.h"
+#include "pixbuf_utils.h"
 
 GdkPixbuf *gdk_pixbuf_new_from_stream(GInputStream *stream, GCancellable *cancellable, GError **error) {
     (void)cancellable;
@@ -271,6 +272,25 @@ static void test_renderer_get_image_dimensions_valid(void) {
     g_assert_cmpint(height, ==, 1);
 }
 
+static void test_pixbuf_utils_load_from_stream_at_scale(void) {
+    gchar *path = create_temp_path(".png");
+    GdkPixbuf *source = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 8, 4);
+    g_assert_nonnull(source);
+    gdk_pixbuf_fill(source, 0xff336699);
+    GError *error = NULL;
+    g_assert_true(gdk_pixbuf_save(source, path, "png", &error, NULL));
+    g_assert_no_error(error);
+    g_object_unref(source);
+
+    GdkPixbuf *pixbuf = pixbuf_utils_load_from_stream_at_scale(path, 1, 1, &error);
+
+    g_assert_no_error(error);
+    g_assert_nonnull(pixbuf);
+    g_assert_cmpint(gdk_pixbuf_get_width(pixbuf), ==, 1);
+    g_assert_cmpint(gdk_pixbuf_get_height(pixbuf), ==, 1);
+    g_object_unref(pixbuf);
+}
+
 static void test_renderer_get_image_dimensions_invalid(void) {
     gint width = 0;
     gint height = 0;
@@ -331,6 +351,19 @@ static void test_renderer_color_enhance_vivid_boosts_color_separation(void) {
     g_assert_cmpuint(adjusted[0], <=, 255);
     g_assert_cmpuint(adjusted[1], <=, 255);
     g_assert_cmpuint(adjusted[2], <=, 255);
+    g_free(adjusted);
+}
+
+static void test_renderer_color_enhance_unpadded_last_row(void) {
+    /* RGB rows have stride 4, but the final row has only three bytes. */
+    const guint8 pixels[] = {120, 80, 70, 0xee, 24, 171, 215};
+    const guint8 first[] = {125, 78, 66};
+    const guint8 last[] = {5, 178, 230};
+    guint8 *adjusted = renderer_color_enhance_copy_for_test(pixels, 1, 2, 4, 3,
+                                                            COLOR_ENHANCE_VIVID);
+    g_assert_nonnull(adjusted);
+    g_assert_cmpmem(adjusted, 3, first, sizeof(first));
+    g_assert_cmpmem(adjusted + 4, 3, last, sizeof(last));
     g_free(adjusted);
 }
 
@@ -494,12 +527,15 @@ void register_renderer_tests(void) {
     g_test_add_func("/renderer/text_symbol_mode/quarter_keeps_exact_half_split",
                     test_renderer_text_symbol_mode_quarter_keeps_exact_half_split);
     g_test_add_func("/renderer/get_image_dimensions/valid", test_renderer_get_image_dimensions_valid);
+    g_test_add_func("/pixbuf_utils/load_from_stream_at_scale", test_pixbuf_utils_load_from_stream_at_scale);
     g_test_add_func("/renderer/get_image_dimensions/invalid", test_renderer_get_image_dimensions_invalid);
     g_test_add_func("/renderer/is_image_supported", test_renderer_is_image_supported);
     g_test_add_func("/renderer/color_enhance/off_keeps_pixels_unchanged",
                     test_renderer_color_enhance_off_keeps_pixels_unchanged);
     g_test_add_func("/renderer/color_enhance/vivid_boosts_color_separation",
                     test_renderer_color_enhance_vivid_boosts_color_separation);
+    g_test_add_func("/renderer/color_enhance/unpadded_last_row",
+                    test_renderer_color_enhance_unpadded_last_row);
     g_test_add_func("/renderer/color_enhance/skips_short_pixel_formats",
                     test_renderer_color_enhance_skips_short_pixel_formats);
     g_test_add_func("/renderer/validate_pixel_data/rejects_short_rowstride",

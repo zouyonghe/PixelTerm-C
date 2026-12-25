@@ -3,6 +3,8 @@
 
 #include "app.h"
 
+GdkPixbuf* app_get_zoom_source(PixelTermApp *app, const char *filepath);
+
 static inline void app_clear_async_render_state(PixelTermApp *app) {
     if (!app) {
         return;
