@@ -66,11 +66,11 @@ ErrorCode renderer_initialize(ImageRenderer *renderer, const RendererConfig *con
 // Rendering functions
 /**
  * @brief Renders an image from a file to an ANSI string.
- * 
+ *
  * This function loads the image from the specified filepath, scales it
  * according to the renderer's configuration, and converts it into an
  * ANSI escape sequence string suitable for terminal display.
- * 
+ *
  * @param renderer A pointer to the `ImageRenderer` instance.
  * @param filepath The path to the image file to render.
  * @return A newly allocated `GString` containing the ANSI-rendered image,

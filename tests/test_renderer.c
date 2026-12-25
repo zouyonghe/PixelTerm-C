@@ -1,7 +1,7 @@
-#include <glib.h>
-#include <gio/gio.h>
-#include <glib/gstdio.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
+#include <gio/gio.h>
+#include <glib.h>
+#include <glib/gstdio.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -470,7 +470,8 @@ static void test_terminal_refresh_modes_and_override(void) {
     renderer_set_canvas_config_for_test(renderer, config);
     chafa_canvas_config_unref(config);
     g_assert_cmpint(renderer_update_terminal_size(renderer), ==, ERROR_NONE);
-    g_assert_cmpint(chafa_canvas_config_get_pixel_mode(renderer->canvas_config), ==, CHAFA_PIXEL_MODE_KITTY);
+    g_assert_cmpint(chafa_canvas_config_get_pixel_mode(renderer->canvas_config), ==,
+                    CHAFA_PIXEL_MODE_KITTY);
     g_assert_cmpint(renderer_initialize(renderer, NULL), ==, ERROR_NONE);
     renderer_destroy(renderer);
 }
