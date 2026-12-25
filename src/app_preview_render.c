@@ -150,6 +150,9 @@ void app_preview_render_cells(const GridRenderContext *context, PixelTermApp *ap
     if (p && p->preview_pending)
         g_array_set_size(p->preview_pending, 0);
     if (app->preload_enabled && !app->help_visible && preloader_can_notify(p)) {
+        // Old visible tasks have equal priority and can fill the entire queue.
+        if (p->preview_pending && app->preview_pending_scroll != app->preview.scroll)
+            preloader_clear_queue(p);
         if (!p->preview_pending)
             p->preview_pending = g_array_new(FALSE, FALSE, sizeof(PendingCell));
         render_ctx.pending = p->preview_pending;
