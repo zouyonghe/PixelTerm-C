@@ -3,6 +3,7 @@
 #include <string.h>
 #include <sys/resource.h>
 
+#include "kitty_graphics.h"
 #include "renderer.h"
 #include "terminal_output.h"
 #include "video_player.h"
@@ -63,6 +64,8 @@ static int benchmark_playback(const char *mode, const char *path) {
     gboolean seen[24] = {FALSE};
     guint frames = 0;
     gint width = 0, height = 0;
+    gint cell_width = 0, cell_height = 0;
+    get_terminal_cell_geometry(&cell_width, &cell_height);
     for (;;) {
         RenderedFrame *frame = video_player_queue_take_first(player);
         g_mutex_lock(&player->queue_mutex);
@@ -84,10 +87,20 @@ static int benchmark_playback(const char *mode, const char *path) {
         }
 
         gint index = (frame->pts_ms * 24 + 500) / 1000;
+        /* play() can present frame zero before the benchmark starts draining the queue. */
+        if (index > 0 && !seen[0]) {
+            seen[0] = TRUE;
+            frames++;
+        }
+        gint pixel_width = 0, pixel_height = 0;
+        const char *kitty_size = frame->rendered ? strstr(frame->rendered->str, "s=") : NULL;
+        gboolean has_kitty_size =
+            kitty_size && sscanf(kitty_size, "s=%d,v=%d", &pixel_width, &pixel_height) == 2;
         gboolean valid = index >= 0 && index < 24 && !seen[index] && frame->rendered &&
                          frame->rendered->len && frame->pixel_mode == CHAFA_PIXEL_MODE_KITTY &&
                          frame->rendered_width == 128 && frame->rendered_height == 36 &&
-                         strstr(frame->rendered->str, "s=1280,v=720") &&
+                         has_kitty_size && pixel_width > 0 && pixel_height > 0 &&
+                         pixel_width <= 128 * cell_width && pixel_height <= 36 * cell_height &&
                          (!!frame->kitty_direct_image_id == !vivid);
         if (!valid) {
             video_frame_destroy(frame);

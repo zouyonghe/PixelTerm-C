@@ -30,33 +30,41 @@ def main():
     if not shutil.which(args.ffmpeg):
         parser.error(f"FFmpeg executable not found: {args.ffmpeg}")
 
-    subprocess.run(
-        [
-            args.ffmpeg,
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            "testsrc2=size=3840x2160:rate=24",
-            "-frames:v",
-            "24",
-            "-an",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-crf",
-            "23",
-            "-pix_fmt",
-            "yuv420p",
-            str(output / "clip-4k24.mp4"),
-        ],
-        check=True,
-    )
-    subprocess.run([str(image_benchmark), "setup"], cwd=output, check=True)
+    try:
+        subprocess.run(
+            [
+                args.ffmpeg,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=3840x2160:rate=24",
+                "-frames:v",
+                "24",
+                "-an",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "23",
+                "-pix_fmt",
+                "yuv420p",
+                str(output / "clip-4k24.mp4"),
+            ],
+            check=True,
+        )
+        subprocess.run([str(image_benchmark), "setup"], cwd=output, check=True)
+    except BaseException:
+        for child in output.iterdir():
+            if child.is_dir():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+        raise
     print(f"fixtures={output}")
     print(f"video={output / 'clip-4k24.mp4'}")
     print(f"images={output / 'image-fixtures'}")

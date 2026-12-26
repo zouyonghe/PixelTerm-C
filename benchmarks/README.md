@@ -26,7 +26,7 @@ Every successful case prints one line beginning with `ms=`. Errors return a
 nonzero status.
 
 ```sh
-# Image dimension probes and text rendering (16 fixtures per process)
+# Image probes/rendering (16 fixtures; rgba uses 24 synthetic frames)
 bin/benchmarks/image probe-jpg
 bin/benchmarks/image probe-png
 bin/benchmarks/image render-jpg
@@ -60,8 +60,8 @@ bin/benchmarks/micro lines-memcmp-same
 bin/benchmarks/micro lines-memcmp-changed
 
 # Decode/render playback and thumbnail extraction/scaling
-TERM=xterm-kitty bin/benchmarks/video play-off /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
-TERM=xterm-kitty bin/benchmarks/video play-vivid /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
+bin/benchmarks/video play-off /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
+bin/benchmarks/video play-vivid /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
 bin/benchmarks/video thumbnail-full /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
 bin/benchmarks/video thumbnail-scaled /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
 
@@ -106,12 +106,12 @@ python3 benchmarks/run.py --runs 9 \
 Keep compiler, flags, fixture, terminal environment, CPU affinity, and system
 load the same. Run on a quiet host; repeat with CPU pinning on Linux when
 comparing small differences.
-The runner does not pin CPUs or normalize `getrusage` units. Video playback
-cases require `TERM=xterm-kitty`; their timing includes decode and render-worker
-processing, but excludes terminal presentation and I/O. Preview `flip` models a
-page change while stale work is queued and may retain one already-active stale
-decode. Micro row comparison cases isolate `strcmp`/`memcmp`; they are not full
-player-frame timings.
+The runner does not pin CPUs or normalize `getrusage` units. The video harness
+selects Kitty explicitly; `TERM` does not need to be `xterm-kitty`. Its timing
+includes decode and render-worker processing, but excludes terminal presentation
+and I/O. Preview `flip` changes pages with work queued; one active stale decode
+can continue. Micro row comparison cases isolate `strcmp`/`memcmp`; they are not
+full player-frame timings.
 
 Benchmark results depend on codec/build, CPU, cache state, and scheduler. Treat
 differences smaller than run-to-run variation as inconclusive. Do not compare

@@ -1,4 +1,5 @@
 #include <gio/gio.h>
+#include <glib/gstdio.h>
 #include <poll.h>
 #include <stdio.h>
 #include <string.h>
@@ -10,10 +11,11 @@
 #include "preloader.h"
 #include "terminal_output.h"
 
-static gboolean copy_clips(GPtrArray *files, const char *sample, gint count) {
+static gboolean copy_clips(GPtrArray *files, const char *directory, const char *sample,
+                           gint count) {
     g_autoptr(GFile) source = g_file_new_for_path(sample);
     for (gint i = 0; i < count; i++) {
-        gchar *path = g_strdup_printf("clip%d.mp4", i);
+        gchar *path = g_strdup_printf("%s/clip%d.mp4", directory, i);
         g_ptr_array_add(files, path);
         g_autoptr(GFile) dest = g_file_new_for_path(path);
         g_autoptr(GError) error = NULL;
@@ -23,6 +25,11 @@ static gboolean copy_clips(GPtrArray *files, const char *sample, gint count) {
         }
     }
     return TRUE;
+}
+static void remove_clips(GPtrArray *files, const char *directory) {
+    for (guint i = 0; i < files->len; i++)
+        g_remove(g_ptr_array_index(files, i));
+    g_rmdir(directory);
 }
 
 static gboolean draw_page(PixelTermApp *app, GridRenderContext *grid, GString *output,
@@ -117,12 +124,21 @@ int main(int argc, char **argv) {
     }
     alarm(30);  // Also bound synchronous decoding and worker shutdown.
     gboolean flip = !strcmp(argv[1], "flip");
-    g_autoptr(GPtrArray) files = g_ptr_array_new_with_free_func(g_free);
-    if (!copy_clips(files, argv[2], flip ? 40 : 16))
+    g_autoptr(GError) error = NULL;
+    g_autofree gchar *directory = g_dir_make_tmp("pixelterm-preview-XXXXXX", &error);
+    if (!directory) {
+        g_printerr("preview: %s\n", error->message);
         return 1;
+    }
+    g_autoptr(GPtrArray) files = g_ptr_array_new_with_free_func(g_free);
+    if (!copy_clips(files, directory, argv[2], flip ? 40 : 16)) {
+        remove_clips(files, directory);
+        return 1;
+    }
     gint fds[2];
     if (pipe(fds) != 0) {
         perror("preview: pipe");
+        remove_clips(files, directory);
         return 1;
     }
     PixelTermApp app = {.mode = APP_MODE_PREVIEW,
@@ -147,5 +163,6 @@ int main(int argc, char **argv) {
     close(fds[1]);
     if (!ok)
         g_printerr("preview: %s rendering failed\n", argv[1]);
+    remove_clips(files, directory);
     return ok ? 0 : 1;
 }

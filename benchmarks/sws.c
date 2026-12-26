@@ -126,7 +126,8 @@ static int benchmark(const char *path, gboolean two_stage) {
         goto cleanup;
 
     gint64 start = g_get_monotonic_time();
-    while (av_read_frame(format, packet) >= 0) {
+    int read_result;
+    while ((read_result = av_read_frame(format, packet)) >= 0) {
         if (packet->stream_index == stream_index) {
             int result = avcodec_send_packet(decoder, packet);
             if (result == AVERROR(EAGAIN)) {
@@ -143,6 +144,8 @@ static int benchmark(const char *path, gboolean two_stage) {
         }
         av_packet_unref(packet);
     }
+    if (read_result != AVERROR_EOF)
+        goto cleanup;
     if (avcodec_send_packet(decoder, NULL) < 0 || receive_frames(decoder, &conversion) ||
         conversion.frames == 0)
         goto cleanup;

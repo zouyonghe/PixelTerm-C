@@ -5,6 +5,7 @@ import argparse
 import pathlib
 import statistics
 import subprocess
+import sys
 import tempfile
 
 
@@ -24,8 +25,13 @@ def run_once(command, setup_image, timeout):
         if setup_image:
             subprocess.run([command[0], "setup"], cwd=workdir, check=True, timeout=timeout,
                            stdout=subprocess.DEVNULL)
-        result = subprocess.run(command, cwd=workdir, check=True, timeout=timeout, text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            result = subprocess.run(command, cwd=workdir, check=True, timeout=timeout, text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        except subprocess.CalledProcessError as error:
+            if error.stderr:
+                print(error.stderr, file=sys.stderr, end="" if error.stderr.endswith("\n") else "\n")
+            raise
         return parse_elapsed(result.stdout, command)
 
 
