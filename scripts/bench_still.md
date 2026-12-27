@@ -3,8 +3,9 @@
 From the repository root run `make -f Makefile -f scripts/bench_still.mk bench-still`.
 For the baseline, copy `scripts/bench_still.{c,mk}` into a clean checkout of
 `4cda245` and run the same command. For the cache-only version, apply the
-production changes except the `renderer_render_image_file` hunk. Save each
-`bin/bench-still` under a distinct name in the same checkout before running:
+production changes except the `renderer_render_image_file` hunk. Save the three
+built `bin/bench-still` binaries as `bin/bench-before`, `bin/bench-cache`, and
+`bin/bench-still` in the same checkout before running:
 
 ```sh
 for version in before cache still still cache before; do
@@ -23,7 +24,7 @@ awk '$1=="zoom" {print $2}' paired-before.log | sort -n | awk 'NR==5{x=$1} NR==6
 Apple M1 Pro, macOS arm64, project `-O2 -Wall -Wextra`, one Chafa thread,
 text protocol, work factor 1. Results in µs/frame (lower is faster):
 
-| Case | Frames/batch | Baseline | #5 cache | #5 + #9 |
+| Case | Frames/batch | Baseline | Cache only | Full optimization |
 |---|---:|---:|---:|---:|
 | zoom | 300 | 4363.60 | 4198.64 | 4252.79 |
 | gamma32 | 3000 | 294.27 | 288.50 | 293.47 |

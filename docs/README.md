@@ -43,3 +43,4 @@ The repository root keeps only the core project documents. Everything else is gr
 - [Release Notes Automation](development/RELEASE_NOTES_AUTOMATION.md)
 - [Video Player Threading and Locking](development/VIDEO_PLAYER_THREADING.md)
 - [Video Playback Performance Design and Validation (中文)](development/VIDEO_PLAYBACK_PERFORMANCE.md)
+- [Release Compiler Flag Benchmarks (中文)](development/COMPILER_BENCHMARKS.md)

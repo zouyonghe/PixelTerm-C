@@ -2,7 +2,7 @@
 
 保留默认 `-O2`。本机 `-O2 -flto` 将可执行文件缩小了 7.1%，但 RGBA 处理耗时中位数增加 4.8%，小于一倍基线 MAD。没有一组选项在各项负载下都稳定提速。
 
-基线 `4cda245`，基准程序 [#101](https://github.com/zouyonghe/PixelTerm-C/pull/101) 的 `5421808`，Apple M1 Pro，macOS，Apple Clang 21。四种配置使用独立构建目录和 `EXTRA_CFLAGS=-Werror`。每项预热一轮，随后轮换起始配置运行 12 轮。下表为耗时中位数 ± 中位绝对偏差（毫秒），越小越好。测试期间机器有其他负载，微小差异不宜外推。
+基线 `4cda245`，基准程序 [#101](https://github.com/zouyonghe/PixelTerm-C/pull/101) 的 `5421808`，Apple M1 Pro，macOS，Apple Clang 21。四种配置使用独立构建目录和 `EXTRA_CFLAGS=-Werror`。每项预热一轮，随后轮换起始配置运行 12 轮。前五项为耗时中位数 ± 中位绝对偏差（毫秒），最后一项为可执行文件大小（字节），耗时和体积均越小越好。测试期间机器有其他负载，微小差异不宜外推。
 
 | 用例 | -O2 | -O3 | -O2 -flto | -O3 -flto |
 |---|---:|---:|---:|---:|

@@ -38,7 +38,16 @@ int main(void) {
     app->render_profile = render_profile_default();
     app->render_profile.protocol = RENDER_PROTOCOL_TEXT;
     app->render_profile.work_factor = 1;
-    RendererConfig config = {.max_width = 16, .max_height = 8, .profile = app->render_profile};
+    RendererConfig config = {
+        .max_width = 16,
+        .max_height = 8,
+        .preserve_aspect_ratio = TRUE,
+        .color_space = CHAFA_COLOR_SPACE_RGB,
+        .profile = app->render_profile,
+        .dither_mode = CHAFA_DITHER_MODE_NONE,
+        .color_extractor = CHAFA_COLOR_EXTRACTOR_AVERAGE,
+        .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES,
+    };
     config.profile.gamma = 1.5;
     ImageRenderer *r = renderer_create();
     g_assert_cmpint(renderer_initialize(r, &config), ==, ERROR_NONE);
