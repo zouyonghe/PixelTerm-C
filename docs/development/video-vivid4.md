@@ -35,15 +35,19 @@ Hashes matched throughout. The initial spike remains unexplained.
 
 ## Reproduction
 
-Use this revision's `benchmarks/video.c` in both builds (adds `play-gamma`).
+Set `export BASE_TREE=/absolute/path/to/clean/ef37956/worktree`. From this
+revision, run `cp benchmarks/video.c "$BASE_TREE/benchmarks/video.c"` in that
+disposable baseline setup to add `play-gamma` to both harnesses.
 From each checkout run `make -j2 -f benchmarks/Makefile EXTRA_CFLAGS=-Werror
 bin/benchmarks/video bin/pixelterm-tests`, then `bin/pixelterm-tests -r
-/video_player -r /renderer`. Set `BASE` to the baseline executable's absolute
-path. Use the generated `clip-4k24.mp4` from `benchmarks/generate.py`.
+/video_player -r /renderer`. From the candidate checkout set
+`export BASE="$BASE_TREE/bin/benchmarks/video"` and `export FIXTURES=$(mktemp -d)`.
+Run `python3 benchmarks/generate.py "$FIXTURES"` before timing.
 
 ```python
 import fcntl, os, statistics, subprocess
-root = os.environ['TMPDIR'] + '/opencode/'
+root = os.environ.get('TMPDIR', '/tmp') + '/opencode/'
+os.makedirs(root, exist_ok=True)
 lock = open(root + 'pt4.lock', 'a')
 fcntl.flock(lock, fcntl.LOCK_EX)
 for mode in ('play-vivid', 'play-gamma'):
@@ -51,7 +55,8 @@ for mode in ('play-vivid', 'play-gamma'):
     hashes = set()
     for i in range(12):  # first pair warms up
         for exe in list(runs)[::1 if i % 2 else -1]:
-            out = subprocess.check_output([exe, mode, root + 'ptbench.FhYY5l/clip-4k24.mp4'], text=True)
+            clip = os.path.join(os.environ['FIXTURES'], 'clip-4k24.mp4')
+            out = subprocess.check_output([exe, mode, clip], text=True)
             row = dict(s.split('=') for s in out.split())
             hashes.add(row['hash'])
             assert len(hashes) == 1

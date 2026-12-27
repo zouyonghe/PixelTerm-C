@@ -63,6 +63,7 @@ bin/benchmarks/micro lines-memcmp-changed
 # Decode/render playback and thumbnail extraction/scaling
 bin/benchmarks/video play-off /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
 bin/benchmarks/video play-vivid /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
+bin/benchmarks/video play-gamma /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
 bin/benchmarks/video thumbnail-full /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
 bin/benchmarks/video thumbnail-scaled /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
 
