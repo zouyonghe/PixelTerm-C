@@ -427,6 +427,29 @@ static void test_renderer_vivid_fixed_point_preserves_pixel_layout(void) {
     g_free(adjusted);
 }
 
+static void test_vivid_vector_tail(void) {
+    guint8 rgb[2 * 104], rgba[2 * 140];
+    for (int y = 0; y < 2; y++) {
+        for (int x = 0; x < 33; x++) {
+            for (int c = 0; c < 3; c++)
+                rgb[y * 104 + x * 3 + c] = rgba[y * 140 + x * 4 + c] = (x * 37 + y + c * 79) % 256;
+            rgba[y * 140 + x * 4 + 3] = x;
+        }
+    }
+    guint8 *a = renderer_adjustments_copy_for_test(rgb, 33, 2, 104, 3, 1.0, COLOR_ENHANCE_VIVID);
+    guint8 *b = renderer_adjustments_copy_for_test(rgba, 33, 2, 140, 4, 1.0, COLOR_ENHANCE_VIVID);
+    for (int y = 0; y < 2; y++) {
+        for (int x = 0; x < 33; x++) {
+            g_assert_cmpmem(a + y * 104 + x * 3, 3, b + y * 140 + x * 4, 3);
+            g_assert_cmpint(b[y * 140 + x * 4 + 3], ==, x);
+        }
+        g_assert_cmpint(a[y * 104 + 103], ==, 0);
+        g_assert_cmpint(b[y * 140 + 139], ==, 0);
+    }
+    g_free(a);
+    g_free(b);
+}
+
 static void test_renderer_validate_pixel_data_rejects_short_rowstride(void) {
     gsize buffer_size = 0;
 
@@ -668,6 +691,7 @@ void register_renderer_tests(void) {
                     test_renderer_adjustments_apply_gamma_then_vivid_in_one_copy);
     g_test_add_func("/renderer/adjustments/vivid_matches_float_reference",
                     test_renderer_vivid_matches_float_reference);
+    g_test_add_func("/renderer/adjustments/vivid_vector_tail", test_vivid_vector_tail);
     g_test_add_func("/renderer/adjustments/fixed_point_vivid_preserves_layout",
                     test_renderer_vivid_fixed_point_preserves_pixel_layout);
     g_test_add_func("/renderer/validate_pixel_data/rejects_short_rowstride",
