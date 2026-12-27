@@ -27,6 +27,14 @@ static gboolean discard_flush(gpointer data) {
     return TRUE;
 }
 
+static void playback_capture_reset(PlaybackCapture *capture) {
+    capture->capturing = FALSE;
+    if (capture->initial_output) {
+        g_string_free(capture->initial_output, TRUE);
+        capture->initial_output = NULL;
+    }
+}
+
 static gboolean has_valid_kitty_size(const char *payload, gint max_width, gint max_height) {
     gint pixel_width = 0, pixel_height = 0;
     const char *kitty_size = payload ? strstr(payload, "s=") : NULL;
@@ -76,7 +84,8 @@ static int benchmark_playback(const char *mode, const char *path) {
                              .color_enhance = vivid ? COLOR_ENHANCE_VIVID : COLOR_ENHANCE_OFF};
     VideoPlayer *player = video_player_new(&profile);
     if (!player || !player->renderer) {
-        g_string_free(capture.initial_output, TRUE);
+        playback_capture_reset(&capture);
+        video_player_destroy(player);
         terminal_output_set_sink(NULL);
         return 1;
     }
@@ -84,7 +93,7 @@ static int benchmark_playback(const char *mode, const char *path) {
     player->renderer->config.max_width = 128;
     player->renderer->config.max_height = 36;
     if (video_player_load(player, path) != ERROR_NONE) {
-        g_string_free(capture.initial_output, TRUE);
+        playback_capture_reset(&capture);
         video_player_destroy(player);
         terminal_output_set_sink(NULL);
         return 1;
@@ -102,7 +111,7 @@ static int benchmark_playback(const char *mode, const char *path) {
 
     gint64 start = g_get_monotonic_time();
     if (video_player_play(player) != ERROR_NONE) {
-        g_string_free(capture.initial_output, TRUE);
+        playback_capture_reset(&capture);
         video_player_destroy(player);
         terminal_output_set_sink(NULL);
         return 1;
@@ -127,7 +136,7 @@ static int benchmark_playback(const char *mode, const char *path) {
             presented_height == expected_rows &&
             has_valid_kitty_size(kitty, expected_cols * cell_width, expected_rows * cell_height);
         if (!valid) {
-            g_string_free(capture.initial_output, TRUE);
+            playback_capture_reset(&capture);
             video_player_destroy(player);
             terminal_output_set_sink(NULL);
             return 1;
@@ -138,8 +147,7 @@ static int benchmark_playback(const char *mode, const char *path) {
         seen[index] = TRUE;
         frames++;
     }
-    g_string_free(capture.initial_output, TRUE);
-    capture.initial_output = NULL;
+    playback_capture_reset(&capture);
 
     for (;;) {
         RenderedFrame *frame = video_player_queue_take_first(player);
