@@ -153,6 +153,8 @@ static void video_player_render_work_finished(VideoPlayer *player, DecodedFrame 
         return;
     }
 
+    if (decoded && decoded->source)
+        av_frame_free(&decoded->source);
     g_mutex_lock(&player->queue_mutex);
     for (guint i = 0; decoded && i < G_N_ELEMENTS(player->spare_frames); i++) {
         if (!player->spare_frames[i]) {
@@ -1196,11 +1198,14 @@ static gboolean video_player_fit_pixels(gint *width, gint *height, gint64 max_wi
 }
 
 static gboolean video_player_target_size(VideoPlayer *player, gint *width, gint *height,
-                                         gboolean *direct_rgb) {
+                                         gboolean *direct_rgb, gboolean *defer) {
     VideoRenderLayout layout;
     RendererConfig config = video_player_render_worker_config_snapshot(player, &layout);
-    /* SHM's fused nearest-neighbour copy is faster than pre-scaling 4K frames. */
-    if (!layout.valid || (player->kitty_shm_enabled && video_player_unadjusted_kitty(&config)))
+    /* Keep compressed decode and Kitty scaling on separate workers. */
+    gboolean shm = player->kitty_shm_enabled && video_player_unadjusted_kitty(&config);
+    gboolean raw = player->codec_context->codec_id == AV_CODEC_ID_RAWVIDEO;
+    gboolean parallel = !raw && player->source_pixel_format == AV_PIX_FMT_YUV420P;
+    if (!layout.valid || (shm && !parallel))
         return FALSE;
 
     gint cw, ch;
@@ -1209,13 +1214,19 @@ static gboolean video_player_target_size(VideoPlayer *player, gint *width, gint 
     gint cols = layout.cols, rows = layout.rows;
     if (config.preserve_aspect_ratio)
         chafa_calc_canvas_geometry(*width, *height, &cols, &rows, ratio, TRUE, FALSE);
-    if (cols <= 0 || rows <= 0)
+    if (cols <= 0 || rows <= 0 || cw <= 0 || ch <= 0)
         return FALSE;
     gint64 max_width = (gint64)cols * cw, max_height = (gint64)rows * ch;
+    if (shm) {
+        *defer = TRUE;
+        *width = MIN(*width, max_width);
+        *height = MIN(*height, max_height);
+        return TRUE;
+    }
     if (player->kitty_direct_image_id && player->kitty_transfer != KITTY_TRANSFER_SHM &&
         video_player_can_use_direct_kitty(&config)) {
-        /* Keep scaling parallel with compressed decoding; see video-scale-bench.md. */
-        if (player->codec_context->codec_id != AV_CODEC_ID_RAWVIDEO)
+        *defer = parallel;
+        if (!parallel && !raw)
             return FALSE;
         kitty_graphics_get_direct_size(*width, *height, max_width, max_height, width, height);
         *direct_rgb = TRUE;
@@ -1346,12 +1357,14 @@ static gpointer video_player_worker_thread(gpointer user_data) {
         guint generation = video_player_generation_get(player);
         gint output_width = player->video_width;
         gint output_height = player->video_height;
-        gboolean direct_rgb = FALSE;
-        gboolean use_target = known_opaque && video_player_target_size(player, &output_width,
-                                                                       &output_height, &direct_rgb);
+        gboolean direct_rgb = FALSE, defer = FALSE;
+        gboolean use_target =
+            known_opaque &&
+            video_player_target_size(player, &output_width, &output_height, &direct_rgb, &defer);
         struct SwsContext *conversion_context = player->sws_context;
-        if (use_target && (!output_context || cached_width != output_width ||
-                           cached_height != output_height || cached_rgb != direct_rgb)) {
+        if (use_target && !defer &&
+            (!output_context || cached_width != output_width || cached_height != output_height ||
+             cached_rgb != direct_rgb)) {
             const AVCodecContext *codec = player->codec_context;
             sws_freeContext(output_context);
             output_context = NULL;
@@ -1364,9 +1377,9 @@ static gpointer video_player_worker_thread(gpointer user_data) {
             cached_height = output_height;
             cached_rgb = direct_rgb;
         }
-        if (use_target && output_context) {
+        if (use_target && !defer && output_context) {
             conversion_context = output_context;
-        } else {
+        } else if (!defer) {
             output_width = player->video_width;
             output_height = player->video_height;
             use_target = direct_rgb = FALSE;
@@ -1404,6 +1417,22 @@ static gpointer video_player_worker_thread(gpointer user_data) {
             }
             decoded->buffer_size = buffer_size;
         }
+        decoded->known_opaque = known_opaque;
+        decoded->direct_rgb = direct_rgb;
+        decoded->width = output_width;
+        decoded->height = output_height;
+        decoded->rowstride = output_rowstride;
+        decoded->pts_ms = pts_ms;
+        decoded->generation = generation;
+        if (defer) {
+            decoded->source = av_frame_clone(player->decode_frame);
+            if (!decoded->source) {
+                decoded_frame_destroy(decoded);
+                continue;
+            }
+            video_player_decode_queue_push(player, decoded);
+            continue;
+        }
         /* Keep the seek-preview AVFrame independent of the queue-owned destination. */
         guint8 *dst[4] = {decoded->pixels};
         gint dst_stride[4] = {output_rowstride};
@@ -1417,13 +1446,6 @@ static gpointer video_player_worker_thread(gpointer user_data) {
             decoded_frame_destroy(decoded);
             continue;
         }
-        decoded->known_opaque = known_opaque;
-        decoded->direct_rgb = direct_rgb;
-        decoded->width = output_width;
-        decoded->height = output_height;
-        decoded->rowstride = output_rowstride;
-        decoded->pts_ms = pts_ms;
-        decoded->generation = generation;
         video_player_decode_queue_push(player, decoded);
     }
 
@@ -1433,6 +1455,23 @@ static gpointer video_player_worker_thread(gpointer user_data) {
 
 void video_player_start_decode_worker_for_test(VideoPlayer *player) {
     player->worker_thread = g_thread_new("video-decode-test", video_player_worker_thread, player);
+}
+
+static gboolean video_player_convert_kitty_source(DecodedFrame *frame,
+                                                  struct SwsContext **context) {
+    AVFrame *src = frame->source;
+    *context =
+        sws_getCachedContext(*context, src->width, src->height, src->format, frame->width,
+                             frame->height, frame->direct_rgb ? AV_PIX_FMT_RGB24 : AV_PIX_FMT_RGBA,
+                             frame->direct_rgb ? SWS_BILINEAR : SWS_POINT, NULL, NULL, NULL);
+    if (!*context)
+        return FALSE;
+    guint8 *dst[4] = {frame->pixels};
+    gint stride[4] = {frame->rowstride};
+    gint rows = sws_scale(*context, (const guint8 *const *)src->data, src->linesize, 0, src->height,
+                          dst, stride);
+    av_frame_free(&frame->source);
+    return rows == frame->height;
 }
 
 static gpointer video_player_render_worker_thread(gpointer user_data) {
@@ -1468,6 +1507,10 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
 
         gint64 render_start_us = g_get_monotonic_time();
         video_player_render_worker_refresh_layout(player, renderer, &layout_generation);
+        if (decoded->source && !video_player_convert_kitty_source(decoded, &direct_sws_context)) {
+            video_player_render_work_finished(player, decoded);
+            continue;
+        }
 
         gint rendered_w = 0;
         gint rendered_h = 0;
@@ -1477,7 +1520,8 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
         guint32 kitty_direct_image_id = 0;
         gboolean try_kitty_shm = player->kitty_shm_enabled && !decoded->direct_rgb &&
                                  video_player_unadjusted_kitty(&renderer->config);
-        if (try_kitty_shm && renderer_setup_canvas(renderer, decoded->width, decoded->height) == ERROR_NONE) {
+        if (try_kitty_shm && renderer_setup_canvas(renderer, player->video_width,
+                                                   player->video_height) == ERROR_NONE) {
             renderer_get_rendered_dimensions(renderer, &rendered_w, &rendered_h);
             KittyGraphicsFrame *kitty_frame = kitty_graphics_frame_new_shm_rgba(decoded->pixels,
                                                                                decoded->width,
