@@ -21,6 +21,7 @@ typedef struct {
     gint64 pts_ms;
     guint generation;
     gboolean known_opaque; /* Unknown and palette sources still require an alpha check. */
+    gboolean direct_rgb;   /* Packed RGB24 for Direct Kitty; otherwise RGBA. */
 } DecodedFrame;
 
 typedef struct {

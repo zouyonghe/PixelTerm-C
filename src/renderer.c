@@ -481,13 +481,20 @@ GString* renderer_render_image_data(ImageRenderer *renderer,
                                    gint height,
                                    gint rowstride,
                                    gint n_channels) {
+    return renderer_render_scaled_image_data(renderer, pixel_data, width, height, rowstride,
+                                             n_channels, width, height);
+}
+
+GString *renderer_render_scaled_image_data(ImageRenderer *renderer, const guint8 *pixel_data,
+                                           gint width, gint height, gint rowstride, gint n_channels,
+                                           gint source_width, gint source_height) {
     if (!renderer || !pixel_data ||
         !renderer_validate_pixel_data(width, height, rowstride, n_channels, NULL)) {
         return NULL;
     }
 
     // Setup canvas for this image
-    ErrorCode error = renderer_setup_canvas(renderer, width, height);
+    ErrorCode error = renderer_setup_canvas(renderer, source_width, source_height);
     if (error != ERROR_NONE) {
         return NULL;
     }
