@@ -107,6 +107,7 @@ typedef struct {
     struct AVFormatContext *format_context;
     struct AVCodecContext *codec_context;
     struct SwsContext *sws_context;
+    struct SwsContext *preview_context;
     struct AVFrame *decode_frame;
     struct AVFrame *rgba_frame;
     struct AVPacket *packet;
