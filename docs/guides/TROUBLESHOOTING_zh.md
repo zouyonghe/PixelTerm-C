@@ -20,7 +20,7 @@ pixelterm --protocol text /path/to/media
 ```
 
 - `auto` 一次发送 Kitty 图形、终端身份和设备属性查询。本地和直连 SSH 均按 `kitty` → `iterm2` → `sixel` → `text` 选择协议，响应顺序和终端提示不会改变这个优先级。
-- 为保持兼容，Warp（`TERM_PROGRAM=WarpTerminal`）未确认 Kitty 支持时，仍优先回退到 Kitty，再考虑其他协议。
+- 为兼容 Warp（`TERM_PROGRAM=WarpTerminal`），即使探测未能确认 Kitty 支持，`auto` 也会直接选用 Kitty，不再尝试 iTerm2、Sixel 或文本模式。
 - Sixel 检查 DA 能力，Kitty 发送不显示图片的图形查询，iTerm2 依赖完整的 iTerm2 身份响应。SSH 延迟较高或响应被屏蔽时，有限时探测仍可能失败；不包含 tmux/screen 透传封装。
 - 如果你已经知道正确协议，或者远程/透传环境让 `auto` 一直停留在文本输出，就用显式 `--protocol` 值或终端专用 `config.ini` 覆盖。
 - 如果视频已经打开，可以按 `p` 或 `P` 切换视频输出模式，顺序如下：`text -> sixel -> iterm2 -> kitty -> text`。

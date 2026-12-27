@@ -12,7 +12,7 @@
 - 任何非 `auto` 的 `--protocol` 参数，或 `config.ini` 中非 `auto` 的 `protocol = ...` 配置，都会直接跳过自动探测并使用指定协议。
 - `auto` 一次发送 Kitty 图形、终端身份和设备属性查询。本地和直连 SSH 均按 `kitty` → `iterm2` → `sixel` → `text` 选择协议，响应顺序和终端提示不会改变这个优先级。
 - 各类协议的确认条件：Sixel 需要完整的主设备属性（DA1）响应包含能力 `4`；Kitty 会发送一条不显示、不存储图片的查询并等待匹配的 `OK` 回复（同时保留完整的 kitty/Ghostty/libghostty 身份回复作为兼容依据）；iTerm2 依赖完整的 iTerm2 身份回复而非普通状态响应（属于兼容信号，不是通用的图形能力查询）。
-- 为保持兼容，Warp（`TERM_PROGRAM=WarpTerminal`）未确认 Kitty 支持时，仍优先回退到 Kitty，再考虑其他协议。
+- 为兼容 Warp（`TERM_PROGRAM=WarpTerminal`），即使探测未能确认 Kitty 支持，`auto` 也会直接选用 Kitty，不再尝试 iTerm2、Sixel 或文本模式。
 - 如果你已经明确目标协议，或远程/透传环境导致 `auto` 停留在文本模式，建议使用 `--protocol` 或在 `config.ini` 中配置终端专属覆盖。
 
 ## 已有协议说明的终端
