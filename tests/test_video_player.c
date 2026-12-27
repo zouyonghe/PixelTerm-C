@@ -1955,6 +1955,19 @@ static void test_decode_worker_scales_output(gconstpointer data) {
     video_player_destroy(player);
 }
 
+static void test_adjusted_kitty_conversion(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_DIRECT);
+    g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
+    video_player_set_render_area(player, 128, 36, 1, 36, 128, 36);
+    player->renderer->config.profile.gamma = 1.5;
+    g_assert_true(video_player_defers_conversion_for_test(player, 3840, 2160));
+    g_assert_false(video_player_defers_conversion_for_test(player, 2, 2));
+    player->renderer->config.profile.gamma = 1.0;
+    video_player_set_color_enhance(player, COLOR_ENHANCE_VIVID);
+    g_assert_true(video_player_defers_conversion_for_test(player, 3840, 2160));
+    video_player_destroy(player);
+}
+
 static void test_kitty_queues_compressed_source(gconstpointer data) {
     gboolean shm = GPOINTER_TO_INT(data);
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_AUTO);
@@ -4634,6 +4647,7 @@ void register_video_player_tests(void) {
         g_test_add_data_func("/bench/scale/iterm2", GINT_TO_POINTER(SCALE_ITERM2),
                              bench_video_scale);
     }
+    g_test_add_func("/video_player/kitty_source/adjusted", test_adjusted_kitty_conversion);
     g_test_add_data_func("/video_player/kitty_source/direct", GINT_TO_POINTER(FALSE),
                          test_kitty_queues_compressed_source);
     g_test_add_data_func("/video_player/kitty_source/shm", GINT_TO_POINTER(TRUE),

@@ -70,6 +70,7 @@ static void print_rss(void) {
 
 static int benchmark_playback(const char *mode, const char *path) {
     gboolean vivid = !strcmp(mode, "play-vivid");
+    gboolean gamma = !strcmp(mode, "play-gamma");
     if (!is_generated_fixture(path)) {
         g_printerr("video: input must be generated 24-frame 24fps fixture: %s\n", path);
         return 1;
@@ -79,7 +80,7 @@ static int benchmark_playback(const char *mode, const char *path) {
     terminal_output_set_sink(&sink);
     RenderProfile profile = {.protocol = RENDER_PROTOCOL_KITTY,
                              .kitty_transfer = KITTY_TRANSFER_DIRECT,
-                             .gamma = 1,
+                             .gamma = gamma ? 1.5 : 1,
                              .work_factor = 9,
                              .color_enhance = vivid ? COLOR_ENHANCE_VIVID : COLOR_ENHANCE_OFF};
     VideoPlayer *player = video_player_new(&profile);
@@ -99,7 +100,7 @@ static int benchmark_playback(const char *mode, const char *path) {
         return 1;
     }
     video_player_set_render_area(player, 128, 36, 1, 36, 128, 36);
-    if (!vivid)
+    if (!vivid && !gamma)
         player->kitty_direct_image_id = 42;
 
     gint cell_width = 0, cell_height = 0;
@@ -177,7 +178,7 @@ static int benchmark_playback(const char *mode, const char *path) {
                          frame->rendered_height == expected_rows &&
                          has_valid_kitty_size(frame->rendered->str, expected_cols * cell_width,
                                               expected_rows * cell_height) &&
-                         (!!frame->kitty_direct_image_id == !vivid);
+                         (!!frame->kitty_direct_image_id == !(vivid || gamma));
         if (!valid) {
             video_frame_destroy(frame);
             video_player_destroy(player);
@@ -205,7 +206,7 @@ static int benchmark_playback(const char *mode, const char *path) {
     for (guint i = 0; i < G_N_ELEMENTS(checksums); i++)
         hash = (hash ^ checksums[i]) * 16777619u;
     printf("ms=%.3f frames=%u cells=%dx%d mode=%s hash=%u ", elapsed / 1000.0, frames, width,
-           height, vivid ? "vivid" : "off", hash);
+           height, mode + strlen("play-"), hash);
     print_rss();
     printf("\n");
     return 0;
@@ -278,13 +279,14 @@ static int benchmark_thumbnail(const char *mode, const char *path) {
 
 int main(int argc, char **argv) {
     if (argc != 3 || (strcmp(argv[1], "play-off") && strcmp(argv[1], "play-vivid") &&
-                      strcmp(argv[1], "thumbnail-full") && strcmp(argv[1], "thumbnail-scaled"))) {
-        fprintf(
-            stderr,
-            "usage: video play-off|play-vivid|thumbnail-full|thumbnail-scaled /path/to/video\n");
+                      strcmp(argv[1], "play-gamma") && strcmp(argv[1], "thumbnail-full") &&
+                      strcmp(argv[1], "thumbnail-scaled"))) {
+        fprintf(stderr,
+                "usage: video play-off|play-vivid|play-gamma|thumbnail-full|thumbnail-scaled "
+                "/path/to/video\n");
         return 2;
     }
-    if (!strcmp(argv[1], "play-off") || !strcmp(argv[1], "play-vivid"))
+    if (!strncmp(argv[1], "play-", 5))
         return benchmark_playback(argv[1], argv[2]);
     return benchmark_thumbnail(argv[1], argv[2]);
 }
