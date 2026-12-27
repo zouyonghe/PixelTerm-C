@@ -16,6 +16,7 @@ typedef struct {
     gint grid_render_calls;
     gboolean draw_cells;
     gint foreground, background, active;
+    gint background_pages[16];
     GThread *owner;
     gint cell_width;
     gboolean oversized, fail_prefetch;
@@ -352,6 +353,8 @@ ErrorCode book_render_page(BookDocument *doc,
     if (g_thread_self() == state->owner)
         state->foreground++;
     else {
+        if (state->background < (gint)G_N_ELEMENTS(state->background_pages))
+            state->background_pages[state->background] = page_index;
         state->background++;
         if (state->fail_prefetch) {
             g_atomic_int_dec_and_test(&state->active);
@@ -892,6 +895,8 @@ static void test_spread_backward_to_odd_page_prefetches_first_page(void) {
      */
     g_assert_cmpint(state->foreground, ==, 4);
     g_assert_cmpint(state->background, ==, 2);
+    g_assert_cmpint(state->background_pages[0], ==, 5);
+    g_assert_cmpint(state->background_pages[1], ==, 0);
 }
 
 static void test_reader_cache(gconstpointer data) {
