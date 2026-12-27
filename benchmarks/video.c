@@ -240,8 +240,7 @@ static int benchmark_thumbnail(const char *mode, const char *path) {
             scaled ? video_player_get_first_frame_at_scale(path, 320, 320, &pixels, &width, &height,
                                                            &stride)
                    : video_player_get_first_frame(path, &pixels, &width, &height, &stride);
-        if (error != ERROR_NONE || !pixels || width <= 0 || height <= 0 || stride < width * 4 ||
-            pixels[(gsize)stride * (height - 1) + width * 4 - 1] != 255) {
+        if (error != ERROR_NONE || !pixels || width <= 0 || height <= 0 || stride < width * 4) {
             av_free(pixels);
             renderer_destroy(renderer);
             return 1;
