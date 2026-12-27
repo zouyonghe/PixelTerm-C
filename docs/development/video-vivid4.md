@@ -20,6 +20,21 @@ Median RSS fell slightly; gamma's highest RSS rose 3.41 MiB. Every run matched
 the baseline aggregate of the 24 timestamp-ordered Kitty output hashes.
 `/renderer/video_adjustments` also compares adjusted RGBA bytes with the copy path.
 
+## Combined with the fixed-stride VIVID rows (#112)
+
+The table above isolates the video changes (`089deb6`). Repeating the same
+11 pairs after combining them with #112 (`d0945a9`) gave 350.68 / 444.68 →
+273.68 / 593.27 ms for VIVID and 346.49 / 350.12 → 257.35 / 266.25 ms for
+gamma. Peak RSS (median / p95 MiB) was 198.16 / 208.08 → 194.92 / 204.70
+and 197.98 / 207.56 → 194.92 / 204.92 respectively.
+
+Because of the VIVID outlier, a separate 31-pair run (32 iterations including
+warmup, p95 = second largest) measured 348.71 / 353.60 → 276.88 / 287.91 ms,
+maximum 360.02 → 302.51 ms. Peak RSS was 198.00 / 207.97 → 194.73 / 195.97 MiB.
+Hashes matched throughout. The initial spike remains unexplained.
+
+## Reproduction
+
 Use this revision's `benchmarks/video.c` in both builds (adds `play-gamma`).
 From each checkout run `make -j2 -f benchmarks/Makefile EXTRA_CFLAGS=-Werror
 bin/benchmarks/video bin/pixelterm-tests`, then `bin/pixelterm-tests -r
