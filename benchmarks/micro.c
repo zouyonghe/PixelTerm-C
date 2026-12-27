@@ -31,13 +31,13 @@ static void fill_rgb(guint8 *pixels, int width, int height, enum Pattern pattern
     }
 }
 
-static int gamma_vivid(int width, int height, enum Pattern pattern) {
+static int gamma_vivid(int width, int height, enum Pattern pattern, double gamma) {
     gsize bytes = (gsize)width * height * 3;
     guint8 *src = g_malloc(bytes);
     fill_rgb(src, width, height, pattern);
 
     gint64 start = g_get_monotonic_time();
-    guint8 *out = renderer_adjustments_copy_for_test(src, width, height, width * 3, 3, 0.8,
+    guint8 *out = renderer_adjustments_copy_for_test(src, width, height, width * 3, 3, gamma,
                                                      COLOR_ENHANCE_VIVID);
     gint64 elapsed = g_get_monotonic_time() - start;
     if (!out) {
@@ -48,7 +48,7 @@ static int gamma_vivid(int width, int height, enum Pattern pattern) {
     // Untimed floating-point reference, with the same tolerance as test_renderer.c.
     guint8 lut[256];
     for (int i = 0; i < 256; i++)
-        lut[i] = (guint8)(pow(i / 255.0, 0.8) * 255 + 0.5);
+        lut[i] = (guint8)(pow(i / 255.0, gamma) * 255 + 0.5);
     int max_delta = 0;
     gsize changed = 0, total_delta = 0;
     for (gsize i = 0; i < bytes; i += 3) {
@@ -118,13 +118,15 @@ static int lines(gboolean use_memcmp, gboolean changed) {
 int main(int argc, char **argv) {
     const char *name = argc == 2 ? argv[1] : "";
     if (!strcmp(name, "gamma-gradient-1080p"))
-        return gamma_vivid(1920, 1080, GRADIENT);
+        return gamma_vivid(1920, 1080, GRADIENT, 0.8);
     if (!strcmp(name, "gamma-gradient-4k"))
-        return gamma_vivid(3840, 2160, GRADIENT);
+        return gamma_vivid(3840, 2160, GRADIENT, 0.8);
     if (!strcmp(name, "gamma-block-1080p"))
-        return gamma_vivid(1920, 1080, BLOCK);
+        return gamma_vivid(1920, 1080, BLOCK, 0.8);
     if (!strcmp(name, "gamma-noise-4k"))
-        return gamma_vivid(3840, 2160, NOISE);
+        return gamma_vivid(3840, 2160, NOISE, 0.8);
+    if (!strcmp(name, "vivid-noise-4k"))
+        return gamma_vivid(3840, 2160, NOISE, 1.0);
     if (!strcmp(name, "lines-strcmp-same"))
         return lines(FALSE, FALSE);
     if (!strcmp(name, "lines-strcmp-changed"))
@@ -134,6 +136,6 @@ int main(int argc, char **argv) {
     if (!strcmp(name, "lines-memcmp-changed"))
         return lines(TRUE, TRUE);
     fprintf(stderr, "usage: micro gamma-gradient-1080p|gamma-gradient-4k|gamma-block-1080p|"
-                    "gamma-noise-4k|lines-{strcmp,memcmp}-{same,changed}\n");
+                    "gamma-noise-4k|vivid-noise-4k|lines-{strcmp,memcmp}-{same,changed}\n");
     return 2;
 }

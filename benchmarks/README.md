@@ -58,6 +58,7 @@ bin/benchmarks/micro gamma-gradient-1080p
 bin/benchmarks/micro gamma-gradient-4k
 bin/benchmarks/micro gamma-block-1080p
 bin/benchmarks/micro gamma-noise-4k
+bin/benchmarks/micro vivid-noise-4k
 bin/benchmarks/micro lines-strcmp-same
 bin/benchmarks/micro lines-strcmp-changed
 bin/benchmarks/micro lines-memcmp-same
