@@ -69,11 +69,11 @@ int main(void) {
     terminal_output_set_sink(&sink);
 
     gchar *path = fixture();
-    const char *names[] = {"grid",         "reverse",     "single",
-                           "spread",       "fast-single", "fast-spread",
-                           "fast-reverse", "fast-skip",   "fast-skip-spread"};
+    const char *names[] = {
+        "grid",        "reverse",      "single",    "spread",           "fast-single",
+        "fast-spread", "fast-reverse", "fast-skip", "fast-skip-spread", "horizontal"};
     for (guint mode = 0; mode < G_N_ELEMENTS(names); ++mode) {
-        gboolean spread = mode == 3 || mode == 5 || mode == 8;
+        gboolean spread = mode == 3 || mode == 5 || mode == 8 || mode == 9;
         PixelTermApp app = {.ui_text_hidden = TRUE, .render_profile = render_profile_default()};
         app.render_profile.protocol = RENDER_PROTOCOL_TEXT;
         g_assert_cmpint(app_open_book(&app, path), ==, ERROR_NONE);
@@ -86,12 +86,14 @@ int main(void) {
         int turns = mode == 8 ? 7 : 15;
         for (int i = 0; i <= turns; ++i) {
             app.book.page = i * (spread ? 2 : 1) * (mode >= 7 ? 2 : 1);
+            if (mode == 9)
+                app.book.page = 30 - i;
             if (mode == 1 || mode == 6)
                 app.book.page = 31 - i;
             if (!mode)
                 app.book.page = 0;
             app.book.preview_selected = i % 2;
-            if (mode >= 1 && mode <= 3)
+            if ((mode >= 1 && mode <= 3) || mode == 9)
                 g_usleep(30000);
             gint64 start = g_get_monotonic_time();
             ErrorCode result = mode ? app_render_book_page(&app) : app_render_book_preview(&app);

@@ -150,18 +150,19 @@ void app_book_prefetch(BookState *book, gint step) {
     gint previous = cache->previous;
     cache->previous = book->page;
     /* A jump gives no reliable direction; the next turn must join any work we start. */
-    if (previous >= 0 && ABS(book->page - previous) != step)
+    gint distance = previous < 0 ? step : ABS(book->page - previous);
+    if (!distance || distance > step)
         return;
     if (book->page < previous) {
-        if (book->page < step)
+        if (book->page < distance)
             return;
-        cache->next = book->page - step;
+        cache->next = book->page - distance;
     } else {
         if (book->page_count - book->page <= step)
             return;
         cache->next = book->page + step;
     }
-    cache->count = MIN(step, book->page_count - cache->next);
+    cache->count = MIN(distance, book->page_count - cache->next);
     gint missing = cache->count;
     for (GList *link = cache->pages.head; link; link = link->next) {
         Entry *entry = link->data;
