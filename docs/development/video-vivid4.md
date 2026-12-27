@@ -39,16 +39,16 @@ Set `export BASE_TREE=/absolute/path/to/clean/ef37956/worktree`. From this
 revision, run `cp benchmarks/video.c "$BASE_TREE/benchmarks/video.c"` in that
 disposable baseline setup to add `play-gamma` to both harnesses.
 From each checkout run `make -j2 -f benchmarks/Makefile EXTRA_CFLAGS=-Werror
-bin/benchmarks/video bin/pixelterm-tests`, then `bin/pixelterm-tests -r
-/video_player -r /renderer`. From the candidate checkout set
+bin/benchmarks/image bin/benchmarks/video bin/pixelterm-tests`, then
+`bin/pixelterm-tests -r /video_player -r /renderer`. From the candidate checkout set
 `export BASE="$BASE_TREE/bin/benchmarks/video"` and `export FIXTURES=$(mktemp -d)`.
 Run `python3 benchmarks/generate.py "$FIXTURES"` before timing.
 
 ```python
-import fcntl, os, statistics, subprocess
-root = os.environ.get('TMPDIR', '/tmp') + '/opencode/'
+import fcntl, os, statistics, subprocess, tempfile
+root = os.path.join(tempfile.gettempdir(), 'opencode')
 os.makedirs(root, exist_ok=True)
-lock = open(root + 'pt4.lock', 'a')
+lock = open(os.path.join(root, 'pt4.lock'), 'a')
 fcntl.flock(lock, fcntl.LOCK_EX)
 for mode in ('play-vivid', 'play-gamma'):
     runs = {os.environ['BASE']: [], 'bin/benchmarks/video': []}
