@@ -936,27 +936,32 @@ static gboolean input_response_has_xtversion(const char *buffer, const char *ter
     return FALSE;
 }
 
-static gboolean input_response_has_kitty(const char *buffer) {
-    if (!buffer) {
-        return FALSE;
-    }
+static gboolean input_response_has_kitty_ok(const char *buffer) {
     /* The query action neither stores nor displays the one-pixel image. */
-    const char *reply = strstr(buffer, "\033_Gi=31;");
-    if (reply) {
-        return g_str_has_prefix(reply, "\033_Gi=31;OK\033\\");
+    return strstr(buffer, "\033_Gi=31;OK\033\\") != NULL;
+}
+
+static gboolean input_response_has_kitty(const char *buffer) {
+    if (strstr(buffer, "\033_Gi=31;")) {
+        return input_response_has_kitty_ok(buffer);
     }
     return input_response_has_xtversion(buffer, "kitty") ||
            input_response_has_xtversion(buffer, "ghostty") ||
            input_response_has_xtversion(buffer, "libghostty");
 }
 
+static gboolean input_protocol_probe_complete(const char *replies) {
+    // DSR can overtake graphics or identity replies. Only a matching OK settles priority.
+    return input_response_has_kitty_ok(replies) &&
+           (strstr(replies, "\033[0n") || strstr(replies, "\033[3n"));
+}
+
 TerminalResolvedProtocol input_probe_protocol(gint timeout_ms) {
-    // The trailing DSR ends the batch on ordered transports; otherwise the timeout bounds the wait.
     static const char query[] = "\033[c\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\"
                                 "\033[>q\033[5n";
     char buffer[512];
-    if (terminal_probe_query_response(query, timeout_ms, TERMINAL_PROBE_POLL_TIMEOUT_MS, 'n',
-                                      buffer, sizeof(buffer)) <= 0) {
+    if (terminal_probe_query_until(query, timeout_ms, TERMINAL_PROBE_POLL_TIMEOUT_MS,
+                                   input_protocol_probe_complete, buffer, sizeof(buffer)) <= 0) {
         return TERMINAL_RESOLVED_PROTOCOL_TEXT;
     }
     if (input_response_has_kitty(buffer)) {

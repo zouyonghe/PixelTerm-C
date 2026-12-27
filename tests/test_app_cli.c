@@ -1744,8 +1744,8 @@ static void test_cli_protocol_probe_latency(AppCliFixture *fixture G_GNUC_UNUSED
     g_assert_cmpint(config.render_profile.protocol, ==, test->expected);
     gint64 deadline_us = test->ssh_key ? 500000 : 120000;
     // The fixture delivers one byte per millisecond after the initial delay.
-    if (g_str_has_suffix(probe.combined_response, "\033[0n") ||
-        g_str_has_suffix(probe.combined_response, "\033[3n")) {
+    if (test->expected == RENDER_PROTOCOL_KITTY && (strstr(probe.combined_response, "\033[0n") ||
+                                                    strstr(probe.combined_response, "\033[3n"))) {
         deadline_us = (test->delay_ms + probe.response_length) * 1000;
     }
     g_assert_cmpint(probe.now_us, ==, deadline_us);
@@ -1755,6 +1755,10 @@ static void test_cli_protocol_probe_latency(AppCliFixture *fixture G_GNUC_UNUSED
 void register_app_cli_tests(void) {
     static const ProbeLatencyCase latency_cases[] = {
         {"local_status", NULL, "\033[?62;4c\033[0n", NULL, NULL, 2, RENDER_PROTOCOL_SIXEL},
+        {"status_before_kitty", NULL, "\033[?62;4c\033[0n", NULL, "\033_Gi=31;OK\033\\", 2,
+         RENDER_PROTOCOL_KITTY},
+        {"status_before_version", "SSH_TTY", "\033[?62;4c\033[3n", "\033P>|iTerm2\033\\", NULL, 170,
+         RENDER_PROTOCOL_ITERM2},
         {"ssh_status", "SSH_TTY", "\033[?62;4c", "\033P>|iTerm2\033\\",
          "\033_Gi=31;OK\033\\\033[3n", 170, RENDER_PROTOCOL_KITTY},
         {"rio_measured_da", "SSH_TTY", "\033[?62;4;6;22c", "\033P>|Rio 0.2.37\033\\", NULL, 165,

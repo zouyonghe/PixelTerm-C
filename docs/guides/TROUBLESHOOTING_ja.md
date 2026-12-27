@@ -19,7 +19,7 @@ pixelterm --protocol sixel /path/to/media
 pixelterm --protocol text /path/to/media
 ```
 
-- `auto` は Kitty グラフィックス、端末識別、デバイス属性の問い合わせを一度に送信します。ローカルでも直結 SSH でも、デバイス状態応答の受信またはタイムアウトまでに届いた応答に基づき、 `kitty` → `iterm2` → `sixel` → `text` の順で選択します。
+- `auto` は Kitty グラフィックス、端末識別、デバイス属性の問い合わせを一度に送信します。ローカルでも直結 SSH でも、共通の待機時間内に届いた応答に基づき、 `kitty` → `iterm2` → `sixel` → `text` の順で選択します。
 - 互換性のため、Warp（`TERM_PROGRAM=WarpTerminal`）では Kitty の応答が確認できない場合も、`auto` は Kitty を選択し、iTerm2、Sixel、テキストには切り替えません。
 - Sixel は DA 能力、Kitty は画像を表示しないグラフィックスクエリ、iTerm2 は完全な iTerm2 識別応答を確認します。高遅延や応答の遮断でタイムアウトする場合があります。tmux/screen のパススルーラッピングには対応していません。
 - 正しいプロトコルが分かっている場合や、リモート/パススルー構成で `auto` が text のままになる場合は、明示的な `--protocol` 値か端末別 `config.ini` 上書きを使ってください。

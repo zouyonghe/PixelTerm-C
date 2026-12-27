@@ -191,10 +191,9 @@ gssize terminal_probe_query_response(const char *query,
                                                   terminator, buffer, buffer_size, NULL);
 }
 
-gssize terminal_probe_query_response_tracked(const char *query, gint timeout_ms,
-                                             gint poll_timeout_ms, gchar terminator,
-                                             char *buffer, gsize buffer_size,
-                                             gboolean *query_written) {
+static gssize terminal_probe_collect(const char *query, gint timeout_ms, gint poll_timeout_ms,
+                                     gchar terminator, TerminalProbeComplete complete, char *buffer,
+                                     gsize buffer_size, gboolean *query_written) {
     if (query_written) *query_written = FALSE;
     if (!query || query[0] == '\0' || !buffer || buffer_size == 0 ||
         timeout_ms <= 0 || poll_timeout_ms <= 0) {
@@ -312,12 +311,14 @@ gssize terminal_probe_query_response_tracked(const char *query, gint timeout_ms,
                 }
                 memcpy(buffer + offset, sequence, sequence_length);
                 offset += sequence_length;
+                buffer[offset] = '\0';
             } else if (!is_reply) {
                 terminal_probe_keep_input(sequence, sequence_length);
             }
             sequence_length = 0;
             sequence[0] = '\0';
-            if (current_reply && terminator != '\0' && ch == (guchar)terminator) {
+            if (current_reply && ((terminator != '\0' && ch == (guchar)terminator) ||
+                                  (complete && complete(buffer)))) {
                 break;
             }
         }
@@ -345,6 +346,19 @@ gssize terminal_probe_query_response_tracked(const char *query, gint timeout_ms,
     }
 
     return length;
+}
+
+gssize terminal_probe_query_response_tracked(const char *query, gint timeout_ms,
+                                             gint poll_timeout_ms, gchar terminator, char *buffer,
+                                             gsize buffer_size, gboolean *query_written) {
+    return terminal_probe_collect(query, timeout_ms, poll_timeout_ms, terminator, NULL, buffer,
+                                  buffer_size, query_written);
+}
+
+gssize terminal_probe_query_until(const char *query, gint timeout_ms, gint poll_timeout_ms,
+                                  TerminalProbeComplete complete, char *buffer, gsize buffer_size) {
+    return terminal_probe_collect(query, timeout_ms, poll_timeout_ms, '\0', complete, buffer,
+                                  buffer_size, NULL);
 }
 
 void terminal_probe_set_transport_hooks_for_test(const TerminalProbeTransportHooks *hooks,
