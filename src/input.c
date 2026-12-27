@@ -951,11 +951,11 @@ static gboolean input_response_has_kitty(const char *buffer) {
 }
 
 TerminalResolvedProtocol input_probe_protocol(gint timeout_ms) {
-    // Share one deadline and collect complete replies regardless of arrival order.
+    // The trailing DSR ends the batch on ordered transports; otherwise the timeout bounds the wait.
     static const char query[] = "\033[c\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\"
                                 "\033[>q\033[5n";
     char buffer[512];
-    if (terminal_probe_query_response(query, timeout_ms, TERMINAL_PROBE_POLL_TIMEOUT_MS, '\0',
+    if (terminal_probe_query_response(query, timeout_ms, TERMINAL_PROBE_POLL_TIMEOUT_MS, 'n',
                                       buffer, sizeof(buffer)) <= 0) {
         return TERMINAL_RESOLVED_PROTOCOL_TEXT;
     }

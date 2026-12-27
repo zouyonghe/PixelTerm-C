@@ -19,8 +19,8 @@ pixelterm --protocol sixel /path/to/media
 pixelterm --protocol text /path/to/media
 ```
 
-- `auto` sends the Kitty graphics, terminal identity and device attributes queries together. Locally and over direct SSH, replies are ranked `kitty` → `iterm2` → `sixel` → `text`, regardless of arrival order or terminal hints.
-- For compatibility, Warp (`TERM_PROGRAM=WarpTerminal`) retains its Kitty fallback ahead of iTerm2, Sixel and text when Kitty is unconfirmed.
+- `auto` sends the Kitty graphics, terminal identity and device attributes queries together. Locally and over direct SSH, replies received before the status response or timeout are ranked `kitty` → `iterm2` → `sixel` → `text`, regardless of their arrival order.
+- For compatibility with Warp (`TERM_PROGRAM=WarpTerminal`), `auto` selects Kitty even if the probe cannot confirm support. It does not fall back to iTerm2, Sixel or text.
 - Sixel checks advertised DA capabilities; Kitty sends a non-displaying graphics query; iTerm2 relies on a complete iTerm2 identity reply. High latency or blocked replies can still defeat bounded probing. tmux/screen passthrough wrapping is not supported.
 - If you already know the correct protocol, or if a remote/passthrough setup keeps `auto` in text, use an explicit `--protocol` value or a terminal-specific `config.ini` override.
 - If a video is already open, press `p` or `P` to switch video output modes in this order: `text -> sixel -> iterm2 -> kitty -> text`.
