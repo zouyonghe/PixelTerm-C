@@ -1,12 +1,15 @@
-#include "video_player_queue_internal.h"
+#include <libavutil/frame.h>
+
 #include "kitty_graphics.h"
 #include "video_player_debug_internal.h"
 #include "video_player_playback_internal.h"
+#include "video_player_queue_internal.h"
 
 void decoded_frame_destroy(DecodedFrame *frame) {
     if (!frame) {
         return;
     }
+    av_frame_free(&frame->source);
     g_free(frame->pixels);
     g_free(frame);
 }
@@ -281,7 +284,7 @@ void video_player_decode_queue_push(VideoPlayer *player, DecodedFrame *frame) {
 
     g_mutex_lock(&player->queue_mutex);
     while (!g_atomic_int_get(&player->worker_stop) &&
-           g_queue_get_length(player->decode_queue) >= 4) {
+           g_queue_get_length(player->decode_queue) >= (frame->source ? 1u : 4u)) {
         video_player_notify_queue_wait_hook(player, VIDEO_PLAYER_TEST_QUEUE_DECODE);
         g_cond_wait(&player->decode_queue_has_space, &player->queue_mutex);
     }

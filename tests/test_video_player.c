@@ -1955,6 +1955,67 @@ static void test_decode_worker_scales_output(gconstpointer data) {
     video_player_destroy(player);
 }
 
+static void test_kitty_queues_compressed_source(gconstpointer data) {
+    gboolean shm = GPOINTER_TO_INT(data);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_AUTO);
+    g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
+    video_player_set_render_area(player, 80, 24, 1, 24, 2, 1);
+    pixelterm_env_unset_for_test("TMUX");
+    pixelterm_env_unset_for_test("STY");
+    player->kitty_shm_enabled = shm;
+    player->kitty_direct_image_id = shm ? 0 : 42;
+    video_player_start_decode_worker_for_test(player);
+    DecodedFrame *frame = NULL;
+    gint64 deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    while (!frame && g_get_monotonic_time() < deadline) {
+        frame = video_player_decode_queue_take(player);
+        if (!frame)
+            g_usleep(1000);
+    }
+    video_player_pause(player);
+    player->kitty_direct_image_id = 0;
+    pixelterm_env_reset_for_test();
+    g_assert_nonnull(frame);
+    g_assert_nonnull(frame->source);
+    g_assert_nonnull(frame->source->data[0]);
+    g_assert_cmpuint(frame->buffer_size, ==, (gsize)frame->width * frame->height * (shm ? 4 : 3));
+    g_assert_cmpint(frame->direct_rgb, ==, !shm);
+    decoded_frame_destroy(frame);
+    video_player_destroy(player);
+}
+
+static void test_kitty_renders_compressed_source(gconstpointer data) {
+    gboolean shm = GPOINTER_TO_INT(data);
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_AUTO);
+    g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
+    video_player_set_render_area(player, 80, 24, 1, 24, 2, 1);
+    pixelterm_env_unset_for_test("TMUX");
+    pixelterm_env_unset_for_test("STY");
+    player->kitty_shm_enabled = shm;
+    player->kitty_direct_image_id = shm ? 0 : 42;
+    video_player_start_worker_for_test(player);
+    VideoFrame *frame = NULL;
+    gint64 deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    while (!frame && g_get_monotonic_time() < deadline) {
+        frame = video_player_queue_take_first(player);
+        if (!frame)
+            g_usleep(1000);
+    }
+    video_player_pause(player);
+    player->kitty_direct_image_id = 0;
+    pixelterm_env_reset_for_test();
+    g_assert_nonnull(frame);
+    g_assert_nonnull(frame->rendered);
+    g_assert_cmpint(frame->pixel_mode, ==, CHAFA_PIXEL_MODE_KITTY);
+    g_assert_cmpuint(frame->kitty_direct_image_id, ==, shm ? 0 : 42);
+    if (shm)
+        g_assert_nonnull(frame->kitty_shm_name);
+    else
+        g_assert_null(frame->kitty_shm_name);
+    video_frame_destroy(frame);
+    video_player_destroy(player);
+}
+
 static void test_decode_worker_resize(void) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_cmpint(video_player_load(player, write_decode_scale_video_fixture(16)), ==,
@@ -4503,6 +4564,14 @@ void register_video_player_tests(void) {
         g_test_add_data_func("/bench/scale/iterm2", GINT_TO_POINTER(SCALE_ITERM2),
                              bench_video_scale);
     }
+    g_test_add_data_func("/video_player/kitty_source/direct", GINT_TO_POINTER(FALSE),
+                         test_kitty_queues_compressed_source);
+    g_test_add_data_func("/video_player/kitty_source/shm", GINT_TO_POINTER(TRUE),
+                         test_kitty_queues_compressed_source);
+    g_test_add_data_func("/video_player/kitty_source/render_direct", GINT_TO_POINTER(FALSE),
+                         test_kitty_renders_compressed_source);
+    g_test_add_data_func("/video_player/kitty_source/render_shm", GINT_TO_POINTER(TRUE),
+                         test_kitty_renders_compressed_source);
     g_test_add_func("/video_player/decode_worker/resize", test_decode_worker_resize);
     g_test_add_data_func("/video_player/decode_worker/vivid_scales_output",
                          GINT_TO_POINTER(SCALE_VIVID), test_decode_worker_scales_output);

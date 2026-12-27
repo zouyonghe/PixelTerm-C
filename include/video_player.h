@@ -13,6 +13,7 @@ struct AVPacket;
 struct SwsContext;
 
 typedef struct {
+    struct AVFrame *source; /* Referenced YUV until a Kitty render worker converts it. */
     guint8 *pixels;
     gint width;
     gint height;
