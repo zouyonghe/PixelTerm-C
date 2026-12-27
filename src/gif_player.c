@@ -54,12 +54,22 @@ static gboolean gif_player_advance_iter(GdkPixbufAnimationIter *iter,
 }
 
 static void gif_player_clear_line_cache(GifPlayer *player) {
-    if (!player || !player->last_frame_lines) {
-        return;
-    }
+    if (player && player->last_frame_text)
+        g_string_truncate(player->last_frame_text, 0);
+}
 
-    g_ptr_array_free(player->last_frame_lines, TRUE);
-    player->last_frame_lines = NULL;
+static ErrorCode gif_player_prepare_renderer(GifPlayer *player) {
+    if (!player->terminal_valid ||
+        player->terminal_protocol != player->renderer->config.profile.protocol) {
+        ErrorCode error = gif_player_update_terminal_size(player);
+        if (error != ERROR_NONE)
+            return error;
+    }
+    if (player->render_layout_valid) {
+        player->renderer->config.max_width = player->render_max_width;
+        player->renderer->config.max_height = player->render_max_height;
+    }
+    return ERROR_NONE;
 }
 
 static gboolean gif_player_write_kitty_command(GString *command) {
@@ -259,6 +269,17 @@ guint gif_player_count_webp_frames_for_test(const guint8 *data, gsize length) {
     return gif_player_count_webp_frames(data, length);
 }
 
+static void append_text_row(GString *output, gint row, gint padding, gboolean clear) {
+    gchar cursor[32];
+    gint len = g_snprintf(cursor, sizeof cursor, "\033[%d;1H%s", row, clear ? "\033[2K" : "");
+    g_string_append_len(output, cursor, len);
+    if (padding > 0) {
+        gsize offset = output->len;
+        g_string_set_size(output, offset + padding);
+        memset(output->str + offset, ' ', padding);
+    }
+}
+
 static gboolean gif_player_present_rendered_frame(GifPlayer *player,
                                               const GString *result,
                                               gint rendered_w,
@@ -269,7 +290,9 @@ static gboolean gif_player_present_rendered_frame(GifPlayer *player,
     }
     if (!terminal_output_ready(g_get_monotonic_time())) return FALSE;
 
-    GString *output = g_string_new(NULL);
+    if (!player->frame_output)
+        player->frame_output = g_string_sized_new(result->len);
+    GString *output = g_string_truncate(player->frame_output, 0);
 
     if (player->render_layout_valid && player->render_area_top_row > 0 && player->render_area_height > 0) {
         gint term_w = player->render_term_width > 0 ? player->render_term_width : player->render_max_width;
@@ -321,59 +344,44 @@ static gboolean gif_player_present_rendered_frame(GifPlayer *player,
             lines_printed = rendered_h > 0 ? rendered_h : 1;
         } else if (!has_newline) {
             gif_player_clear_line_cache(player);
-            g_string_append_printf(output, "\033[%d;1H", row);
-            if (left_pad > 0) {
-                gchar *pad_buffer = g_malloc(left_pad);
-                memset(pad_buffer, ' ', left_pad);
-                g_string_append_len(output, pad_buffer, left_pad);
-                g_free(pad_buffer);
-            }
+            append_text_row(output, row, left_pad, FALSE);
             if (result->len > 0) {
                 g_string_append_len(output, result->str, result->len);
             }
             lines_printed = rendered_h > 0 ? rendered_h : 1;
+        } else if (player->last_frame_text && player->last_frame_padding == left_pad &&
+                   player->last_frame_text->len == result->len &&
+                   !memcmp(player->last_frame_text->str, result->str, result->len)) {
+            lines_printed = player->last_frame_height;
         } else {
-            GPtrArray *new_lines = g_ptr_array_new_with_free_func(g_free);
+            if (!player->last_frame_text)
+                player->last_frame_text = g_string_sized_new(result->len);
+            GString *cache = player->last_frame_text;
+            const gchar *prev = cache->str;
+            const gchar *prev_end = prev + cache->len;
+            if (player->last_frame_padding != left_pad)
+                prev = prev_end;
             const gchar *line_ptr = result->str;
             const gchar *end = result->str + result->len;
-            gint line_index = 0;
 
-            while (line_ptr && line_ptr < end && row <= area_bottom) {
+            while (line_ptr < end && row <= area_bottom) {
                 const gchar *newline = memchr(line_ptr, '\n', end - line_ptr);
-                gint line_len = newline ? (gint)(newline - line_ptr) : (gint)(end - line_ptr);
-                gint full_len = left_pad + line_len;
-                gchar *full_line = g_malloc(full_len + 1);
-                if (left_pad > 0) {
-                    memset(full_line, ' ', left_pad);
+                gsize line_len = (newline ? newline : end) - line_ptr;
+                const gchar *prev_newline = memchr(prev, '\n', prev_end - prev);
+                gsize prev_len = (prev_newline ? prev_newline : prev_end) - prev;
+                if (prev == prev_end || prev_len != line_len || memcmp(prev, line_ptr, line_len)) {
+                    append_text_row(output, row, left_pad, TRUE);
+                    g_string_append_len(output, line_ptr, line_len);
                 }
-                if (line_len > 0) {
-                    memcpy(full_line + left_pad, line_ptr, line_len);
-                }
-                full_line[full_len] = '\0';
-
-                const gchar *prev_line = NULL;
-                if (player->last_frame_lines && line_index < (gint)player->last_frame_lines->len) {
-                    prev_line = g_ptr_array_index(player->last_frame_lines, line_index);
-                }
-                if (!prev_line || strcmp(prev_line, full_line) != 0) {
-                    g_string_append_printf(output, "\033[%d;1H\033[2K", row);
-                    if (full_len > 0) {
-                        g_string_append_len(output, full_line, full_len);
-                    }
-                }
-
-                g_ptr_array_add(new_lines, full_line);
+                prev = prev_newline ? prev_newline + 1 : prev_end;
                 lines_printed++;
-                line_index++;
-                if (!newline) {
-                    break;
-                }
-                line_ptr = newline + 1;
+                line_ptr = newline ? newline + 1 : end;
                 row++;
             }
 
-            gif_player_clear_line_cache(player);
-            player->last_frame_lines = new_lines;
+            g_string_truncate(cache, 0);
+            g_string_append_len(cache, result->str, line_ptr - result->str);
+            player->last_frame_padding = left_pad;
         }
 
         if (player->last_frame_height > 0) {
@@ -389,7 +397,7 @@ static gboolean gif_player_present_rendered_frame(GifPlayer *player,
             }
             for (gint r = prev_top; r <= prev_bottom; r++) {
                 if (r < new_top || r > new_bottom) {
-                    g_string_append_printf(output, "\033[%d;1H\033[2K", r);
+                    append_text_row(output, r, 0, TRUE);
                 }
             }
         }
@@ -411,11 +419,11 @@ static gboolean gif_player_present_rendered_frame(GifPlayer *player,
         (pixelterm_getenv("SSH_CONNECTION") || pixelterm_getenv("SSH_CLIENT")) &&
         player->kitty_animation_prepared) {
         player->kitty_animation_upload = output;
+        player->frame_output = NULL;
         player->kitty_animation_upload_offset = 0;
         return TRUE;
     }
     gboolean success = terminal_output_write(output->str, output->len);
-    g_string_free(output, TRUE);
     if (!success) gif_player_clear_line_cache(player);
     return success;
 }
@@ -670,14 +678,10 @@ static gboolean gif_player_prepare_kitty_animation(GifPlayer *player, ErrorCode 
     }
 
     GdkPixbuf *pixbuf = gdk_pixbuf_animation_iter_get_pixbuf(native_iter);
-    if (renderer_update_terminal_size(player->renderer) != ERROR_NONE) {
+    if (gif_player_prepare_renderer(player) != ERROR_NONE) {
         player->kitty_animation_disabled = TRUE;
         g_object_unref(native_iter);
         return FALSE;
-    }
-    if (player->render_layout_valid) {
-        player->renderer->config.max_width = player->render_max_width;
-        player->renderer->config.max_height = player->render_max_height;
     }
     if (renderer_setup_canvas(player->renderer,
                               gdk_pixbuf_get_width(pixbuf),
@@ -897,7 +901,6 @@ GifPlayer *gif_player_new(const RenderProfile *profile) {
     player->last_frame_height = 0;
     player->fixed_frame_top_row = 0;
     player->fixed_frame_valid = FALSE;
-    player->last_frame_lines = NULL;
     player->owns_renderer = FALSE;
     
     // Initialize internal renderer
@@ -930,6 +933,7 @@ void gif_player_set_renderer(GifPlayer *player, ImageRenderer *renderer) {
             renderer_destroy(player->renderer);
         }
         player->renderer = renderer;
+        player->terminal_valid = FALSE;
         player->owns_renderer = FALSE;
     }
 }
@@ -961,6 +965,7 @@ ErrorCode gif_player_set_render_area(GifPlayer *player,
     player->render_max_height = max_height;
     player->render_layout_valid = (area_top_row > 0 && area_height > 0 && max_width > 0 && max_height > 0);
     if (layout_changed) {
+        player->terminal_valid = FALSE;
         gboolean restart_native = player->kitty_animation_prepared && player->is_playing;
         gif_player_snapshot_native(player);
         gboolean preserve_native_timeline = player->resume_from_current_frame;
@@ -1026,8 +1031,10 @@ void gif_player_destroy(GifPlayer *player) {
         renderer_destroy(player->renderer);
     }
 
-    gif_player_clear_line_cache(player);
-
+    if (player->frame_output)
+        g_string_free(player->frame_output, TRUE);
+    if (player->last_frame_text)
+        g_string_free(player->last_frame_text, TRUE);
     g_ptr_array_free(player->kitty_animation_shm_names, TRUE);
 
     g_free(player);
@@ -1057,38 +1064,42 @@ ErrorCode gif_player_load(GifPlayer *player, const gchar *filepath) {
     player->filepath = NULL;
     player->total_frames = 0;
 
-    // Check that the file exists
-    if (!file_exists(filepath)) {
+    GStatBuf file_stat;
+    if (g_stat(filepath, &file_stat) != 0) {
         return ERROR_FILE_NOT_FOUND;
     }
-    
-    // Load animation with GdkPixbuf
+
+    // Share one bounded input between the decoder and frame counter.
     GError *error = NULL;
-    GFile *file = g_file_new_for_path(filepath);
-    GFileInputStream *stream = g_file_read(file, NULL, &error);
-    g_object_unref(file);
+    gchar *contents = NULL;
+    gsize contents_length = 0;
+    GInputStream *stream;
+    if (S_ISREG(file_stat.st_mode) && file_stat.st_size > 0 &&
+        file_stat.st_size <= 64 * 1024 * 1024) {
+        if (!g_file_get_contents(filepath, &contents, &contents_length, NULL))
+            return ERROR_FILE_NOT_FOUND;
+        stream = g_memory_input_stream_new_from_data(contents, contents_length, g_free);
+    } else {
+        GFile *file = g_file_new_for_path(filepath);
+        stream = G_INPUT_STREAM(g_file_read(file, NULL, &error));
+        g_object_unref(file);
+    }
 
     if (!stream) {
         if (error) g_error_free(error);
         return ERROR_FILE_NOT_FOUND;
     }
 
-    player->animation = gdk_pixbuf_animation_new_from_stream(G_INPUT_STREAM(stream), NULL, &error);
-    g_object_unref(stream);
-
-    if (error) {
-        g_error_free(error);
+    player->animation = gdk_pixbuf_animation_new_from_stream(stream, NULL, &error);
+    if (!player->animation) {
+        g_object_unref(stream);
+        g_clear_error(&error);
         return ERROR_INVALID_IMAGE;
     }
-    
+
     player->is_animated = !gdk_pixbuf_animation_is_static_image(player->animation);
     player->filepath = g_strdup(filepath);
-    gchar *contents = NULL;
-    gsize contents_length = 0;
-    GStatBuf file_stat;
-    if (g_stat(filepath, &file_stat) == 0 && file_stat.st_size >= 0 &&
-        (guint64)file_stat.st_size <= (guint64)64 * 1024 * 1024 &&
-        g_file_get_contents(filepath, &contents, &contents_length, NULL)) {
+    if (contents) {
         guint frame_count = gif_player_count_gif_frames((const guint8 *)contents, contents_length);
         if (frame_count == 0) {
             frame_count = gif_player_count_webp_frames((const guint8 *)contents, contents_length);
@@ -1096,8 +1107,8 @@ ErrorCode gif_player_load(GifPlayer *player, const gchar *filepath) {
         if (frame_count <= G_MAXINT) {
             player->total_frames = (gint)frame_count;
         }
-        g_free(contents);
     }
+    g_object_unref(stream);
     player->fixed_frame_valid = FALSE;
     player->last_frame_top_row = 0;
     player->last_frame_height = 0;
@@ -1116,12 +1127,9 @@ static ErrorCode render_current_frame_internal(GifPlayer *player) {
     }
     if (!terminal_output_ready(g_get_monotonic_time())) return ERROR_OUTPUT_IO;
 
-    // Update terminal size for renderer to ensure correct scaling
-    renderer_update_terminal_size(player->renderer);
-    if (player->render_layout_valid) {
-        player->renderer->config.max_width = player->render_max_width;
-        player->renderer->config.max_height = player->render_max_height;
-    }
+    ErrorCode error = gif_player_prepare_renderer(player);
+    if (error != ERROR_NONE)
+        return error;
 
     GdkPixbuf *frame = gdk_pixbuf_animation_iter_get_pixbuf(player->iter);
     if (!frame) return ERROR_NONE;
@@ -1451,5 +1459,9 @@ ErrorCode gif_player_update_terminal_size(GifPlayer *player) {
     if (!player || !player->renderer) {
         return ERROR_INVALID_IMAGE;
     }
-    return renderer_update_terminal_size(player->renderer);
+    ErrorCode error = renderer_update_terminal_size(player->renderer);
+    player->terminal_valid = error == ERROR_NONE;
+    player->terminal_protocol = player->renderer->config.profile.protocol;
+    gif_player_clear_line_cache(player);
+    return error;
 }
