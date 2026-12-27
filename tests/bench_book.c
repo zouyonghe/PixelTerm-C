@@ -1,6 +1,16 @@
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/ioctl.h>
 #include <unistd.h>
 
 #include "app.h"
+#include "terminal_output.h"
+
+static gssize discard_write(gpointer data, const char *bytes, gsize length) {
+    (void)data;
+    (void)bytes;
+    return (gssize)length;
+}
 
 /* 32 pages of vector art, shared stream, no external fonts or files. */
 static gchar *fixture(void) {
@@ -43,6 +53,21 @@ static gchar *fixture(void) {
 }
 
 int main(void) {
+    int master = posix_openpt(O_RDWR | O_NOCTTY);
+    g_assert_cmpint(master, >=, 0);
+    g_assert_cmpint(grantpt(master), ==, 0);
+    g_assert_cmpint(unlockpt(master), ==, 0);
+    const char *slave_name = ptsname(master);
+    g_assert_nonnull(slave_name);
+    int slave = open(slave_name, O_RDWR | O_NOCTTY);
+    g_assert_cmpint(slave, >=, 0);
+    struct winsize ws = {.ws_col = 80, .ws_row = 30};
+    g_assert_cmpint(ioctl(slave, TIOCSWINSZ, &ws), ==, 0);
+    g_assert_cmpint(dup2(slave, STDOUT_FILENO), ==, STDOUT_FILENO);
+    close(slave);
+    TerminalSink sink = {.write = discard_write};
+    terminal_output_set_sink(&sink);
+
     gchar *path = fixture();
     for (int mode = 0; mode < 4; ++mode) {
         PixelTermApp app = {.ui_text_hidden = TRUE, .render_profile = render_profile_default()};
@@ -64,6 +89,10 @@ int main(void) {
             if (i)
                 total += g_get_monotonic_time() - start;
             g_assert_cmpint(result, ==, ERROR_NONE);
+            if (!mode) {
+                g_assert_cmpint(app.term_width, ==, 80);
+                g_assert_cmpint(app.term_height, ==, 30);
+            }
         }
         g_printerr("%s %.3f ms/frame\n",
                    ((const char *[]){"grid", "reverse", "single", "spread"})[mode],
@@ -71,6 +100,8 @@ int main(void) {
         app_close_book(&app);
         g_free(app.current_directory);
     }
+    terminal_output_set_sink(NULL);
+    close(master);
     unlink(path);
     g_free(path);
     return 0;
