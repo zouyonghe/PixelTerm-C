@@ -1,60 +1,49 @@
+#include <dirent.h>
+#include <errno.h>
+
 #include "app.h"
-#include "text_utils.h"
 #include "app_file_manager_internal.h"
-#include "ui_render_utils.h"
 #include "terminal_output.h"
+#include "text_utils.h"
+#include "ui_render_utils.h"
 
-typedef struct {
-    gboolean has_images;
-    gboolean has_media;
-    gboolean has_books;
-} DirectoryMediaSummary;
-
-static DirectoryMediaSummary directory_media_summary_scan(GDir *dir, const gchar *dir_path) {
-    DirectoryMediaSummary summary = {0};
-
-    const gchar *filename;
-    while ((filename = g_dir_read_name(dir))) {
-        gchar *full_path = g_build_filename(dir_path, filename, NULL);
-        if (g_file_test(full_path, G_FILE_TEST_IS_REGULAR)) {
-            if (is_image_file(full_path)) {
-                summary.has_images = TRUE;
-                summary.has_media = TRUE;
-            } else if (is_video_file(full_path)) {
-                summary.has_media = TRUE;
-            } else if (is_book_file(full_path)) {
-                summary.has_books = TRUE;
-            }
-        }
-        g_free(full_path);
-
-        if (summary.has_images && summary.has_media && summary.has_books) {
+static void directory_media_summary_scan(FileManagerMetadata *metadata, const gchar *path) {
+    DIR *dir = opendir(path);
+    if (!dir)
+        return;
+    for (;;) {
+        errno = 0;
+        struct dirent *entry = readdir(dir);
+        if (!entry) {
+            metadata->scanned = errno == 0;
             break;
         }
+        const gchar *name = entry->d_name;
+        if (g_str_equal(name, ".") || g_str_equal(name, ".."))
+            continue;
+        gboolean regular = FALSE;
+#ifdef DT_UNKNOWN
+        regular = entry->d_type == DT_REG;
+        if (!regular && entry->d_type != DT_UNKNOWN && entry->d_type != DT_LNK)
+            continue;
+#endif
+        gboolean extension = get_file_extension(name) != NULL;
+        if (extension && !is_image_file(name) && !is_video_file(name) && !is_book_file(name))
+            continue;
+        if (!regular || !extension) {
+            gchar *full_path = g_build_filename(path, name, NULL);
+            gboolean match = (regular || g_file_test(full_path, G_FILE_TEST_IS_REGULAR)) &&
+                             (extension || is_image_by_content(full_path));
+            g_free(full_path);
+            if (!match)
+                continue;
+        }
+        // All supported types use the same directory highlight.
+        metadata->has_media = TRUE;
+        metadata->scanned = TRUE;
+        break;
     }
-
-    return summary;
-}
-
-static const DirectoryMediaSummary *directory_media_summary_get(GHashTable **cache, const gchar *dir_path) {
-    if (!cache || !dir_path) {
-        return NULL;
-    }
-
-    if (!*cache) {
-        *cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
-    }
-
-    DirectoryMediaSummary *summary = g_hash_table_lookup(*cache, dir_path);
-    if (!summary) {
-        GDir *dir = g_dir_open(dir_path, 0, NULL);
-        if (!dir) return NULL;
-        summary = g_new(DirectoryMediaSummary, 1);
-        *summary = directory_media_summary_scan(dir, dir_path);
-        g_dir_close(dir);
-        g_hash_table_insert(*cache, g_strdup(dir_path), summary);
-    }
-    return summary;
+    closedir(dir);
 }
 
 static gchar *app_file_manager_format_size(gint64 size) {
@@ -463,23 +452,30 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
         if (!entry) {
             continue;
         }
-        gboolean is_dir = FALSE;
-        gchar *display_name = app_file_manager_display_name(app, entry, &is_dir);
+        FileManagerMetadata *metadata =
+            app->file_manager.directory_media_cache
+                ? g_hash_table_lookup(app->file_manager.directory_media_cache, entry)
+                : NULL;
+        if (metadata && metadata->kind == FM_UNCHECKED) {
+            if (is_valid_image_file(entry))
+                metadata->kind = FM_IMAGE;
+            else
+                metadata->kind = get_file_extension(entry) ? FM_INVALID : FM_FILE;
+        }
+        FileManagerKind kind = metadata ? metadata->kind : FM_FILE;
+        gboolean is_dir = kind == FM_DIR;
+        if (is_dir && !metadata->scanned)
+            directory_media_summary_scan(metadata, entry);
+        gchar *basename = g_path_get_basename(entry);
+        gchar *display_name = is_dir ? g_strconcat(basename, "/", NULL) : basename;
+        if (is_dir)
+            g_free(basename);
         gchar *print_name = sanitize_for_terminal(display_name);
         gint name_len = utf8_display_width(print_name);
-        gboolean is_image = (!is_dir && is_image_file(entry));
-        gboolean is_video = (!is_dir && is_video_file(entry));
-        gboolean is_book = (!is_dir && is_book_file(entry));
-        const DirectoryMediaSummary *dir_summary = is_dir
-            ? directory_media_summary_get(&app->file_manager.directory_media_cache, entry)
-            : NULL;
-        gboolean is_dir_with_images = dir_summary ? dir_summary->has_images : FALSE;
-        gboolean is_dir_with_media = dir_summary ? dir_summary->has_media : FALSE;
-        gboolean is_dir_with_books = dir_summary ? dir_summary->has_books : FALSE;
-
-        gboolean is_valid_media = (!is_dir && is_valid_media_file(entry));
-        gboolean is_valid_book = (!is_dir && is_valid_book_file(entry));
-        gboolean invalid = ((is_image || is_video) && !is_valid_media) || (is_book && !is_valid_book);
+        gboolean is_image = kind == FM_IMAGE;
+        gboolean is_video = kind == FM_VIDEO;
+        gboolean is_book = kind == FM_BOOK;
+        gboolean invalid = kind == FM_INVALID;
 
         const char *type_label = "[FILE] ";
         if (is_dir) {
@@ -502,8 +498,8 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
         gchar *meta = NULL;
         if (invalid) {
             meta = g_strdup("Invalid");
-        } else if (!is_dir) {
-            meta = app_file_manager_format_size(get_file_size(entry));
+        } else if (metadata && !is_dir) {
+            meta = app_file_manager_format_size(metadata->size);
         }
 
         gint meta_width = meta ? utf8_display_width(meta) : 0;
@@ -526,7 +522,7 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
             terminal_output_printf("\033[47;30m%s\033[0m", row_text);
         } else if (invalid) {
             terminal_output_printf("\033[31m%s\033[0m", row_text);
-        } else if (is_dir_with_images || is_dir_with_media || is_dir_with_books) {
+        } else if (is_dir && metadata->has_media) {
             terminal_output_printf("\033[33m%s\033[0m", row_text);
         } else if (is_dir) {
             terminal_output_printf("\033[34m%s\033[0m", row_text);
@@ -539,7 +535,6 @@ ErrorCode app_render_file_manager(PixelTermApp *app) {
         } else {
             terminal_output_printf("%s", row_text);
         }
-
 
         g_free(row_text);
         g_free(meta);

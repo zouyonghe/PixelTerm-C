@@ -68,7 +68,11 @@ typedef struct {
     gint last_frame_height;
     gint fixed_frame_top_row;
     gboolean fixed_frame_valid;
-    GPtrArray *last_frame_lines;
+    gboolean terminal_valid;
+    RenderProtocol terminal_protocol;
+    GString *frame_output;
+    GString *last_frame_text;
+    gint last_frame_padding;
 } GifPlayer;
 
 // GIF Player functions

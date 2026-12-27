@@ -985,6 +985,16 @@ static void test_paused_refresh_keeps_iterator_and_timer_stopped(void) {
     g_assert_cmpuint(player->timer_id, ==, 0);
     g_assert_true(player->iter == iter);
     g_assert_cmpint(gif_player_refresh_paused_frame(NULL), ==, ERROR_INVALID_ARGS);
+    ChafaTermInfo *term = player->renderer->term_info;
+    g_free(capture_output(refresh_paused_capture, player));
+    g_assert_true(player->renderer->term_info == term);
+    gif_player_set_render_area(player, 10, 10, 1, 8, 8, 8);
+    g_free(capture_output(refresh_paused_capture, player));
+    g_assert_true(player->renderer->term_info != term);
+    term = player->renderer->term_info;
+    player->renderer->config.profile.protocol = RENDER_PROTOCOL_AUTO;
+    g_free(capture_output(refresh_paused_capture, player));
+    g_assert_true(player->renderer->term_info != term);
     g_free(output);
     gif_player_destroy(player);
 }
@@ -1039,6 +1049,17 @@ static void test_gif_player_present_text_frame_skips_identical_lines(void) {
 
     g_assert_nonnull(g_strstr_len(first, -1, "\033[2;1H"));
     g_assert_cmpstr(second, ==, "");
+
+    rendered->str[0] = '\0';
+    g_free(capture_output(present_frame_capture, &call));
+    rendered->str[1] = 'X';
+    gchar *changed = capture_output(present_frame_capture, &call);
+    g_assert_nonnull(strstr(changed, "\033[2;1H"));
+    g_free(changed);
+    call.rendered_width = 4;
+    changed = capture_output(present_frame_capture, &call);
+    g_assert_nonnull(strstr(changed, "\033[2;1H"));
+    g_free(changed);
 
     g_free(first);
     g_free(second);
