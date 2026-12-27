@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+// clang-format off
 static const TerminalProtocolHint k_terminal_protocol_hints[] = {
     {
         "wezterm",
@@ -27,7 +28,7 @@ static const TerminalProtocolHint k_terminal_protocol_hints[] = {
         {NULL},
         {"iTerm.app", "iTerm2", NULL},
         {"ITERM_SESSION_ID", "LC_TERMINAL", NULL},
-        FALSE,
+        TRUE,
         TRUE,
         TRUE
     },
@@ -230,6 +231,7 @@ static const TerminalProtocolHint k_terminal_protocol_hints[] = {
         FALSE
     }
 };
+// clang-format on
 
 const TerminalProtocolHint* terminal_protocol_hints_get(gsize *count) {
     if (count) {

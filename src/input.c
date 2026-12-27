@@ -936,86 +936,42 @@ static gboolean input_response_has_xtversion(const char *buffer, const char *ter
     return FALSE;
 }
 
-static gboolean input_response_has_kitty(const char *buffer) {
-    if (!buffer) {
-        return FALSE;
-    }
+static gboolean input_response_has_kitty_ok(const char *buffer) {
     /* The query action neither stores nor displays the one-pixel image. */
-    const char *reply = strstr(buffer, "\033_Gi=31;");
-    if (reply) {
-        return g_str_has_prefix(reply, "\033_Gi=31;OK\033\\");
+    return strstr(buffer, "\033_Gi=31;OK\033\\") != NULL;
+}
+
+static gboolean input_response_has_kitty(const char *buffer) {
+    if (strstr(buffer, "\033_Gi=31;")) {
+        return input_response_has_kitty_ok(buffer);
     }
     return input_response_has_xtversion(buffer, "kitty") ||
            input_response_has_xtversion(buffer, "ghostty") ||
            input_response_has_xtversion(buffer, "libghostty");
 }
 
-static gboolean input_response_has_iterm2(const char *buffer) {
-    return input_response_has_xtversion(buffer, "iTerm2");
+static gboolean input_protocol_probe_complete(const char *replies) {
+    // DSR can overtake graphics or identity replies. Only a matching OK settles priority.
+    return input_response_has_kitty_ok(replies) &&
+           (strstr(replies, "\033[0n") || strstr(replies, "\033[3n"));
 }
 
-static gboolean input_probe_collect_response(InputHandler *handler,
-                                             const char *query,
-                                             gint timeout_ms,
-                                             gchar terminator,
-                                             char *buffer,
-                                             gsize buffer_size) {
-    if (!handler || timeout_ms <= 0) {
-        return FALSE;
+TerminalResolvedProtocol input_probe_protocol(gint timeout_ms) {
+    static const char query[] = "\033[c\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\"
+                                "\033[>q\033[5n";
+    char buffer[512];
+    if (terminal_probe_query_until(query, timeout_ms, TERMINAL_PROBE_POLL_TIMEOUT_MS,
+                                   input_protocol_probe_complete, buffer, sizeof(buffer)) <= 0) {
+        return TERMINAL_RESOLVED_PROTOCOL_TEXT;
     }
-
-    gssize length = terminal_probe_query_response(query,
-                                                  timeout_ms,
-                                                  TERMINAL_PROBE_POLL_TIMEOUT_MS,
-                                                  terminator,
-                                                  buffer,
-                                                  buffer_size);
-    return length > 0;
-}
-
-gboolean input_probe_sixel_support(InputHandler *handler, gint timeout_ms) {
-    char buffer[128];
-
-    if (!input_probe_collect_response(handler,
-                                      "\033[c",
-                                      timeout_ms,
-                                      'c',
-                                      buffer,
-                                      sizeof(buffer))) {
-        return FALSE;
+    if (input_response_has_kitty(buffer)) {
+        return TERMINAL_RESOLVED_PROTOCOL_KITTY;
     }
-
-    return input_response_has_sixel(buffer);
-}
-
-gboolean input_probe_kitty_support(InputHandler *handler, gint timeout_ms) {
-    char buffer[256];
-
-    if (!input_probe_collect_response(handler,
-                                      "\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\\033[>q\033[5n",
-                                      timeout_ms,
-                                      '\0',
-                                      buffer,
-                                      sizeof(buffer))) {
-        return FALSE;
+    if (input_response_has_xtversion(buffer, "iTerm2")) {
+        return TERMINAL_RESOLVED_PROTOCOL_ITERM2;
     }
-
-    return input_response_has_kitty(buffer);
-}
-
-gboolean input_probe_iterm2_support(InputHandler *handler, gint timeout_ms) {
-    char buffer[256];
-
-    if (!input_probe_collect_response(handler,
-                                      "\033[>q\033[5n",
-                                      timeout_ms,
-                                      '\0',
-                                      buffer,
-                                      sizeof(buffer))) {
-        return FALSE;
-    }
-
-    return input_response_has_iterm2(buffer);
+    return input_response_has_sixel(buffer) ? TERMINAL_RESOLVED_PROTOCOL_SIXEL
+                                            : TERMINAL_RESOLVED_PROTOCOL_TEXT;
 }
 
 // Update terminal size

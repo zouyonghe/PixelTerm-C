@@ -613,9 +613,8 @@ static void test_terminal_protocol_resolver_direct_ssh_accepts_probe(
 
 typedef struct {
     const gchar *name;
-    gboolean (*probe)(InputHandler *, gint);
     const gchar *response;
-    gboolean expected;
+    TerminalResolvedProtocol expected;
 } ProtocolReplyCase;
 
 static void test_terminal_protocol_reply(gconstpointer user_data) {
@@ -640,11 +639,9 @@ static void test_terminal_protocol_reply(gconstpointer user_data) {
     };
     terminal_probe_set_transport_hooks_for_test(&hooks, &fixture);
     g_test_queue_destroy(reset_terminal_probe_hooks, NULL);
-    InputHandler *handler = input_handler_create();
-    g_assert_cmpint(test->probe(handler, 120), ==, test->expected);
+    g_assert_cmpint(input_probe_protocol(120), ==, test->expected);
     g_assert_cmpint(fixture.restore_calls, ==, 1);
     g_assert_cmpint(fixture.now_us, <=, 120000);
-    input_handler_destroy(handler);
     g_string_free(fixture.writes, TRUE);
     g_array_free(fixture.read_timeouts_ms, TRUE);
 }
@@ -693,15 +690,16 @@ static void test_terminal_protocol_kitty_live_helper_keeps_current_behavior(Term
     assert_live_support(TRUE, FALSE, FALSE);
 }
 
-static void test_terminal_protocol_iterm2_live_helper_keeps_current_behavior(TerminalProtocolEnvFixture *fixture,
-                                                                             gconstpointer user_data) {
+static void
+test_terminal_protocol_iterm2_live_helper_includes_kitty(TerminalProtocolEnvFixture *fixture,
+                                                         gconstpointer user_data) {
     (void)fixture;
     (void)user_data;
 
     clear_terminal_protocol_env();
     pixelterm_env_set_for_test("TERM_PROGRAM", "iterm.app");
 
-    assert_live_support(FALSE, TRUE, TRUE);
+    assert_live_support(TRUE, TRUE, TRUE);
 }
 
 static void test_terminal_protocol_contour_live_helper_keeps_current_behavior(TerminalProtocolEnvFixture *fixture,
@@ -829,26 +827,32 @@ void register_terminal_protocols_tests(void) {
     g_test_add_data_func("/terminal_protocols/probe/replayed_csi_is_not_a_shortcut",
                          GINT_TO_POINTER(5), test_terminal_probe_preserves_keys);
     static const ProtocolReplyCase replies[] = {
-        {"kitty_ok", input_probe_kitty_support, "\033_Gi=31;OK\033\\", TRUE},
-        {"kitty_wrong_id", input_probe_kitty_support, "\033_Gi=32;OK\033\\", FALSE},
-        {"kitty_error", input_probe_kitty_support, "\033_Gi=31;EINVAL\033\\", FALSE},
-        {"kitty_error_with_identity", input_probe_kitty_support,
-         "\033_Gi=31;EINVAL\033\\\033P>|kitty 0.40.0\033\\", FALSE},
-        {"kitty_incomplete", input_probe_kitty_support, "\033_Gi=31;OK", FALSE},
-        {"kitty_plain_text", input_probe_kitty_support, "not a kitty terminal", FALSE},
-        {"kitty_xtversion", input_probe_kitty_support, "\033P>|kitty 0.40.0\033\\", TRUE},
-        {"sixel_da", input_probe_sixel_support, "\033[?62;4;22c", TRUE},
-        {"sixel_missing", input_probe_sixel_support, "\033[?62;22c", FALSE},
-        {"sixel_plain_text", input_probe_sixel_support, "4", FALSE},
-        {"sixel_incomplete", input_probe_sixel_support, "\033[?62;4", FALSE},
-        {"sixel_device_class", input_probe_sixel_support, "\033[?4c", FALSE},
-        {"sixel_large_number", input_probe_sixel_support, "\033[?62;9999999999999999999999999c", FALSE},
-        {"iterm2_xtversion", input_probe_iterm2_support, "\033P>|iTerm2 3.5.0\033\\", TRUE},
-        {"iterm2_case_insensitive", input_probe_iterm2_support, "\033P>|ITERM2 3.5.0\033\\", TRUE},
-        {"iterm2_plain_text", input_probe_iterm2_support, "not iTerm2", FALSE},
-        {"iterm2_incomplete", input_probe_iterm2_support, "\033P>|iTerm2 3.5.0", FALSE},
-        {"iterm2_name_prefix", input_probe_iterm2_support, "\033P>|iTerm2-fake\033\\", FALSE},
-        {"iterm2_status", input_probe_iterm2_support, "\033[0n", FALSE},
+        {"sixel_iterm2", "\033[?62;4c\033P>|iTerm2\033\\", TERMINAL_RESOLVED_PROTOCOL_ITERM2},
+        {"all_protocols", "\033[?62;4c\033P>|iTerm2\033\\\033_Gi=31;OK\033\\\033[0n",
+         TERMINAL_RESOLVED_PROTOCOL_KITTY},
+        {"kitty_error_sixel", "\033_Gi=31;EINVAL\033\\\033[?62;4c",
+         TERMINAL_RESOLVED_PROTOCOL_SIXEL},
+        {"kitty_ok", "\033_Gi=31;OK\033\\", TERMINAL_RESOLVED_PROTOCOL_KITTY},
+        {"kitty_wrong_id", "\033_Gi=32;OK\033\\", TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"kitty_error", "\033_Gi=31;EINVAL\033\\", TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"kitty_error_with_identity", "\033_Gi=31;EINVAL\033\\\033P>|kitty 0.40.0\033\\",
+         TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"kitty_incomplete", "\033_Gi=31;OK", TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"kitty_plain_text", "not a kitty terminal", TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"kitty_xtversion", "\033P>|kitty 0.40.0\033\\", TERMINAL_RESOLVED_PROTOCOL_KITTY},
+        {"sixel_da", "\033[?62;4;22c", TERMINAL_RESOLVED_PROTOCOL_SIXEL},
+        {"sixel_missing", "\033[?62;22c", TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"sixel_plain_text", "4", TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"sixel_incomplete", "\033[?62;4", TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"sixel_device_class", "\033[?4c", TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"sixel_large_number", "\033[?62;9999999999999999999999999c",
+         TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"iterm2_xtversion", "\033P>|iTerm2 3.5.0\033\\", TERMINAL_RESOLVED_PROTOCOL_ITERM2},
+        {"iterm2_case_insensitive", "\033P>|ITERM2 3.5.0\033\\", TERMINAL_RESOLVED_PROTOCOL_ITERM2},
+        {"iterm2_plain_text", "not iTerm2", TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"iterm2_incomplete", "\033P>|iTerm2 3.5.0", TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"iterm2_name_prefix", "\033P>|iTerm2-fake\033\\", TERMINAL_RESOLVED_PROTOCOL_TEXT},
+        {"iterm2_status", "\033[0n", TERMINAL_RESOLVED_PROTOCOL_TEXT},
     };
     for (gsize i = 0; i < G_N_ELEMENTS(replies); i++) {
         gchar *path = g_strdup_printf("/terminal_protocols/replies/%s", replies[i].name);
@@ -884,8 +888,8 @@ void register_terminal_protocols_tests(void) {
                                test_terminal_protocol_kitty_live_helper_keeps_current_behavior);
     add_terminal_protocol_test("/terminal_protocols/iterm2/term_program_match_keeps_family_without_support_claim",
                                test_terminal_protocol_iterm2_term_program_match_is_weak_candidate);
-    add_terminal_protocol_test("/terminal_protocols/iterm2/live_helper_keeps_current_behavior",
-                               test_terminal_protocol_iterm2_live_helper_keeps_current_behavior);
+    add_terminal_protocol_test("/terminal_protocols/iterm2/live_helper_includes_kitty",
+                               test_terminal_protocol_iterm2_live_helper_includes_kitty);
     add_terminal_protocol_test("/terminal_protocols/sixel/contour_env_match_keeps_family_without_support_claim",
                                test_terminal_protocol_contour_env_match_is_weak_candidate);
     add_terminal_protocol_test("/terminal_protocols/sixel/live_helper_keeps_current_behavior",

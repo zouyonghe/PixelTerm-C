@@ -28,6 +28,11 @@ typedef struct {
     gint64 (*monotonic_time_us_fn)(gpointer user_data);
 } TerminalProbeTransportHooks;
 
+/* Called after each complete reply with the accumulated, NUL-terminated batch. */
+typedef gboolean (*TerminalProbeComplete)(const char *replies);
+gssize terminal_probe_query_until(const char *query, gint timeout_ms, gint poll_timeout_ms,
+                                  TerminalProbeComplete complete, char *buffer, gsize buffer_size);
+
 gssize terminal_probe_query_response(const char *query,
                                      gint timeout_ms,
                                      gint poll_timeout_ms,

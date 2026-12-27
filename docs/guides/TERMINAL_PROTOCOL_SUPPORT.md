@@ -10,10 +10,9 @@ This page summarizes the terminal and graphics-protocol support notes currently 
 - `Partially documented` means PixelTerm-C has a likely protocol hint, but if `auto` falls back to text you may still need to test `--protocol` yourself.
 - `Recognized` means PixelTerm-C can identify the terminal family, but you should not assume graphics output there unless you have already verified a manual override locally.
 - Any explicit non-`auto` `--protocol` value, or a non-`auto` `protocol = ...` entry in `config.ini`, bypasses `auto` and uses that protocol directly.
-- In `auto`, PixelTerm-C first checks the matched terminal hint from `TERM`, `TERM_PROGRAM`, or terminal-specific env vars, and only tries plausible hinted protocols in `sixel` -> `iterm2` -> `kitty` priority.
-- If a hinted probe returns an affirmative result, `auto` uses it. Otherwise, except for the Warp fallback below, it continues with a generic probe pass in the same `sixel` -> `iterm2` -> `kitty` order, including over direct SSH with only `TERM=xterm-256color`.
+- `auto` sends the Kitty graphics, terminal identity and device attributes queries together. Locally and over direct SSH, replies received within the shared timeout are ranked `kitty` → `iterm2` → `sixel` → `text`, regardless of their arrival order.
 - Sixel requires a complete primary device-attributes response advertising capability `4`. Kitty sends a non-displaying inline graphics query and accepts its matching `OK` response, with complete kitty/Ghostty/libghostty identity replies retained for compatibility. iTerm2 uses a complete iTerm2 identity reply, not a generic status response; this is a compatibility signal, not a universal image-capability query.
-- If probing is inconclusive, `auto` falls back to text. The Warp-specific Kitty fallback is an exception: after the hinted probe stays inconclusive, `TERM_PROGRAM=WarpTerminal` selects Kitty before the generic pass, both locally and over direct SSH. Sixel and iTerm2 generic probes are skipped in this case. Other terminal hints alone do not enable graphics.
+- For compatibility with Warp (`TERM_PROGRAM=WarpTerminal`), `auto` selects Kitty even if the probe cannot confirm support. It does not fall back to iTerm2, Sixel or text.
 - Use `--protocol` or a terminal-specific `config.ini` override when you already know the right protocol, or when remote/passthrough setup keeps `auto` in text.
 
 ## Terminals with protocol notes
@@ -22,7 +21,7 @@ This page summarizes the terminal and graphics-protocol support notes currently 
 |----------|----------------|--------|-------|
 | WezTerm | kitty, sixel, optional iTerm2 override | Documented | `config.example.ini` includes a `[WezTerm] protocol = iterm2` example. |
 | kitty | kitty | Documented | You can force it with `--protocol kitty`. Native kitty may show little difference between direct and shared-memory transfer at modest terminal sizes. |
-| iTerm2 | iTerm2, sixel | Documented | You can force it with `--protocol iterm2`. |
+| iTerm2 | kitty, iTerm2, sixel | Documented | You can force it with `--protocol iterm2`. |
 | Ghostty | kitty | Partially documented | If `auto` stays in text, try `--protocol kitty`. |
 | Rio | sixel | Partially documented | If `auto` stays in text, try `--protocol sixel`. |
 | Warp | kitty | Partially documented | `config.example.ini` includes a `[WarpTerminal]` example with extra compatibility settings. Prefer `kitty_transfer = direct` if shared-memory video makes the Warp UI sluggish. |
@@ -87,7 +86,7 @@ the command for a later attempt.
 - Use this page as a practical guide, not as a complete certification matrix.
 - Rendering behavior can still vary by terminal version, local settings, remote session setup, and whether protocol probing succeeds at runtime.
 - Probes have bounded timeouts. High SSH latency or hidden responses can still cause text fallback; use an explicit override for a known working protocol. tmux/screen passthrough wrapping is not supported.
-- Each protocol response waits up to 500 ms over direct SSH, versus 120 ms locally. Without any replies, three protocol probes can take about 1.5 seconds over SSH (plus their separately bounded pre-query drains). This allows the measured 147-178 ms Rio/iTerm2 replies without changing protocol priority: iTerm2 also advertises Sixel, so `auto` may choose Sixel there; use `--protocol iterm2` to specifically select iTerm2 output.
+- The probe finishes early once both a matching Kitty `OK` and a device status reply arrive, in either order. Otherwise, as long as no probe error occurs, it waits for the full timeout: 120 ms locally or 500 ms over direct SSH, plus a separately bounded pre-query drain.
 - Reply/key disambiguation is also bounded: Escape may wait up to 250 ms for an introducer; partial reply state expires after 250 ms idle or 2 seconds total. Replies and Alt-key sequences share bytes, so arbitrarily delayed replies cannot be distinguished perfectly from user input. After expiry, keyboard recovery takes priority; use an explicit protocol to bypass probing on slower links.
 - Each probe establishes a bounded, non-flushing input boundary before sending its query: already queued replies and frames begun before the query cannot confirm it, while ordinary keys are retained. DA/XTVERSION replies carry no request ID, so a reply that starts arriving only after a new query cannot be perfectly correlated to its originating request.
 - If your terminal works better with an explicit protocol than with `auto`, prefer a local config override for that terminal.
