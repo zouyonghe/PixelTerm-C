@@ -83,7 +83,8 @@ static gboolean convert_scaled_preview(VideoPlayer *player) {
         sws_freeContext(player->preview_context);
         player->preview_context = video_player_create_sws_context(codec, width, height);
     }
-    return player->preview_context && convert_preview(player, player->preview_context, width, height);
+    return player->preview_context &&
+           convert_preview(player, player->preview_context, width, height);
 }
 
 static VideoFrame *video_player_build_rendered_frame(VideoPlayer *player, gint64 pts_ms,
