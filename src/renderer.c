@@ -153,6 +153,23 @@ static guint8 renderer_apply_vivid_channel(guint8 channel, gint32 luma) {
     return (guint8)value;
 }
 
+static inline void vivid_pixel(guint8 *dst, guint8 r, guint8 g, guint8 b) {
+    gint32 luma = (77 * r + 150 * g + 29 * b + 128) / 256;
+    dst[0] = renderer_apply_vivid_channel(r, luma);
+    dst[1] = renderer_apply_vivid_channel(g, luma);
+    dst[2] = renderer_apply_vivid_channel(b, luma);
+}
+
+/* Fixed strides let the compiler vectorize the no-LUT path. */
+static inline void vivid_row(const guint8 *src, guint8 *dst, gint width, gint channels) {
+    for (gint x = 0; x < width; x++) {
+        gint i = x * channels;
+        vivid_pixel(dst + i, src[i], src[i + 1], src[i + 2]);
+        if (channels == 4)
+            dst[i + 3] = src[i + 3];
+    }
+}
+
 static guint8 *renderer_apply_adjustments(ImageRenderer *renderer, const guint8 *pixel_data,
                                           gint width, gint height, gint rowstride, gint n_channels,
                                           gdouble gamma, ColorEnhanceMode mode, guint8 *adjusted) {
@@ -190,6 +207,16 @@ static guint8 *renderer_apply_adjustments(ImageRenderer *renderer, const guint8 
     for (gint y = 0; y < height; y++) {
         const guint8 *src_row = pixel_data + ((gsize)y * (gsize)rowstride);
         guint8 *dst_row = adjusted + ((gsize)y * (gsize)rowstride);
+        if (trailing_pad > 0 && adjusted != pixel_data)
+            memset(dst_row + row_bytes, 0, trailing_pad);
+        if (!apply_gamma && n_channels == 3) {
+            vivid_row(src_row, dst_row, width, 3);
+            continue;
+        }
+        if (!apply_gamma && n_channels == 4) {
+            vivid_row(src_row, dst_row, width, 4);
+            continue;
+        }
         for (gint x = 0; x < width; x++) {
             const guint8 *src_px = src_row + (gsize)x * (gsize)n_channels;
             guint8 *dst_px = dst_row + (gsize)x * (gsize)n_channels;
@@ -197,22 +224,17 @@ static guint8 *renderer_apply_adjustments(ImageRenderer *renderer, const guint8 
             guint8 g8 = apply_gamma ? lut[src_px[1]] : src_px[1];
             guint8 b8 = apply_gamma ? lut[src_px[2]] : src_px[2];
             if (apply_vivid) {
-                gint32 luma = (77 * (gint32)r8 + 150 * (gint32)g8 + 29 * (gint32)b8 + 128) / 256;
-                r8 = renderer_apply_vivid_channel(r8, luma);
-                g8 = renderer_apply_vivid_channel(g8, luma);
-                b8 = renderer_apply_vivid_channel(b8, luma);
+                vivid_pixel(dst_px, r8, g8, b8);
+            } else {
+                dst_px[0] = r8;
+                dst_px[1] = g8;
+                dst_px[2] = b8;
             }
-            dst_px[0] = r8;
-            dst_px[1] = g8;
-            dst_px[2] = b8;
             if (n_channels == 4) {
                 dst_px[3] = src_px[3];
-            } else if (n_channels > 4) {
+            } else if (n_channels > 4 && adjusted != pixel_data) {
                 memcpy(dst_px + 3, src_px + 3, (gsize)(n_channels - 3));
             }
-        }
-        if (trailing_pad > 0 && adjusted != pixel_data) {
-            memset(dst_row + row_bytes, 0, trailing_pad);
         }
     }
 
