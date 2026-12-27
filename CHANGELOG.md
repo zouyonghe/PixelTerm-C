@@ -1,5 +1,8 @@
 # Changelog
 
+- v1.9.3: Fix large photos failing to open in single-image view on high-resolution terminals.
+    - **Image Rendering**: Scale oversized still images to fit the existing pixel limit while preserving their aspect ratio. This fixes the misleading `Invalid image format` error for photos that displayed correctly in the preview grid.
+
 - v1.9.2: Broad rendering, video, book, GIF, and directory performance optimizations with lower memory usage.
     - **Video Playback & Seeking**: Scale opaque video frames during FFmpeg conversion, defer compressed `YUV420P` conversion to Kitty render workers to keep decode and scaling overlapped (for SHM, Direct Kitty, VIVID, and gamma), adjust worker-owned video pixels in place, and allocate paused seek-preview RGBA buffers lazily at display size.
     - **Image Rendering & Encoding**: Reuse the single-view still renderer, gamma lookup table, and adjustment buffer; downscale large non-JPEG images before gamma/VIVID adjustments; enable fixed-stride auto-vectorized RGB/RGBA VIVID rows; parallelize large zoomed/panned viewport scaling across two bands on multi-core hosts; and accelerate packed Direct Kitty Base64 encoding via `av_base64_encode`.
