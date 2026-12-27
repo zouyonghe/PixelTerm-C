@@ -5,7 +5,22 @@
 #include <glib.h>
 
 const gchar *app_file_manager_get_selected_path(PixelTermApp *app);
-gchar* app_file_manager_display_name(const PixelTermApp *app, const gchar *entry, gboolean *is_directory);
+typedef enum {
+    FM_FILE,
+    FM_DIR,
+    FM_UNCHECKED,
+    FM_IMAGE,
+    FM_VIDEO,
+    FM_BOOK,
+    FM_INVALID
+} FileManagerKind;
+
+typedef struct {
+    gint64 size;
+    FileManagerKind kind;
+    gboolean scanned;
+    gboolean has_media;
+} FileManagerMetadata;
 void app_file_manager_layout(const PixelTermApp *app,
                              gint total_entries,
                              gint *cols,

@@ -852,6 +852,109 @@ static void test_render_selected_row_uses_full_width_highlight_with_size(void) {
     g_free(dir);
 }
 
+static void test_render_listing_snapshot(void) {
+    gchar *dir = create_temp_dir();
+    gchar *png = write_file_in_dir(dir, "a.png", (const guint8 *)"notimage", 8);
+    gchar *raw = write_file_in_dir(dir, "raw", (const guint8 *)"notimage", 8);
+    PixelTermApp app = {0};
+    init_file_manager_app(&app, dir, 24);
+    g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
+    g_assert_true(g_file_set_contents(png, (const gchar *)k_png_data, sizeof(k_png_data), NULL));
+    g_assert_true(g_file_set_contents(raw, (const gchar *)k_png_data, sizeof(k_png_data), NULL));
+    gchar *first = capture_output(render_file_manager_capture, &app);
+    g_assert_nonnull(strstr(first, "[IMG]  a.png"));
+    g_assert_nonnull(strstr(first, "[IMG]  raw"));
+    g_free(first);
+    g_assert_true(g_file_set_contents(png, "bad", 3, NULL));
+    g_assert_true(g_file_set_contents(raw, "bad", 3, NULL));
+    gchar *output = capture_output(render_file_manager_capture, &app);
+    g_assert_nonnull(strstr(output, "[IMG]  a.png"));
+    g_assert_nonnull(strstr(output, "[IMG]  raw"));
+    g_assert_nonnull(strstr(output, "8 B"));
+    g_free(output);
+    g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
+    output = capture_output(render_file_manager_capture, &app);
+    g_assert_nonnull(strstr(output, "[!]    a.png"));
+    g_assert_nonnull(strstr(output, "[FILE] raw"));
+    g_assert_nonnull(strstr(output, "3 B"));
+    g_free(output);
+    cleanup_file_manager_app(&app);
+    g_free(raw);
+    g_free(png);
+    g_free(dir);
+}
+
+static void bench_file_manager_listing(void) {
+    gchar *dir = create_temp_dir();
+    gchar *child = create_dir_in_dir(dir, "child");
+    PixelTermApp app = {0};
+    init_file_manager_app(&app, dir, 48);
+    for (int i = 0; i < 2000; i++) {
+        gchar *name = g_strdup_printf("%04d.txt", i);
+        g_free(write_file_in_dir(child, name, k_png_data, sizeof(k_png_data)));
+        g_free(name);
+        if (i < 500) {
+            name = g_strdup_printf("%04d.png", i);
+            g_free(write_file_in_dir(dir, name, k_png_data, sizeof(k_png_data)));
+            g_free(name);
+        }
+    }
+    gint64 refresh = 0, first = 0, scroll = 0, warm = 0;
+    for (int i = 0; i < 10; i++) {
+        gint64 start = g_get_monotonic_time();
+        g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
+        gint64 loaded = g_get_monotonic_time();
+        g_free(capture_output(render_file_manager_capture, &app));
+        gint64 drawn = g_get_monotonic_time();
+        for (int pass = 0; pass < 2; pass++) {
+            gint64 begin = g_get_monotonic_time();
+            for (int j = 0; j < 502; j++) {
+                g_assert_cmpint(app_file_manager_down(&app), ==, ERROR_NONE);
+                g_free(capture_output(render_file_manager_capture, &app));
+            }
+            if (pass == 0)
+                scroll += g_get_monotonic_time() - begin;
+            else
+                warm += g_get_monotonic_time() - begin;
+        }
+        refresh += loaded - start;
+        first += drawn - loaded;
+    }
+    g_test_message("us/op: refresh %.1f first %.1f scroll %.1f warm %.1f", refresh / 10.,
+                   first / 10., scroll / 5020., warm / 5020.);
+    cleanup_file_manager_app(&app);
+    g_free(child);
+    g_free(dir);
+}
+
+static void test_summary_filters_entries(void) {
+    gchar *dir = create_temp_dir();
+    gchar *child = create_dir_in_dir(dir, "child");
+    gchar *folder = create_dir_in_dir(child, "folder.png");
+    gchar *link = g_build_filename(child, "link.png", NULL);
+    gchar *target = write_file_in_dir(dir, "target.txt", k_png_data, sizeof(k_png_data));
+    PixelTermApp app = {0};
+    init_file_manager_app(&app, dir, 24);
+    g_assert_cmpint(symlink("missing", link), ==, 0);
+    g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
+    g_assert_cmpint(app_file_manager_select_path(&app, target), ==, ERROR_NONE);
+    gchar *output = capture_output(render_file_manager_capture, &app);
+    g_assert_nonnull(strstr(output, "\033[34m[DIR]  child/"));
+    g_free(output);
+    g_assert_cmpint(g_remove(link), ==, 0);
+    g_assert_cmpint(symlink(target, link), ==, 0);
+    g_assert_cmpint(app_file_manager_refresh(&app), ==, ERROR_NONE);
+    output = capture_output(render_file_manager_capture, &app);
+    g_assert_nonnull(strstr(output, "\033[33m[DIR]  child/"));
+    g_free(output);
+    cleanup_file_manager_app(&app);
+    g_free(target);
+    g_free(link);
+    g_free(folder);
+    g_free(child);
+    g_free(dir);
+}
+
 static void test_render_retries_unreadable_directory(void) {
     gchar *dir = create_temp_dir();
     gchar *child = create_dir_in_dir(dir, "child");
@@ -1534,6 +1637,10 @@ int main(int argc, char **argv) {
                     test_load_single_file_matches_full_canonical_path_before_basename);
     g_test_add_func("/app_file_manager/render/selected_row_uses_full_width_highlight_with_size",
                     test_render_selected_row_uses_full_width_highlight_with_size);
+    if (g_test_perf())
+        g_test_add_func("/app_file_manager/bench/listing", bench_file_manager_listing);
+    g_test_add_func("/app_file_manager/render/listing_snapshot", test_render_listing_snapshot);
+    g_test_add_func("/app_file_manager/render/summary_filters", test_summary_filters_entries);
     g_test_add_func("/app_file_manager/render/retries_unreadable_directory",
                     test_render_retries_unreadable_directory);
     g_test_add_func("/app_file_manager/render/marks_directory_containing_media",

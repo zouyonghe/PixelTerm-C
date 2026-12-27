@@ -25,23 +25,22 @@ const gchar *app_file_manager_get_selected_path(PixelTermApp *app) {
     return g_ptr_array_index(app->file_manager.entries, app->file_manager.selected_entry);
 }
 
-gchar* app_file_manager_display_name(const PixelTermApp *app, const gchar *entry, gboolean *is_directory) {
-    (void)app; // currently unused but kept for potential future context
-    if (is_directory) *is_directory = FALSE;
+static FileManagerKind file_manager_kind(const gchar *path, gint64 size) {
+    // is_image_file reads the header for extensionless paths.
+    if (!get_file_extension(path) || is_image_file(path))
+        return FM_UNCHECKED;
+    if (is_video_file(path))
+        return size > 0 ? FM_VIDEO : FM_INVALID;
+    if (is_book_file(path))
+        return size > 0 ? FM_BOOK : FM_INVALID;
+    return FM_FILE;
+}
 
-    gboolean is_dir = g_file_test(entry, G_FILE_TEST_IS_DIR);
-    if (is_directory) *is_directory = is_dir;
-
-    gchar *display_name = NULL;
-    if (is_dir) {
-        gchar *basename = g_path_get_basename(entry);
-        display_name = g_strdup_printf("%s/", basename);
-        g_free(basename);
-    } else {
-        display_name = g_path_get_basename(entry);
-    }
-
-    return display_name;
+static void cache_entry(PixelTermApp *app, gchar *path, FileManagerKind kind, gint64 size) {
+    FileManagerMetadata *metadata = g_new0(FileManagerMetadata, 1);
+    metadata->kind = kind;
+    metadata->size = size;
+    g_hash_table_insert(app->file_manager.directory_media_cache, path, metadata);
 }
 
 void app_file_manager_layout(const PixelTermApp *app,
@@ -613,12 +612,16 @@ ErrorCode app_file_manager_refresh(PixelTermApp *app) {
 
     // Collect all entries
     GPtrArray *entries = g_ptr_array_new_with_free_func(g_free);
+    // Keys borrow the exact path pointers owned by entries, including after sorting.
+    app->file_manager.directory_media_cache =
+        g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
     GPtrArray *files = g_ptr_array_new();
     gchar *parent_entry = NULL;
     gchar *parent_dir = g_path_get_dirname(current_dir);
     if (parent_dir) {
         if (g_strcmp0(parent_dir, current_dir) != 0) {
             parent_entry = g_build_filename(current_dir, "..", NULL);
+            cache_entry(app, parent_entry, FM_DIR, 0);
         }
         g_free(parent_dir);
     }
@@ -645,12 +648,17 @@ ErrorCode app_file_manager_refresh(PixelTermApp *app) {
             continue;
         }
 
-        if (g_file_test(full_path, G_FILE_TEST_IS_DIR)) {
-            g_ptr_array_add(entries, full_path);
-        } else if (g_file_test(full_path, G_FILE_TEST_IS_REGULAR)) {
-            g_ptr_array_add(files, full_path);
-        } else {
+        struct stat st;
+        if (stat(full_path, &st) != 0 || (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode))) {
             g_free(full_path);
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            cache_entry(app, full_path, FM_DIR, 0);
+            g_ptr_array_add(entries, full_path);
+        } else {
+            cache_entry(app, full_path, file_manager_kind(full_path, st.st_size), st.st_size);
+            g_ptr_array_add(files, full_path);
         }
     }
 
