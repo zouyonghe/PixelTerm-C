@@ -465,9 +465,21 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
     gboolean adjust = (profile->gamma > 0.0 && profile->gamma != 1.0) ||
                       profile->color_enhance == COLOR_ENHANCE_VIVID;
     gint threshold = jpeg ? 1 : 4;
-    if ((jpeg || adjust) && source_width > 0 && source_height > 0 && target_width > 0 &&
-        target_height > 0 && target_width <= G_MAXINT && target_height <= G_MAXINT &&
-        (source_width > threshold * target_width || source_height > threshold * target_height)) {
+    gboolean valid_source = source_width > 0 && source_height > 0;
+    gint64 source_pixels = (gint64)source_width * source_height;
+    gboolean oversized = valid_source && source_pixels > PIXELTERM_MAX_DECODED_PIXELS;
+    if (oversized) {
+        // Bound the decode even when the terminal's 2x sampling target exceeds the pixel cap.
+        gdouble scale = sqrt((gdouble)PIXELTERM_MAX_DECODED_PIXELS / source_pixels);
+        gint max_width = CLAMP((gint)(source_width * scale), 1, PIXELTERM_MAX_DECODED_PIXELS);
+        gint max_height = CLAMP((gint)(source_height * scale), 1, PIXELTERM_MAX_DECODED_PIXELS);
+        target_width = target_width > 0 ? MIN(target_width, max_width) : max_width;
+        target_height = target_height > 0 ? MIN(target_height, max_height) : max_height;
+    }
+    gboolean sample = (jpeg || adjust) && valid_source && target_width > 0 && target_height > 0 &&
+                      target_width <= G_MAXINT && target_height <= G_MAXINT &&
+                      (source_width > threshold * target_width || source_height > threshold * target_height);
+    if (oversized || sample) {
         pixbuf = pixbuf_utils_load_from_stream_at_scale(filepath,
                                                         (gint)target_width,
                                                         (gint)target_height,
