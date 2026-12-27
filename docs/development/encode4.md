@@ -60,7 +60,9 @@ Run with the two executable paths as arguments (macOS RSS units):
 
 ```python
 import fcntl, os, statistics, subprocess, sys
-with open(os.path.join(os.environ['TMPDIR'], 'opencode', 'pt4.lock'), 'a') as lock:
+locks = os.path.join(os.environ.get('TMPDIR', '/tmp'), 'opencode')
+os.makedirs(locks, exist_ok=True)
+with open(os.path.join(locks, 'pt4.lock'), 'a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     for args in ('3 1920 1080 0', '4 1280 720 0', '4 1280 720 3'):
         runs = {exe: [] for exe in sys.argv[1:]}
