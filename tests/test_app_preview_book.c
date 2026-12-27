@@ -840,6 +840,27 @@ static void test_prefetch_lifetime(void) {
     g_assert_cmpint(state->renderer_destroy_calls, ==, 4);
 }
 
+static void test_prefetch_navigation(gconstpointer data) {
+    PixelTermApp app;
+    gint step = GPOINTER_TO_INT(data);
+    init_book_preview_app(&app, 8 * step, 20, 80, 30);
+    app.mode = APP_MODE_BOOK;
+    BookPreviewStubState *state = &g_book_preview_stub_state;
+    state->double_page = step == 2;
+    for (gint i = 7; i >= 5; --i) {
+        app.book.page = i * step;
+        g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    }
+    app.book.page = step;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    app.book.page = 3 * step;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    cleanup_book_preview_app(&app);
+    /* Reverse turns warmed 5 and 4; neither jump should start more work. */
+    g_assert_cmpint(state->foreground, ==, 4 * step);
+    g_assert_cmpint(state->background, ==, 2 * step);
+}
+
 static void test_reader_cache(gconstpointer data) {
     PixelTermApp app;
     int step = GPOINTER_TO_INT(data);
@@ -864,6 +885,8 @@ static void test_reader_cache(gconstpointer data) {
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/cache/prefetch_lifetime", test_prefetch_lifetime);
+    g_test_add_data_func("/cache/navigation/single", GINT_TO_POINTER(1), test_prefetch_navigation);
+    g_test_add_data_func("/cache/navigation/spread", GINT_TO_POINTER(2), test_prefetch_navigation);
     g_test_add_func("/cache/bounds", test_cache_bounds);
     g_test_add_func("/cache/grid", test_grid_cache);
     g_test_add_data_func("/cache/single", GINT_TO_POINTER(1), test_reader_cache);
