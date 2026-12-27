@@ -1214,6 +1214,9 @@ static gboolean video_player_target_size(VideoPlayer *player, gint *width, gint 
     gint64 max_width = (gint64)cols * cw, max_height = (gint64)rows * ch;
     if (player->kitty_direct_image_id && player->kitty_transfer != KITTY_TRANSFER_SHM &&
         video_player_can_use_direct_kitty(&config)) {
+        /* Keep scaling parallel with compressed decoding; see video-scale-bench.md. */
+        if (player->codec_context->codec_id != AV_CODEC_ID_RAWVIDEO)
+            return FALSE;
         kitty_graphics_get_direct_size(*width, *height, max_width, max_height, width, height);
         *direct_rgb = TRUE;
         return TRUE;
