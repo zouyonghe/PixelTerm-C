@@ -98,6 +98,9 @@ static int benchmark(const char *path, gboolean two_stage) {
         avcodec_open2(decoder, codec, NULL) < 0)
         goto cleanup;
 
+    if (decoder->width <= 0 || decoder->height <= 0 || !sws_isSupportedInput(decoder->pix_fmt))
+        goto cleanup;
+
     conversion.source_width = decoder->width;
     conversion.source_height = decoder->height;
     conversion.source_format = decoder->pix_fmt;

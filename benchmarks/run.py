@@ -79,7 +79,7 @@ def main():
     if not pathlib.Path(command[0]).is_file():
         parser.error(f"candidate binary does not exist: {command[0]}")
     setup_image = (pathlib.Path(command[0]).name == "image" and len(command) == 2 and
-                   command[1] != "setup")
+                   command[1] not in ("setup", "rgba"))
     if baseline and pathlib.Path(baseline[0]).name != pathlib.Path(command[0]).name:
         parser.error("baseline and candidate binaries must use the same benchmark name")
 

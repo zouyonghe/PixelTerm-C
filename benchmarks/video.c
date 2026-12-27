@@ -10,9 +10,15 @@
 #include "video_player.h"
 #include "video_player_queue_internal.h"
 
-static gssize discard_write(gpointer data, const char *bytes, gsize length) {
-    (void)data;
-    (void)bytes;
+typedef struct {
+    GString *initial_output;
+    gboolean capturing;
+} PlaybackCapture;
+
+static gssize capture_write(gpointer data, const char *bytes, gsize length) {
+    PlaybackCapture *capture = data;
+    if (capture && capture->capturing && capture->initial_output && length > 0)
+        g_string_append_len(capture->initial_output, bytes, length);
     return (gssize)length;
 }
 
@@ -21,7 +27,13 @@ static gboolean discard_flush(gpointer data) {
     return TRUE;
 }
 
-static const TerminalSink discard_sink = {.write = discard_write, .flush = discard_flush};
+static gboolean has_valid_kitty_size(const char *payload, gint max_width, gint max_height) {
+    gint pixel_width = 0, pixel_height = 0;
+    const char *kitty_size = payload ? strstr(payload, "s=") : NULL;
+    return kitty_size && sscanf(kitty_size, "s=%d,v=%d", &pixel_width, &pixel_height) == 2 &&
+           pixel_width > 0 && pixel_height > 0 && pixel_width <= max_width &&
+           pixel_height <= max_height;
+}
 
 static gboolean is_generated_fixture(const char *path) {
     AVFormatContext *format = NULL;
@@ -54,7 +66,9 @@ static int benchmark_playback(const char *mode, const char *path) {
         g_printerr("video: input must be generated 24-frame 24fps fixture: %s\n", path);
         return 1;
     }
-    terminal_output_set_sink(&discard_sink);
+    PlaybackCapture capture = {.initial_output = g_string_new(NULL), .capturing = TRUE};
+    TerminalSink sink = {.write = capture_write, .flush = discard_flush, .data = &capture};
+    terminal_output_set_sink(&sink);
     RenderProfile profile = {.protocol = RENDER_PROTOCOL_KITTY,
                              .kitty_transfer = KITTY_TRANSFER_DIRECT,
                              .gamma = 1,
@@ -62,6 +76,7 @@ static int benchmark_playback(const char *mode, const char *path) {
                              .color_enhance = vivid ? COLOR_ENHANCE_VIVID : COLOR_ENHANCE_OFF};
     VideoPlayer *player = video_player_new(&profile);
     if (!player || !player->renderer) {
+        g_string_free(capture.initial_output, TRUE);
         terminal_output_set_sink(NULL);
         return 1;
     }
@@ -69,6 +84,7 @@ static int benchmark_playback(const char *mode, const char *path) {
     player->renderer->config.max_width = 128;
     player->renderer->config.max_height = 36;
     if (video_player_load(player, path) != ERROR_NONE) {
+        g_string_free(capture.initial_output, TRUE);
         video_player_destroy(player);
         terminal_output_set_sink(NULL);
         return 1;
@@ -77,25 +93,61 @@ static int benchmark_playback(const char *mode, const char *path) {
     if (!vivid)
         player->kitty_direct_image_id = 42;
 
+    gint cell_width = 0, cell_height = 0;
+    gdouble cell_ratio = 0.5;
+    get_terminal_cell_metrics(&cell_width, &cell_height, &cell_ratio);
+    gint expected_cols = 128, expected_rows = 36;
+    chafa_calc_canvas_geometry(player->video_width, player->video_height, &expected_cols,
+                               &expected_rows, cell_ratio, TRUE, FALSE);
+
     gint64 start = g_get_monotonic_time();
     if (video_player_play(player) != ERROR_NONE) {
+        g_string_free(capture.initial_output, TRUE);
         video_player_destroy(player);
         terminal_output_set_sink(NULL);
         return 1;
     }
+    capture.capturing = FALSE;
 
     guint32 checksums[24] = {0};
     gboolean seen[24] = {FALSE};
     guint frames = 0;
     gint width = 0, height = 0;
-    gint cell_width = 0, cell_height = 0;
-    get_terminal_cell_geometry(&cell_width, &cell_height);
+    g_mutex_lock(&player->state_mutex);
+    gboolean presented_first = player->clock_started;
+    gint64 presented_pts_ms = player->clock_start_pts_ms;
+    gint presented_width = player->visible_frame_width;
+    gint presented_height = player->visible_frame_height;
+    g_mutex_unlock(&player->state_mutex);
+    if (presented_first) {
+        gint index = (presented_pts_ms * 24 + 500) / 1000;
+        const char *kitty = strstr(capture.initial_output->str, "\033_G");
+        gboolean valid =
+            index >= 0 && index < 24 && kitty && presented_width == expected_cols &&
+            presented_height == expected_rows &&
+            has_valid_kitty_size(kitty, expected_cols * cell_width, expected_rows * cell_height);
+        if (!valid) {
+            g_string_free(capture.initial_output, TRUE);
+            video_player_destroy(player);
+            terminal_output_set_sink(NULL);
+            return 1;
+        }
+        width = presented_width;
+        height = presented_height;
+        checksums[index] = (guint32)g_str_hash(kitty);
+        seen[index] = TRUE;
+        frames++;
+    }
+    g_string_free(capture.initial_output, TRUE);
+    capture.initial_output = NULL;
+
     for (;;) {
         RenderedFrame *frame = video_player_queue_take_first(player);
         g_mutex_lock(&player->queue_mutex);
         g_mutex_lock(&player->state_mutex);
         gboolean done = player->eof_pending && !player->render_in_flight &&
-                        g_queue_is_empty(player->decode_queue);
+                        g_queue_is_empty(player->decode_queue) &&
+                        g_queue_is_empty(player->frame_queue);
         g_mutex_unlock(&player->state_mutex);
         g_mutex_unlock(&player->queue_mutex);
         if (done && !frame)
@@ -111,19 +163,12 @@ static int benchmark_playback(const char *mode, const char *path) {
         }
 
         gint index = (frame->pts_ms * 24 + 500) / 1000;
-        /* play() can present frame zero before the benchmark starts draining the queue. */
-        if (index > 0 && !seen[0]) {
-            seen[0] = TRUE;
-        }
-        gint pixel_width = 0, pixel_height = 0;
-        const char *kitty_size = frame->rendered ? strstr(frame->rendered->str, "s=") : NULL;
-        gboolean has_kitty_size =
-            kitty_size && sscanf(kitty_size, "s=%d,v=%d", &pixel_width, &pixel_height) == 2;
         gboolean valid = index >= 0 && index < 24 && !seen[index] && frame->rendered &&
                          frame->rendered->len && frame->pixel_mode == CHAFA_PIXEL_MODE_KITTY &&
-                         frame->rendered_width == 128 && frame->rendered_height == 36 &&
-                         has_kitty_size && pixel_width > 0 && pixel_height > 0 &&
-                         pixel_width <= 128 * cell_width && pixel_height <= 36 * cell_height &&
+                         frame->rendered_width == expected_cols &&
+                         frame->rendered_height == expected_rows &&
+                         has_valid_kitty_size(frame->rendered->str, expected_cols * cell_width,
+                                              expected_rows * cell_height) &&
                          (!!frame->kitty_direct_image_id == !vivid);
         if (!valid) {
             video_frame_destroy(frame);
