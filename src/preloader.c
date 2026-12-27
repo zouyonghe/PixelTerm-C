@@ -501,7 +501,7 @@ gpointer preloader_worker_thread(gpointer data) {
                         videos++;
                 }
                 ready = preloader->task_queue->head;
-                while (ready && videos >= 1 && ((PreloadTask *)ready->data)->is_video)
+                while (ready && videos >= 2 && ((PreloadTask *)ready->data)->is_video)
                     ready = ready->next;
                 if (ready)
                     break;

@@ -351,6 +351,35 @@ gboolean is_video_file(const char *filename) {
     return FALSE;
 }
 
+static const char *const KNOWN_NON_MEDIA_EXTENSIONS[] = {
+    ".txt", ".md",    ".markdown", ".rst",  ".log", ".json", ".yaml", ".yml",   ".toml", ".ini",
+    ".cfg", ".conf",  ".xml",      ".html", ".htm", ".css",  ".csv",  ".tsv",   ".c",    ".h",
+    ".cc",  ".cpp",   ".cxx",      ".hpp",  ".m",   ".mm",   ".rs",   ".go",    ".py",   ".js",
+    ".mjs", ".cjs",   ".ts",       ".tsx",  ".jsx", ".java", ".kt",   ".swift", ".sh",   ".bash",
+    ".zsh", ".fish",  ".o",        ".obj",  ".d",   ".a",    ".so",   ".dylib", ".dll",  ".exe",
+    ".pyc", ".class", ".zip",      ".tar",  ".gz",  ".tgz",  ".bz2",  ".xz",    ".zst",  ".7z",
+    ".rar", ".lock",  ".bak",      ".tmp",  ".swp", ".mp3",  ".wav",  ".flac",  ".opus", ".m4a",
+    ".aac", ".wma",   ".aiff",     ".ape",  ".m4b", ".m4r",  ".oga",  ".ogg",   ".mka",  NULL};
+
+gboolean is_known_non_media_file(const char *filename) {
+    if (!filename) {
+        return FALSE;
+    }
+    if (is_book_file(filename)) {
+        return TRUE;
+    }
+    const char *ext = get_file_extension(filename);
+    if (!ext) {
+        return FALSE;
+    }
+    for (int i = 0; KNOWN_NON_MEDIA_EXTENSIONS[i] != NULL; i++) {
+        if (g_ascii_strcasecmp(ext, KNOWN_NON_MEDIA_EXTENSIONS[i]) == 0) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 // Check if a file is an image or video based on its extension
 gboolean is_media_file(const char *filename) {
     return is_image_file(filename) || is_video_file(filename);
@@ -415,6 +444,8 @@ gboolean is_valid_video_file(const char *filepath) {
 }
 
 gboolean is_valid_media_file(const char *filepath) {
+    if (is_known_non_media_file(filepath))
+        return FALSE;
     if (!is_nonempty_regular_file(filepath)) return FALSE;
     if (is_video_file(filepath)) return TRUE;
 

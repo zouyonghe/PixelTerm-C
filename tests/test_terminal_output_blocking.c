@@ -73,24 +73,31 @@ static void test_restore_flags_retry(gconstpointer data) {
         char payload[32768];
         memset(payload, 'P', sizeof(payload));
         g_assert_cmpuint(fwrite(payload, 1, sizeof(payload), stdout), ==, sizeof(payload));
-        g_assert_false(terminal_output_flush());
+        g_assert_true(terminal_output_flush());
         g_assert_cmpint(lseek(fd, 0, SEEK_CUR), ==, sizeof(payload));
         fputs("LATER", stdout);
-        g_assert_cmpint(fflush(stdout), !=, 0);
-        g_assert_cmpint(lseek(fd, 0, SEEK_CUR), ==, sizeof(payload));
+        g_assert_cmpint(fflush(stdout), ==, 0);
+        g_assert_cmpint(lseek(fd, 0, SEEK_CUR), ==, sizeof(payload) + 5);
     } else {
         terminal_output_defer("ONCE", TERMINAL_OUTPUT_ONCE);
         g_assert_false(terminal_output_flush());
         g_assert_cmpint(lseek(fd, 0, SEEK_CUR), ==, 6);
     }
     g_assert_cmpint(fcntl(fd, F_GETFL), ==, flags | O_NONBLOCK);
-    g_assert_false(terminal_output_flush());
-    g_assert_cmpint(fcntl(fd, F_GETFL), ==, flags | O_NONBLOCK);
-    terminal_output_set_fcntl_for_test(NULL);
-    g_assert_true(terminal_output_flush());
-    g_assert_cmpint(fcntl(fd, F_GETFL), ==, flags);
-    if (session) g_assert_true(terminal_output_end_session());
-    else {
+    if (session) {
+        g_assert_true(terminal_output_flush());
+        g_assert_cmpint(fcntl(fd, F_GETFL), ==, flags | O_NONBLOCK);
+        g_assert_false(terminal_output_end_session());
+        g_assert_cmpint(fcntl(fd, F_GETFL), ==, flags | O_NONBLOCK);
+        terminal_output_set_fcntl_for_test(NULL);
+        g_assert_true(terminal_output_flush());
+        g_assert_cmpint(fcntl(fd, F_GETFL), ==, flags);
+    } else {
+        g_assert_false(terminal_output_flush());
+        g_assert_cmpint(fcntl(fd, F_GETFL), ==, flags | O_NONBLOCK);
+        terminal_output_set_fcntl_for_test(NULL);
+        g_assert_true(terminal_output_flush());
+        g_assert_cmpint(fcntl(fd, F_GETFL), ==, flags);
         rewind(stream);
         char bytes[32] = {0};
         gsize length = fread(bytes, 1, sizeof(bytes), stream);

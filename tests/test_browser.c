@@ -244,8 +244,32 @@ static void test_browser_failed_scan_preserves_selection(void) {
     g_free(second);
 }
 
+static void test_browser_scan_preserves_unknown_ext_video_and_skips_non_media(void) {
+    static const guint8 k_mp4[] = {0x00, 0x00, 0x00, 0x00, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'};
+
+    gchar *dir = create_temp_dir();
+    gchar *video_dat = write_file_in_dir(dir, "clip.dat", k_mp4, sizeof(k_mp4));
+    gchar *note_txt = write_file_in_dir(dir, "note.txt", k_mp4, sizeof(k_mp4));
+    gchar *book_pdf = write_file_in_dir(dir, "book.pdf", k_mp4, sizeof(k_mp4));
+    gchar *audio_m4a = write_file_in_dir(dir, "track.m4a", k_mp4, sizeof(k_mp4));
+
+    FileBrowser *browser = browser_create();
+    g_assert_nonnull(browser);
+    g_assert_cmpint(browser_scan_directory(browser, dir), ==, ERROR_NONE);
+    g_assert_cmpint(browser_get_total_files(browser), ==, 1);
+    g_assert_cmpstr(browser_get_current_file(browser), ==, video_dat);
+
+    browser_destroy(browser);
+    g_free(video_dat);
+    g_free(note_txt);
+    g_free(book_pdf);
+    g_free(audio_m4a);
+}
+
 void register_browser_tests(void) {
     g_test_add_func("/browser/scan/filters_and_sorts", test_browser_scan_directory_filters_and_sorts);
+    g_test_add_func("/browser/scan/unknown_ext_video_and_non_media",
+                    test_browser_scan_preserves_unknown_ext_video_and_skips_non_media);
     g_test_add_func("/browser/scan/current_directory", test_browser_rescan_current_directory);
     g_test_add_func("/browser/scan/failure_preserves_selection", test_browser_failed_scan_preserves_selection);
     g_test_add_func("/browser/navigation_and_delete", test_browser_navigation_and_delete);

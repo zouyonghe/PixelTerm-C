@@ -134,6 +134,15 @@ gboolean is_video_file(const char *filename);
 gboolean is_media_file(const char *filename);
 
 /**
+ * @brief Checks if a file has an extension known to be non-media (text, code, build, archive,
+ * book).
+ *
+ * @param filename The path to the file.
+ * @return `TRUE` if the extension is clearly unrelated to image/video media, `FALSE` otherwise.
+ */
+gboolean is_known_non_media_file(const char *filename);
+
+/**
  * @brief Checks if a file is a valid video file (exists, non-zero size).
  *
  * @param filepath The path to the file.
