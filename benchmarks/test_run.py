@@ -28,7 +28,7 @@ class BenchmarkChecks(unittest.TestCase):
         self.assertEqual(run.severity(100, 2, 125, 1), 'error')
 
     def test_changed_workload(self):
-        for field in ('frames', 'cells', 'geometry', 'count', 'files'):
+        for field in ('frames', 'cells', 'geometry', 'count', 'files', 'mode', 'calls'):
             with self.assertRaises(RuntimeError):
                 run.check_workload({field: '24'}, {field: '23'})
         run.check_workload({'hash': '42'}, {'hash': '43'})
