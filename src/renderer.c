@@ -508,8 +508,8 @@ GString* renderer_render_image_data(ImageRenderer *renderer,
     const guint8 *pixels_to_draw = adjusted ? adjusted : pixel_data;
 
     // Draw pixels to canvas
-    chafa_canvas_draw_all_pixels(renderer->canvas, pixel_type,
-                                pixels_to_draw, width, height, rowstride);
+    chafa_canvas_draw_all_pixels(renderer->canvas, pixel_type, pixels_to_draw, width, height,
+                                 rowstride);
 
     // Generate output using detected terminal capabilities.
     GString *output = chafa_canvas_print(renderer->canvas, renderer->term_info);
