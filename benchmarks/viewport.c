@@ -41,5 +41,5 @@ int main(int argc, char **argv) {
         return 1;
     fprintf(stderr, "%.3f %.3f %.3f %ld\n", decode / 1000., zoom / 1000., pan / 1000.,
             usage.ru_maxrss);
-    return 0;
+    return fflush(stdout) != 0;
 }

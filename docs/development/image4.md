@@ -31,7 +31,7 @@ memory savings claimed.
 
 Reproduce from repository root (fresh `bin/image-fixtures`):
 
-```sh
+```bash
 make -j2 -f benchmarks/Makefile EXTRA_CFLAGS=-Werror bin/benchmarks/image
 (cd bin && benchmarks/image setup)
 git show d3f22c2:src/pixbuf_utils.c > bin/old.c
@@ -47,5 +47,23 @@ for img in bin/image-fixtures/4k.{jpg,png}; do
 done
 ```
 
-Repeat the three timing commands as above. Stderr: decode, zoom, pan (ms),
+For the eight alternating rounds, run from the same directory:
+
+```python
+import fcntl, os, pathlib, subprocess, tempfile
+locks = pathlib.Path(tempfile.gettempdir()) / 'opencode'
+locks.mkdir(exist_ok=True)
+with (locks / 'pt4.lock').open('a') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    for ext in ('jpg', 'png'):
+        for i in range(8):
+            for name in ['old', 'pixbuf_utils', 'sampled'][::(-1)**i]:
+                env = os.environ.copy()
+                if name == 'sampled': env['SAMPLED'] = '1'
+                exe = 'old' if name == 'sampled' else name
+                print(ext, i, name, flush=True)
+                subprocess.run(['bin/' + exe, 'bin/image-fixtures/4k.' + ext], env=env, check=True)
+```
+
+Stderr: decode, zoom, pan (ms),
 `ru_maxrss` (bytes on macOS). Run `make -j2 EXTRA_CFLAGS=-Werror test`.
