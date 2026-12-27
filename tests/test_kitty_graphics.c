@@ -437,11 +437,12 @@ static void test_kitty_graphics_direct_rgb_command_roundtrips_chunks(gconstpoint
 
 static void test_kitty_animation_direct_padded_chunks(void) {
     /* Two exact chunks, then both possible Base64 tails with split rows. */
-    const gint sizes[][2] = {{256, 6}, {257, 5}, {257, 7}};
+    const gint sizes[][3] = {{256, 6, 3}, {257, 5, 3}, {257, 7, 3},
+                             {256, 6, 0}, {257, 5, 0}, {257, 7, 0}};
     for (gsize i = 0; i < G_N_ELEMENTS(sizes); i++) {
         gint width = sizes[i][0], height = sizes[i][1];
-        gint row_bytes = width * 4, stride = row_bytes + 3;
-        guint8 *pixels = g_malloc((gsize)stride * height - 3);
+        gint row_bytes = width * 4, stride = row_bytes + sizes[i][2];
+        guint8 *pixels = g_malloc((gsize)stride * (height - 1) + row_bytes);
         guint8 *packed = g_malloc((gsize)row_bytes * height);
         for (gint j = 0; j < row_bytes * height; j++) packed[j] = (guint8)(j * 31);
         for (gint y = 0; y < height; y++) {
