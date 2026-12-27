@@ -1,5 +1,12 @@
 # Changelog
 
+- v1.9.2: Broad rendering, video, book, GIF, and directory performance optimizations with lower memory usage.
+    - **Video Playback & Seeking**: Scale opaque video frames during FFmpeg conversion, defer compressed `YUV420P` conversion to Kitty render workers to keep decode and scaling overlapped (for SHM, Direct Kitty, VIVID, and gamma), adjust worker-owned video pixels in place, and allocate paused seek-preview RGBA buffers lazily at display size.
+    - **Image Rendering & Encoding**: Reuse the single-view still renderer, gamma lookup table, and adjustment buffer; downscale large non-JPEG images before gamma/VIVID adjustments; enable fixed-stride auto-vectorized RGB/RGBA VIVID rows; parallelize large zoomed/panned viewport scaling across two bands on multi-core hosts; and accelerate packed Direct Kitty Base64 encoding via `av_base64_encode`.
+    - **Books & GIFs**: Add an LRU frame cache for book preview grids and reader pages with directional background prefetching (forward, backward, and horizontal spread turns, suppressing speculation on jumps), reuse GIF frame output and diff buffers without per-frame terminal re-probes, and share a single bounded read for GIF/WebP decoding and frame counting.
+    - **Directory Browsing & Terminal**: Cache file manager listing metadata with lazy image validation, skip known non-media extensions during media scans, probe magic headers directly via `open`/`read`, share scanned file lists by reference, eliminate per-comparison basename allocations in AaBb sorting (with unsigned UTF-8 prefix ordering), and wrap stdio streams before toggling `O_NONBLOCK`.
+    - **Benchmarks & CI**: Add a reproducible C/Python benchmark suite, cache-eviction RSS soak benchmark, and automated PR benchmark regression checks on Linux and macOS.
+
 - v1.9.1: Faster opaque VIVID video playback with lower memory usage.
     - **Video Playback**: Scale opaque video frames to fit the render area during FFmpeg RGBA conversion before VIVID color adjustment runs, reusing a decoder-local scaler and checking spare frame capacity across layout changes. Full-resolution conversion is preserved for seek previews, default (`off`) color enhancement, potential transparency, Kitty SHM, small viewports, scaler failures, and rounding that would change terminal canvas dimensions.
     - **Color Changes**: Invalidate queued video frames immediately when toggling color enhancement, matching terminal resize behavior.
