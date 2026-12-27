@@ -71,6 +71,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             build-essential \
+            ffmpeg \
             pkg-config \
             libchafa-dev \
             libglib2.0-dev \
@@ -93,6 +94,15 @@ jobs:
       - name: Run tests
         run: |
           make EXTRA_CFLAGS=-Werror test
+
+      - name: Compare benchmarks against PR base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --depth=1 origin "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          bash benchmarks/check.sh "$RUNNER_TEMP/base"
 
       - name: Run debug AddressSanitizer tests
         run: |
@@ -199,6 +209,15 @@ jobs:
             fi
           done
           echo "PKG_CONFIG_PATH=$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/share/pkgconfig" >> "$GITHUB_ENV"
+
+      - name: Compare benchmarks against PR base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --depth=1 origin "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          bash benchmarks/check.sh "$RUNNER_TEMP/base"
 
       - name: Build with warnings as errors
         run: |

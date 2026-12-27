@@ -90,6 +90,25 @@ python3 benchmarks/run.py --runs 9 --baseline /path/to/old/bin/benchmarks/video 
   -- bin/benchmarks/video play-vivid /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
 ```
 
+### PR regression checks
+
+Run `bash benchmarks/check.sh /path/to/clean/base-checkout` from the candidate
+root. Linux and macOS PR jobs run this against the PR base with `-Werror`.
+Both builds use the candidate harness and the same generated fixtures. Cases
+cover mixed directory scanning, vivid image rendering, thumbnail grids, and
+4K Kitty playback with color enhancement off and vivid.
+
+`run.py --check --baseline ...` compares seven alternating samples by default
+(minimum five), after one warmup per build. A median increase above 10% warns.
+Above 20% it fails if the absolute increase also exceeds three times the sum
+of both median absolute deviations. This applies to elapsed time and reported
+peak RSS (bytes on macOS, KiB on Linux). Compare only within one runner.
+Changes in workload counts, mode or geometry fail the check. Pixel hashes
+can change with resampling and require separate visual review. A failed job
+blocks merging only if configured as a required check in repository settings.
+
+### Manual comparison
+
 Build the candidate normally, then build the same harness sources against a
 baseline checkout's application objects. `BENCH_DIR` lets the baseline checkout
 use this checkout's benchmark sources even when that revision has no

@@ -185,6 +185,7 @@ BOOK_PREVIEW_TEST_TARGET = $(BINDIR)/pixelterm-book-preview-tests
 PYTHON_TEST_ENV = PYTHONDONTWRITEBYTECODE=1
 MAINTENANCE_SCRIPT_TESTS = \
 	$(PYTHON_TEST_ENV) python3 scripts/test_build_version.py && \
+	$(PYTHON_TEST_ENV) python3 benchmarks/test_run.py && \
 	$(PYTHON_TEST_ENV) python3 scripts/test_install_script.py && \
 	$(PYTHON_TEST_ENV) python3 scripts/test_generate_release_notes.py && \
 	$(PYTHON_TEST_ENV) python3 scripts/test_sync_version_refs.py && \
