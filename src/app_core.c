@@ -1,14 +1,14 @@
-#include "app.h"
-
-#include "book.h"
-#include "browser.h"
-#include "preload_control.h"
-#include "app_single_render_internal.h"
-
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "app.h"
+#include "app_book_cache_internal.h"
+#include "app_single_render_internal.h"
+#include "book.h"
+#include "browser.h"
+#include "preload_control.h"
 
 const gchar *app_get_current_filepath(const PixelTermApp *app) {
     if (!app || !app->image_files || app->current_index < 0) {
@@ -145,6 +145,7 @@ ErrorCode app_load_single_file(PixelTermApp *app, const char *filepath) {
 }
 
 static void release_book(BookState *book) {
+    app_book_cache_free(book->cache);
     if (book->doc) book_close(book->doc);
     g_free(book->path);
     if (book->toc) book_toc_free(book->toc);

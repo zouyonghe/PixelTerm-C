@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "app.h"
+#include "app_book_cache_internal.h"
 #include "grid_render.h"
 #include "terminal_output.h"
 #include "ui_render_utils.h"
@@ -13,6 +14,11 @@
 typedef struct {
     gint create_grid_renderer_calls;
     gint grid_render_calls;
+    gboolean draw_cells;
+    gint foreground, background, active;
+    GThread *owner;
+    gint cell_width;
+    gboolean oversized, fail_prefetch;
     gint renderer_initialize_calls;
     gint term_width;
     gint term_height;
@@ -46,6 +52,8 @@ ErrorCode app_transition_mode(PixelTermApp *app, AppMode mode) {
 
 static void reset_book_preview_stubs(void) {
     memset(&g_book_preview_stub_state, 0, sizeof(g_book_preview_stub_state));
+    g_book_preview_stub_state.owner = g_thread_self();
+    g_book_preview_stub_state.cell_width = 10;
     g_book_preview_stub_state.term_width = 80;
     g_book_preview_stub_state.term_height = 30;
 }
@@ -76,6 +84,7 @@ static void cleanup_book_preview_app(PixelTermApp *app) {
         return;
     }
 
+    g_clear_pointer(&app->book.cache, app_book_cache_free);
     app->book.doc = NULL;
     app->book.page_count = 0;
 }
@@ -268,9 +277,12 @@ void get_terminal_size(gint *width, gint *height) {
 void grid_render_cells(const GridRenderContext *context,
                        GridRenderCellFn callback,
                        void *userdata) {
-    (void)context;
-    (void)callback;
-    (void)userdata;
+    if (g_book_preview_stub_state.draw_cells) {
+        for (int i = 0; i < 2; ++i) {
+            GridRenderCell cell = {.index = i};
+            callback(context, &cell, userdata);
+        }
+    }
     g_book_preview_stub_state.grid_render_calls++;
 }
 
@@ -335,6 +347,17 @@ ErrorCode book_render_page(BookDocument *doc,
                            gint target_rows,
                            BookPageImage *out_image) {
     (void)doc;
+    BookPreviewStubState *state = &g_book_preview_stub_state;
+    g_assert_cmpint(g_atomic_int_add(&state->active, 1), ==, 0);
+    if (g_thread_self() == state->owner)
+        state->foreground++;
+    else {
+        state->background++;
+        if (state->fail_prefetch) {
+            g_atomic_int_dec_and_test(&state->active);
+            return ERROR_INVALID_IMAGE;
+        }
+    }
     (void)page_index;
     (void)target_cols;
     (void)target_rows;
@@ -346,6 +369,7 @@ ErrorCode book_render_page(BookDocument *doc,
         out_image->stride = 4;
         out_image->channels = 4;
     }
+    g_atomic_int_dec_and_test(&state->active);
     return ERROR_NONE;
 }
 
@@ -365,6 +389,8 @@ GString *renderer_render_image_data(ImageRenderer *renderer,
     (void)height;
     (void)rowstride;
     (void)n_channels;
+    if (g_book_preview_stub_state.oversized)
+        return g_string_sized_new(33 * 1024 * 1024);
     return g_string_new("X");
 }
 
@@ -567,7 +593,7 @@ static void test_book_preview_output(gconstpointer data) {
         g_assert_cmpint(g_book_preview_stub_state.create_grid_renderer_calls, ==, 0);
     } else if (!selection) {
         g_assert_cmpint(g_book_preview_stub_state.create_grid_renderer_calls, ==, 1);
-        g_assert_cmpint(g_book_preview_stub_state.renderer_destroy_calls, ==, renderer_fail ? 0 : 1);
+        g_assert_cmpint(g_book_preview_stub_state.renderer_destroy_calls, ==, 0);
     }
     if (renderer_fail) g_assert_cmpstr(attempted, ==, "");
     if (jump) g_assert_cmpint(g_book_preview_stub_state.help_calls, ==, 0);
@@ -575,6 +601,9 @@ static void test_book_preview_output(gconstpointer data) {
     g_string_free(sink.attempted, TRUE);
     g_string_free(sink.delivered, TRUE);
     cleanup_book_preview_app(&app);
+    if (!pending && !selection)
+        g_assert_cmpint(g_book_preview_stub_state.renderer_destroy_calls, ==,
+                        renderer_fail ? 0 : 1);
 }
 
 static void test_book_output_backoff_and_prompt_failure(gconstpointer data) {
@@ -734,8 +763,111 @@ static void test_book_preview_hit_bounds(void) {
     cleanup_book_preview_app(&app);
 }
 
+void get_terminal_cell_metrics(gint *width, gint *height, gdouble *aspect) {
+    *width = g_book_preview_stub_state.cell_width;
+    *height = 20;
+    *aspect = 0.5;
+}
+
+static void test_grid_cache(void) {
+    PixelTermApp app;
+    init_book_preview_app(&app, 4, 20, 80, 30);
+    BookPreviewStubState *state = &g_book_preview_stub_state;
+    state->draw_cells = TRUE;
+    g_assert_cmpint(app_render_book_preview(&app), ==, ERROR_NONE);
+    app.book.preview_selected++;
+    g_assert_cmpint(app_render_book_preview(&app), ==, ERROR_NONE);
+    g_assert_cmpint(state->foreground, ==, 2);
+    g_assert_cmpint(state->create_grid_renderer_calls, ==, 1);
+    app.render_profile.protocol = RENDER_PROTOCOL_KITTY;
+    g_assert_cmpint(app_render_book_preview(&app), ==, ERROR_NONE);
+    g_assert_cmpint(state->foreground, ==, 4);
+    app.book.preview_zoom = 40;
+    g_assert_cmpint(app_render_book_preview(&app), ==, ERROR_NONE);
+    g_assert_cmpint(state->foreground, ==, 6);
+    state->cell_width++;
+    g_assert_cmpint(app_render_book_preview(&app), ==, ERROR_NONE);
+    g_assert_cmpint(state->foreground, ==, 8);
+    cleanup_book_preview_app(&app);
+}
+
+static void test_cache_bounds(void) {
+    PixelTermApp app;
+    init_book_preview_app(&app, 100, 20, 80, 30);
+    BookPreviewStubState *state = &g_book_preview_stub_state;
+    state->oversized = TRUE;
+    state->draw_cells = TRUE;
+    g_assert_cmpint(app_render_book_preview(&app), ==, ERROR_NONE);
+    g_assert_cmpint(app_render_book_preview(&app), ==, ERROR_NONE);
+    g_assert_cmpint(state->foreground, ==, 4);
+    state->oversized = FALSE;
+    for (int page = 0; page < 97; page++) {
+        BookFrame frame;
+        g_assert_cmpint(app_book_frame(app.book.cache, page, &frame), ==, ERROR_NONE);
+        g_bytes_unref(frame.bytes);
+    }
+    g_assert_cmpint(app_render_book_preview(&app), ==, ERROR_NONE);
+    g_assert_cmpint(state->foreground, ==, 103);
+    cleanup_book_preview_app(&app);
+}
+
+static void test_prefetch_lifetime(void) {
+    PixelTermApp app;
+    init_book_preview_app(&app, 2, 20, 80, 30);
+    app.mode = APP_MODE_BOOK;
+    BookPreviewStubState *state = &g_book_preview_stub_state;
+    state->fail_prefetch = TRUE;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    app.book.page = 1;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    g_assert_cmpint(state->background, ==, 1);
+    g_assert_cmpint(state->foreground, ==, 2);
+    state->fail_prefetch = FALSE;
+    app.book.page = 0;
+    app.term_width++;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    app.book.doc = (BookDocument *)0x2;
+    app.book.page = 1;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    g_assert_cmpint(state->foreground, ==, 4);
+    g_assert_cmpint(state->background, ==, 2);
+    app.book.page = 0;
+    app.term_width++;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    cleanup_book_preview_app(&app);
+    g_assert_cmpint(state->background, ==, 3);
+    g_assert_cmpint(state->active, ==, 0);
+    g_assert_cmpint(state->renderer_destroy_calls, ==, 4);
+}
+
+static void test_reader_cache(gconstpointer data) {
+    PixelTermApp app;
+    int step = GPOINTER_TO_INT(data);
+    init_book_preview_app(&app, 2 * step, 20, 80, 30);
+    app.mode = APP_MODE_BOOK;
+    BookPreviewStubState *state = &g_book_preview_stub_state;
+    state->double_page = step == 2;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    app.book.page += step;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    g_assert_cmpint(state->renderer_initialize_calls, ==, 1);
+    g_assert_cmpint(state->foreground, ==, step);
+    g_assert_cmpint(state->background, ==, step);
+    app.help_visible = TRUE;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    g_assert_cmpint(state->renderer_initialize_calls, ==, 2);
+    g_assert_true(state->last_force_text);
+    cleanup_book_preview_app(&app);
+    g_assert_cmpint(state->renderer_destroy_calls, ==, 2);
+}
+
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
+    g_test_add_func("/cache/prefetch_lifetime", test_prefetch_lifetime);
+    g_test_add_func("/cache/bounds", test_cache_bounds);
+    g_test_add_func("/cache/grid", test_grid_cache);
+    g_test_add_data_func("/cache/single", GINT_TO_POINTER(1), test_reader_cache);
+    g_test_add_data_func("/cache/spread", GINT_TO_POINTER(2), test_reader_cache);
     g_test_add_func("/app_book_preview/hit_bounds", test_book_preview_hit_bounds);
     g_test_add_func("/app_book_preview/viewport_boundary", test_book_preview_viewport_boundary);
     g_test_add_data_func("/app_book_toc/output/begin_failure", GINT_TO_POINTER(8), test_book_page_frame_failure);
