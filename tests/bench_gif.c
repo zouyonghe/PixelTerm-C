@@ -5,6 +5,17 @@
 static unsigned probes, allocations, reads;
 #define renderer_update_terminal_size(...) (probes++, renderer_update_terminal_size(__VA_ARGS__))
 #define g_malloc(...) (allocations++, g_malloc(__VA_ARGS__))
+#define g_malloc0(...) (allocations++, g_malloc0(__VA_ARGS__))
+#define g_realloc(...) (allocations++, g_realloc(__VA_ARGS__))
+#undef g_strdup
+#define g_strdup(...) (allocations++, (g_strdup)(__VA_ARGS__))
+#define g_strdup_printf(...) (allocations++, g_strdup_printf(__VA_ARGS__))
+#define g_string_new(...) (allocations++, g_string_new(__VA_ARGS__))
+#define g_string_new_len(...) (allocations++, g_string_new_len(__VA_ARGS__))
+#define g_string_sized_new(...) (allocations++, g_string_sized_new(__VA_ARGS__))
+#define g_ptr_array_new(...) (allocations++, g_ptr_array_new(__VA_ARGS__))
+#define g_ptr_array_new_with_free_func(...)                                                        \
+    (allocations++, g_ptr_array_new_with_free_func(__VA_ARGS__))
 #define g_file_read(...) (reads++, g_file_read(__VA_ARGS__))
 #define g_file_get_contents(...) (reads++, g_file_get_contents(__VA_ARGS__))
 #include "../src/gif_player.c"
@@ -51,13 +62,15 @@ int main(void) {
     start = g_get_monotonic_time();
     for (int i = 0; i < 50000; i++)
         gif_player_present_rendered_frame_for_test(player, rows, 100, 40, FALSE);
-    g_printerr("diff %.3f us malloc=%u\n", (g_get_monotonic_time() - start) / 50000., allocations);
+    g_printerr("diff %.3f us allocs=%u\n", (g_get_monotonic_time() - start) / 50000., allocations);
     start = g_get_monotonic_time();
     for (int i = 0; i < 20000; i++) {
         rows->str[2020] ^= 1;
         gif_player_present_rendered_frame_for_test(player, rows, 100, 40, FALSE);
     }
-    g_printerr("one-row %.3f us\n", (g_get_monotonic_time() - start) / 20000.);
+    g_printerr("one-row %.3f us allocs=%u\n", (g_get_monotonic_time() - start) / 20000.,
+               allocations);
+    unsigned present_allocations = allocations;
     g_string_free(rows, TRUE);
 
     reads = 0;
@@ -73,5 +86,5 @@ int main(void) {
     gif_player_destroy(player);
     g_unlink(path);
     g_free(path);
-    return probes || allocations || reads != 31;
+    return probes || present_allocations || reads != 31;
 }
