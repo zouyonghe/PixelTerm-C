@@ -31,12 +31,12 @@ for tree in "$BASE" .; do
     make -C "$tree" -j2 -f "$PWD/benchmarks/Makefile" EXTRA_CFLAGS=-Werror bin/benchmarks/dir4
 done
 python3 - "$BASE/bin/benchmarks/dir4" bin/benchmarks/dir4 <<'PY'
-import fcntl, os, pathlib, re, statistics, subprocess, sys
+import fcntl, os, pathlib, re, statistics, subprocess, sys, tempfile
 p = pathlib.Path('bin/photos')
 p.mkdir()
 for i in range(10000):
     (p / f'Frame{i}.png').write_bytes(b'\x89PNG\r\n\x1a\n')
-locks = pathlib.Path(os.environ.get('TMPDIR', '/tmp')) / 'opencode'
+locks = pathlib.Path(tempfile.gettempdir()) / 'opencode'
 locks.mkdir(exist_ok=True)
 with (locks / 'pt4.lock').open('a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)

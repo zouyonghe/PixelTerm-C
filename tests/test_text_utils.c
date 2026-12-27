@@ -172,8 +172,8 @@ static void test_truncate_utf8_middle_null(void) {
 }
 
 static void test_basename_order(void) {
-    const char *paths[] = {NULL, "z/A", "a/a", "B", "x/Frame10.png", "Frame2.png", "Frame2.png.bak",
-                           "0",  "é"};
+    const char *paths[] = {
+        NULL, "z/A", "a/a", "a/aé", "B", "x/Frame10.png", "Frame2.png", "Frame2.png.bak", "0", "é"};
     for (guint i = 0; i < G_N_ELEMENTS(paths); i++) {
         for (guint j = 0; j < G_N_ELEMENTS(paths); j++) {
             gint result = compare_path_basenames_aabb(&paths[i], &paths[j]);

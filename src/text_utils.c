@@ -36,7 +36,7 @@ gint compare_path_basenames_aabb(gconstpointer a, gconstpointer b) {
         pb++;
     }
     if (!*pa || !*pb)
-        return (gint)*pa - (gint)*pb;
+        return (gint)(guchar)*pa - (gint)(guchar)*pb;
     return sort_weight(*pa) - sort_weight(*pb);
 }
 
