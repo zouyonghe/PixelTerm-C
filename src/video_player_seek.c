@@ -1,11 +1,11 @@
-#include "video_player_seek_internal.h"
-
-#include "video_player_decode_internal.h"
-
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
+#include <libavutil/pixdesc.h>
 #include <libswscale/swscale.h>
+
+#include "video_player_decode_internal.h"
+#include "video_player_seek_internal.h"
 
 void video_player_queue_push(VideoPlayer *player, RenderedFrame *frame);
 
@@ -41,18 +41,63 @@ gint64 video_player_seek_target_ms(gint64 current_ms, gint64 delta_ms, gint64 du
     return target_ms;
 }
 
-static VideoFrame *video_player_build_rendered_frame(ImageRenderer *renderer,
-                                                     const guint8 *pixels,
-                                                     gint width,
-                                                     gint height,
-                                                     gint rowstride,
-                                                     gint64 pts_ms,
-                                                     guint generation) {
-    if (!renderer || !pixels || width <= 0 || height <= 0 || rowstride <= 0) {
-        return NULL;
+static gboolean convert_preview(VideoPlayer *player, struct SwsContext *context, gint width,
+                                gint height) {
+    AVFrame *dst = player->rgba_frame;
+    if (!player->rgba_buffer || dst->width != width || dst->height != height) {
+        av_freep(&player->rgba_buffer);
+        dst->data[0] = NULL;
+        dst->linesize[0] = 0;
+        dst->width = 0;
+        dst->height = 0;
+        player->rgba_buffer_size = 0;
+        gint size = video_player_alloc_rgba_buffer(dst, width, height, &player->rgba_buffer);
+        if (size <= 0)
+            return FALSE;
+        player->rgba_buffer_size = size;
+        dst->width = width;
+        dst->height = height;
     }
+    AVFrame *src = player->decode_frame;
+    return sws_scale(context, (const guint8 *const *)src->data, src->linesize, 0, src->height,
+                     dst->data, dst->linesize) == height;
+}
 
-    GString *rendered = renderer_render_image_data(renderer, pixels, width, height, rowstride, 4);
+static gboolean convert_scaled_preview(VideoPlayer *player) {
+    const AVCodecContext *codec = player->codec_context;
+    const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(player->source_pixel_format);
+    if (!desc || (desc->flags & (AV_PIX_FMT_FLAG_ALPHA | AV_PIX_FMT_FLAG_PAL)) ||
+        codec->width != player->video_width || codec->height != player->video_height ||
+        codec->pix_fmt != player->source_pixel_format)
+        return FALSE;
+
+    RendererConfig *config = &player->renderer->config;
+    gint cols = config->max_width, rows = config->max_height;
+    gint width = player->video_width, height = player->video_height;
+    gint cw, ch;
+    gdouble ratio;
+    get_terminal_cell_metrics(&cw, &ch, &ratio);
+    if (config->preserve_aspect_ratio)
+        chafa_calc_canvas_geometry(width, height, &cols, &rows, ratio, TRUE, FALSE);
+    if (!video_player_fit_pixels(&width, &height, (gint64)cols * cw, (gint64)rows * ch))
+        return FALSE;
+
+    if (!player->preview_context || player->rgba_frame->width != width ||
+        player->rgba_frame->height != height) {
+        sws_freeContext(player->preview_context);
+        player->preview_context = video_player_create_sws_context(codec, width, height);
+    }
+    return player->preview_context &&
+           convert_preview(player, player->preview_context, width, height);
+}
+
+static VideoFrame *video_player_build_rendered_frame(VideoPlayer *player, gint64 pts_ms,
+                                                     guint generation) {
+    ImageRenderer *renderer = player->renderer;
+    AVFrame *rgba = player->rgba_frame;
+    GString *rendered = renderer_render_scaled_image_data(
+        renderer, rgba->data[0], rgba->width, rgba->height, rgba->linesize[0], 4,
+        player->video_width, player->video_height);
     if (!rendered) {
         return NULL;
     }
@@ -103,9 +148,8 @@ static gboolean video_player_seek_preview_read_and_send_packet(VideoPlayer *play
     return send_result >= 0;
 }
 
-static gboolean video_player_seek_preview_receive_and_convert_frame(VideoPlayer *player,
-                                                                   gint64 *preview_pts_ms,
-                                                                   gboolean *frame_ready) {
+static gboolean video_player_seek_preview_receive_frame(VideoPlayer *player, gint64 *preview_pts_ms,
+                                                        gboolean *frame_ready) {
     if (!player || !preview_pts_ms || !frame_ready) {
         return FALSE;
     }
@@ -114,8 +158,7 @@ static gboolean video_player_seek_preview_receive_and_convert_frame(VideoPlayer 
     for (;;) {
         int receive_result = avcodec_receive_frame(player->codec_context, player->decode_frame);
         if (receive_result == 0) {
-            if (!video_player_frame_layout_matches(player, player->decode_frame) ||
-                !video_player_convert_decoded_frame(player)) {
+            if (!video_player_frame_layout_matches(player, player->decode_frame)) {
                 return FALSE;
             }
             int64_t best_pts = player->decode_frame->best_effort_timestamp;
@@ -168,7 +211,7 @@ static gboolean video_player_decode_seek_preview_frame(VideoPlayer *player,
             break;
         }
 
-        (void)video_player_seek_preview_receive_and_convert_frame(player, preview_pts_ms, &frame_ready);
+        (void)video_player_seek_preview_receive_frame(player, preview_pts_ms, &frame_ready);
 
         if (player->draining) {
             break;
@@ -210,13 +253,17 @@ gboolean video_player_render_seek_preview(VideoPlayer *player, gint64 target_ms)
             player->renderer->config.max_width = max_width;
             player->renderer->config.max_height = max_height;
         }
-        frame = video_player_build_rendered_frame(player->renderer,
-                                                  player->rgba_frame->data[0],
-                                                  player->video_width,
-                                                  player->video_height,
-                                                  player->rgba_frame->linesize[0],
-                                                  preview_pts_ms,
-                                                  (guint)g_atomic_int_get(&player->playback_generation));
+        gboolean converted = layout_valid && convert_scaled_preview(player);
+        if (!converted) {
+            sws_freeContext(player->preview_context);
+            player->preview_context = NULL;
+            converted = convert_preview(player, player->sws_context, player->video_width,
+                                        player->video_height);
+        }
+        if (converted) {
+            frame = video_player_build_rendered_frame(
+                player, preview_pts_ms, (guint)g_atomic_int_get(&player->playback_generation));
+        }
     }
     g_mutex_unlock(&player->render_mutex);
 

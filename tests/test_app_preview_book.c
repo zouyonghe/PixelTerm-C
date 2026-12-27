@@ -16,6 +16,7 @@ typedef struct {
     gint grid_render_calls;
     gboolean draw_cells;
     gint foreground, background, active;
+    gint background_pages[16];
     GThread *owner;
     gint cell_width;
     gboolean oversized, fail_prefetch;
@@ -352,6 +353,8 @@ ErrorCode book_render_page(BookDocument *doc,
     if (g_thread_self() == state->owner)
         state->foreground++;
     else {
+        if (state->background < (gint)G_N_ELEMENTS(state->background_pages))
+            state->background_pages[state->background] = page_index;
         state->background++;
         if (state->fail_prefetch) {
             g_atomic_int_dec_and_test(&state->active);
@@ -840,6 +843,62 @@ static void test_prefetch_lifetime(void) {
     g_assert_cmpint(state->renderer_destroy_calls, ==, 4);
 }
 
+static void test_prefetch_navigation(gconstpointer data) {
+    PixelTermApp app;
+    gint step = GPOINTER_TO_INT(data);
+    init_book_preview_app(&app, 8 * step, 20, 80, 30);
+    app.mode = APP_MODE_BOOK;
+    BookPreviewStubState *state = &g_book_preview_stub_state;
+    state->double_page = step == 2;
+    for (gint i = 7; i >= 5; --i) {
+        app.book.page = i * step;
+        g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    }
+    app.book.page = step;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    app.book.page = 3 * step;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    cleanup_book_preview_app(&app);
+    /* Two reverse turns warmed adjacent pages; neither jump should start more work. */
+    g_assert_cmpint(state->foreground, ==, 4 * step);
+    g_assert_cmpint(state->background, ==, 2 * step);
+}
+
+static void test_spread_horizontal_turn(void) {
+    PixelTermApp app;
+    init_book_preview_app(&app, 8, 20, 80, 30);
+    app.mode = APP_MODE_BOOK;
+    g_book_preview_stub_state.double_page = TRUE;
+    for (int page = 6; page >= 4; --page) {
+        app.book.page = page;
+        g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    }
+    cleanup_book_preview_app(&app);
+    g_assert_cmpint(g_book_preview_stub_state.foreground, ==, 3);
+    g_assert_cmpint(g_book_preview_stub_state.background, ==, 2);
+}
+
+static void test_spread_backward_to_odd_page_prefetches_first_page(void) {
+    PixelTermApp app;
+    init_book_preview_app(&app, 6, 20, 80, 30);
+    app.mode = APP_MODE_BOOK;
+    BookPreviewStubState *state = &g_book_preview_stub_state;
+    state->double_page = TRUE;
+    app.book.page = 3;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    app.book.page = 1;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    app.book.page = 0;
+    g_assert_cmpint(app_render_book_page(&app), ==, ERROR_NONE);
+    cleanup_book_preview_app(&app);
+    /* Page 3->1 backward spread prefetches page 0 so landing on (0,1) needs no foreground render.
+     */
+    g_assert_cmpint(state->foreground, ==, 4);
+    g_assert_cmpint(state->background, ==, 2);
+    g_assert_cmpint(state->background_pages[0], ==, 5);
+    g_assert_cmpint(state->background_pages[1], ==, 0);
+}
+
 static void test_reader_cache(gconstpointer data) {
     PixelTermApp app;
     int step = GPOINTER_TO_INT(data);
@@ -864,6 +923,11 @@ static void test_reader_cache(gconstpointer data) {
 int main(int argc, char **argv) {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/cache/prefetch_lifetime", test_prefetch_lifetime);
+    g_test_add_data_func("/cache/navigation/single", GINT_TO_POINTER(1), test_prefetch_navigation);
+    g_test_add_data_func("/cache/navigation/spread", GINT_TO_POINTER(2), test_prefetch_navigation);
+    g_test_add_func("/cache/navigation/horizontal", test_spread_horizontal_turn);
+    g_test_add_func("/cache/navigation/spread_backward_edge",
+                    test_spread_backward_to_odd_page_prefetches_first_page);
     g_test_add_func("/cache/bounds", test_cache_bounds);
     g_test_add_func("/cache/grid", test_grid_cache);
     g_test_add_data_func("/cache/single", GINT_TO_POINTER(1), test_reader_cache);

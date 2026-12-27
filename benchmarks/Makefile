@@ -4,7 +4,7 @@ BENCH_DIR := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))
 include Makefile
 
 BENCH_OUT := $(BINDIR)/benchmarks
-BENCH_BINS := $(addprefix $(BENCH_OUT)/,image preview cache micro video sws)
+BENCH_BINS := $(addprefix $(BENCH_OUT)/,image preview cache micro video sws soak)
 BENCH_OBJECTS := $(filter-out $(OBJDIR)/main.o,$(OBJECTS))
 
 .PHONY: benchmarks

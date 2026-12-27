@@ -2,6 +2,7 @@
 """Run a benchmark repeatedly, optionally alternating against a baseline binary."""
 
 import argparse
+import math
 import pathlib
 import statistics
 import subprocess
@@ -9,15 +10,37 @@ import sys
 import tempfile
 
 
-def parse_elapsed(stdout, command):
+def parse_sample(stdout, command):
     line = stdout.strip().splitlines()
     if len(line) != 1 or not line[0].startswith("ms="):
         raise RuntimeError(f"benchmark must print one key=value line: {command!r}: {stdout!r}")
     fields = dict(part.split("=", 1) for part in line[0].split() if "=" in part)
     try:
-        return float(fields["ms"])
+        for metric in ('ms', 'rss'):
+            if metric in fields:
+                value = float(fields[metric])
+                if not math.isfinite(value) or value <= 0:
+                    raise ValueError(metric)
+                fields[metric] = value
+        return fields
     except (KeyError, ValueError) as error:
-        raise RuntimeError(f"invalid ms field from {command!r}: {line[0]!r}") from error
+        raise RuntimeError(f"invalid measurement from {command!r}: {line[0]!r}") from error
+
+
+def check_workload(base, sample):
+    for key in ('frames', 'cells', 'geometry', 'count', 'files', 'mode', 'calls'):
+        if base.get(key) != sample.get(key):
+            raise RuntimeError(f"{key} changed: {base.get(key)} -> {sample.get(key)}")
+    if ('rss' in base) != ('rss' in sample):
+        raise RuntimeError('inconsistent RSS reporting')
+
+
+def severity(base, base_mad, candidate, candidate_mad):
+    if candidate > base * 1.2 and candidate - base > 3 * (base_mad + candidate_mad):
+        return 'error'
+    if candidate > base * 1.1:
+        return 'warning'
+    return None
 
 
 def run_once(command, setup_image, timeout):
@@ -32,7 +55,7 @@ def run_once(command, setup_image, timeout):
             if error.stderr:
                 print(error.stderr, file=sys.stderr, end="" if error.stderr.endswith("\n") else "\n")
             raise
-        return parse_elapsed(result.stdout, command)
+        return parse_sample(result.stdout, command)
 
 
 def resolve_existing_args(command, caller_cwd):
@@ -57,10 +80,13 @@ def main():
     parser.add_argument("--runs", type=int, default=7, help="measured processes per version")
     parser.add_argument("--warmups", type=int, default=1, help="unreported processes per version")
     parser.add_argument("--baseline", type=pathlib.Path, help="baseline benchmark binary")
+    parser.add_argument("--check", action="store_true", help="report and fail on clear regressions")
     parser.add_argument("--timeout", type=float, default=90, help="seconds per process")
     parser.add_argument("command", nargs=argparse.REMAINDER,
                         help="candidate binary and its arguments; put after --")
     args = parser.parse_args()
+    if args.check and (not args.baseline or args.runs < 5):
+        parser.error("--check requires --baseline and at least five runs")
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if args.runs < 1 or args.warmups < 0 or not command:
         parser.error("runs must be positive; command is required after --")
@@ -95,20 +121,34 @@ def main():
     for index in range(args.runs):
         order = variants if index % 2 == 0 else list(reversed(variants))
         for name, executable in order:
-            values[name].append(run_once(executable, setup_image, args.timeout))
+            sample = run_once(executable, setup_image, args.timeout)
+            if args.check and values['baseline']:
+                check_workload(values['baseline'][0], sample)
+            values[name].append(sample)
 
     label = pathlib.Path(command[0]).name + " " + " ".join(command[1:])
     if baseline:
-        base_ms, base_mad = summarize(values["baseline"])
-        candidate_ms, candidate_mad = summarize(values["candidate"])
-        change = (candidate_ms / base_ms - 1.0) * 100.0
-        print(f"case={label} runs={args.runs} baseline_ms={base_ms:.3f} "
-              f"baseline_mad_ms={base_mad:.3f} candidate_ms={candidate_ms:.3f} "
-              f"candidate_mad_ms={candidate_mad:.3f} change_pct={change:+.2f}")
+        failed = False
+        metrics = ['ms']
+        if args.check and 'rss' in values['baseline'][0]:
+            metrics.append('rss')
+        for metric in metrics:
+            base, base_mad = summarize([v[metric] for v in values['baseline']])
+            current, current_mad = summarize([v[metric] for v in values['candidate']])
+            change = (current / base - 1.0) * 100.0
+            print(f"case={label} runs={args.runs} baseline_{metric}={base:.3f} "
+                  f"baseline_mad_{metric}={base_mad:.3f} candidate_{metric}={current:.3f} "
+                  f"candidate_mad_{metric}={current_mad:.3f} change_pct={change:+.2f}")
+            level = severity(base, base_mad, current, current_mad)
+            if args.check and level:
+                print(f"::{level}::{label} {metric} increased {change:.2f}%")
+                failed |= level == 'error'
+        if failed:
+            return 1
     else:
-        median, mad = summarize(values["candidate"])
+        median, mad = summarize([v['ms'] for v in values['candidate']])
         print(f"case={label} runs={args.runs} median_ms={median:.3f} mad_ms={mad:.3f}")
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
