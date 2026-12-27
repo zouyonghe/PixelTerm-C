@@ -1,5 +1,9 @@
 # Changelog
 
+- v1.9.4: Prefer Kitty graphics in automatic mode and reduce memory use when zooming large photos.
+    - **Terminal Detection**: Probe graphics support in one batch and prefer Kitty, then iTerm2, Sixel, and text. Terminals such as iTerm2 can now use Kitty even when they advertise Sixel first. Explicit protocol settings still take precedence.
+    - **Image Zoom**: Scale oversized photos to fit the existing 4096-pixel zoom limit before caching them, preserving the aspect ratio and reducing memory held during zoom and pan.
+
 - v1.9.3: Fix large photos failing to open in single-image view on high-resolution terminals.
     - **Image Rendering**: Scale oversized still images to fit the existing pixel limit while preserving their aspect ratio. This fixes the misleading `Invalid image format` error for photos that displayed correctly in the preview grid.
 

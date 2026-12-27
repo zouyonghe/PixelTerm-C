@@ -4,7 +4,7 @@
 
 **Browse images, play videos and read books in your terminal.**
 
-![Version](https://img.shields.io/badge/Version-v1.9.3-blue)
+![Version](https://img.shields.io/badge/Version-v1.9.4-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![License](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](LICENSE)
 
