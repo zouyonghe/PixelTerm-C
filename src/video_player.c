@@ -1185,8 +1185,7 @@ static gboolean video_player_tick(gpointer user_data) {
     return G_SOURCE_REMOVE;
 }
 
-static gboolean video_player_fit_pixels(gint *width, gint *height, gint64 max_width,
-                                        gint64 max_height) {
+gboolean video_player_fit_pixels(gint *width, gint *height, gint64 max_width, gint64 max_height) {
     if (max_width <= 0 || max_height <= 0 || (*width <= max_width && *height <= max_height))
         return FALSE;
     double scale = MIN((double)max_width / *width, (double)max_height / *height);
@@ -1374,7 +1373,7 @@ static gpointer video_player_worker_thread(gpointer user_data) {
 
         gint channels = direct_rgb ? 3 : 4;
         gint output_rowstride =
-            use_target ? output_width * channels : player->rgba_frame->linesize[0];
+            use_target ? output_width * channels : FFALIGN(output_width * 4, 32);
         gsize buffer_size = 0;
         if (!media_buffer_validate_layout(output_width, output_height, output_rowstride, channels,
                                           1, &buffer_size)) {
@@ -1926,7 +1925,6 @@ ErrorCode video_player_load(VideoPlayer *player, const gchar *filepath) {
     AVFrame *decode_frame = av_frame_alloc();
     AVFrame *rgba_frame = av_frame_alloc();
     AVPacket *packet = av_packet_alloc();
-    uint8_t *rgba_buffer = NULL;
     if (!decode_frame || !rgba_frame || !packet) {
         if (decode_frame) av_frame_free(&decode_frame);
         if (rgba_frame) av_frame_free(&rgba_frame);
@@ -1938,17 +1936,8 @@ ErrorCode video_player_load(VideoPlayer *player, const gchar *filepath) {
 
     int width = codec_context->width;
     int height = codec_context->height;
-    if (!video_player_dimensions_within_limits(width, height)) {
-        av_frame_free(&decode_frame);
-        av_frame_free(&rgba_frame);
-        av_packet_free(&packet);
-        avcodec_free_context(&codec_context);
-        avformat_close_input(&format_context);
-        return ERROR_INVALID_IMAGE;
-    }
-
-    int rgba_buffer_size = video_player_alloc_rgba_buffer(rgba_frame, width, height, &rgba_buffer);
-    if (rgba_buffer_size <= 0) {
+    if (!video_player_dimensions_within_limits(width, height) ||
+        !video_player_rgba_layout_within_limits(width, height, FFALIGN(width * 4, 32), NULL)) {
         av_frame_free(&decode_frame);
         av_frame_free(&rgba_frame);
         av_packet_free(&packet);
@@ -1959,7 +1948,6 @@ ErrorCode video_player_load(VideoPlayer *player, const gchar *filepath) {
 
     struct SwsContext *sws_context = video_player_create_sws_context(codec_context, width, height);
     if (!sws_context) {
-        av_freep(&rgba_buffer);
         av_frame_free(&decode_frame);
         av_frame_free(&rgba_frame);
         av_packet_free(&packet);
@@ -1978,8 +1966,6 @@ ErrorCode video_player_load(VideoPlayer *player, const gchar *filepath) {
     player->decode_frame = decode_frame;
     player->rgba_frame = rgba_frame;
     player->packet = packet;
-    player->rgba_buffer = rgba_buffer;
-    player->rgba_buffer_size = rgba_buffer_size;
     player->video_stream_index = video_stream_index;
     player->video_width = width;
     player->video_height = height;

@@ -1939,7 +1939,7 @@ static void test_decode_worker_scales_output(gconstpointer data) {
         g_assert_cmpint(frame->width, <, player->video_width);
         g_assert_cmpint(frame->height, <, player->video_height);
     } else {
-        g_assert_cmpint(frame->rowstride, ==, player->rgba_frame->linesize[0]);
+        g_assert_cmpint(frame->rowstride, ==, 256 * 4);
         g_assert_cmpint(frame->width, ==, player->video_width);
         g_assert_cmpint(frame->height, ==, player->video_height);
     }
@@ -2016,7 +2016,7 @@ static void test_decode_worker_conversion_gating(gconstpointer data) {
     }
     player->rewind_needs_resync = mode == 3;
     /* Queued conversions must not stage through the paused-seek buffer. */
-    memset(player->rgba_buffer, 0x5a, player->rgba_buffer_size);
+    g_assert_null(player->rgba_buffer);
     video_player_start_decode_worker_for_test(player);
 
     gboolean pending = FALSE;
@@ -2045,7 +2045,7 @@ static void test_decode_worker_conversion_gating(gconstpointer data) {
         decoded_frame_destroy(tail);
     }
     video_player_stop(player);
-    g_assert_cmpuint(player->rgba_buffer[0], ==, 0x5a);
+    g_assert_null(player->rgba_buffer);
     video_player_destroy(player);
     video_player_debug_reset_for_test();
     pixelterm_env_unset_for_test("PIXELTERM_DEBUG_VIDEO");
@@ -4448,6 +4448,72 @@ static void test_first_frame_bounds(void) {
     }
 }
 
+static void test_seek_preview_buffer(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
+    g_assert_cmpint(video_player_load(player, write_decode_scale_video_fixture(3)), ==, ERROR_NONE);
+    g_assert_null(player->rgba_buffer);
+    video_player_set_render_area(player, 80, 24, 1, 24, 2, 1);
+    g_assert_true(video_player_render_seek_preview(player, 0));
+    g_assert_cmpint(player->rgba_buffer_size, >, 0);
+    g_assert_cmpint(player->rgba_buffer_size, <, 256 * 128 * 4);
+    VideoFrame *frame = video_player_queue_take_first(player);
+    g_assert_nonnull(frame);
+    gint cols = 2, rows = 1;
+    chafa_calc_canvas_geometry(256, 128, &cols, &rows, get_terminal_cell_aspect_ratio(), TRUE,
+                               FALSE);
+    g_assert_cmpint(frame->rendered_width, ==, cols);
+    g_assert_cmpint(frame->rendered_height, ==, rows);
+    video_frame_destroy(frame);
+    guint8 *buffer = player->rgba_buffer;
+    struct SwsContext *context = player->preview_context;
+    g_assert_nonnull(context);
+    g_assert_true(video_player_render_seek_preview(player, 40));
+    g_assert_true(buffer == player->rgba_buffer);
+    g_assert_true(context == player->preview_context);
+    video_player_queue_clear(player);
+    video_player_set_render_area(player, 256, 128, 1, 128, 256, 128);
+    g_assert_true(video_player_render_seek_preview(player, 80));
+    g_assert_cmpint(player->rgba_buffer_size, ==, 256 * 128 * 4);
+    g_assert_null(player->preview_context);
+    video_player_destroy(player);
+}
+
+static void test_seek_preview_alpha(void) {
+    static const gchar header[] = "YUV4MPEG2 W128 H64 F25:1 Ip A1:1 C444alpha\nFRAME\n";
+    gchar contents[sizeof(header) - 1 + 128 * 64 * 4];
+    memcpy(contents, header, sizeof(header) - 1);
+    memset(contents + sizeof(header) - 1, 128, 128 * 64 * 3);
+    memset(contents + sizeof(header) - 1 + 128 * 64 * 3, 0, 128 * 64);
+    gchar *path = NULL;
+    gint fd = g_file_open_tmp("pixelterm-seek-alpha-XXXXXX.y4m", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_test_queue_destroy(remove_path, path);
+    g_assert_true(g_file_set_contents(path, contents, sizeof(contents), NULL));
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
+    g_assert_cmpint(video_player_load(player, path), ==, ERROR_NONE);
+    video_player_set_render_area(player, 80, 24, 1, 24, 2, 1);
+    g_assert_true(video_player_render_seek_preview(player, 0));
+    g_assert_cmpint(player->rgba_buffer_size, ==, 128 * 64 * 4);
+    g_assert_cmpuint(player->rgba_buffer[3], ==, 0);
+    video_player_destroy(player);
+}
+
+static void bench_seek_preview(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
+    g_assert_cmpint(video_player_load(player, g_getenv("PT_SEEK_VIDEO")), ==, ERROR_NONE);
+    video_player_set_render_area(player, 120, 40, 1, 40, 120, 40);
+    gint initial = player->rgba_buffer_size;
+    gint64 start = g_get_monotonic_time();
+    for (int i = 0; i < 16; ++i) {
+        g_assert_true(video_player_render_seek_preview(player, 0));
+        video_player_queue_clear(player);
+    }
+    g_test_message("load=%d preview=%d us/frame=%.1f", initial, player->rgba_buffer_size,
+                   (g_get_monotonic_time() - start) / 16.0);
+    video_player_destroy(player);
+}
+
 static void bench_video_scale(gconstpointer data) {
     const gchar *path = g_getenv("PT_SCALE_Y4M");
     gint mode = GPOINTER_TO_INT(data);
@@ -4493,6 +4559,10 @@ static void bench_video_scale(gconstpointer data) {
 }
 
 void register_video_player_tests(void) {
+    g_test_add_func("/video_player/seek_preview/buffer", test_seek_preview_buffer);
+    g_test_add_func("/video_player/seek_preview/alpha", test_seek_preview_alpha);
+    if (g_getenv("PT_SEEK_VIDEO"))
+        g_test_add_func("/bench/seek/preview", bench_seek_preview);
     if (g_getenv("PT_SCALE_Y4M")) {
         g_test_add_data_func("/bench/scale/text", GINT_TO_POINTER(SCALE_OFF), bench_video_scale);
         g_test_add_data_func("/bench/scale/kitty", GINT_TO_POINTER(SCALE_DIRECT),
