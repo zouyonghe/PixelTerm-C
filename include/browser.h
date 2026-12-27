@@ -144,7 +144,8 @@ ErrorCode browser_delete_current_file(FileBrowser *browser);
  * @param browser A pointer to the constant `FileBrowser` instance.
  * @return A `GPtrArray` containing `gchar*` file paths. The returned array and
  *         its string elements are internal copies and should not be modified
- *         or freed by the caller.
+ *         or freed by the caller. Take a reference to retain the array across
+ *         rescans or browser destruction.
  */
 GPtrArray *browser_get_all_files(const FileBrowser *browser);
 

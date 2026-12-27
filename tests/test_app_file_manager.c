@@ -1268,6 +1268,7 @@ static void test_load_directory_atomic(gconstpointer data) {
             g_assert_cmpuint(app.image_files->len, ==, 0);
             g_assert_null(app_get_current_filepath(&app));
         } else {
+            g_assert_true(app.image_files == g_browser_test_files);
             clear_browser_test_files(NULL);
             g_assert_cmpstr(g_ptr_array_index(app.image_files, 0), ==, "/old/ten.png");
             g_assert_cmpstr(g_ptr_array_index(app.image_files, 1), ==, "/old/two.png");
