@@ -38,6 +38,10 @@ bin/benchmarks/image rgba
 # Scan the generated 1,636-entry mixed directory
 bin/benchmarks/image scan /tmp/pixelterm-bench-fixtures/image-fixtures/mixed
 
+# Cache eviction: 64 steps per round after warmup (default 64 rounds, range 1..1000000).
+# Reports warm, final and peak RSS plus final minus warm RSS in KiB.
+bin/benchmarks/soak 512
+
 # Preview-grid first paint and completion; flip changes pages with work queued
 bin/benchmarks/preview grid /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
 bin/benchmarks/preview flip /tmp/pixelterm-bench-fixtures/clip-4k24.mp4
