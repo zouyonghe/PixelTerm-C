@@ -8,7 +8,7 @@ used RGB24 at 1200×675 (2,430,000 bytes per queued pixel buffer, down from
 33,177,600); the separate full-size seek buffer remains allocated.
 
 Mean microseconds per frame, three alternating runs per build. Discard the first
-four observations of each stage per mode per run (84 samples per stage). The
+four observations of each stage per mode per run (84 samples per mode per stage). The
 sum measures worker time; stages overlap, so it does not measure FPS or latency.
 
 | Mode | Convert before → after | Render before → after | Sum before → after |
