@@ -15,11 +15,12 @@ canvas layout. Graphics and alpha/palette fallback paths are unchanged.
 
 Build each with `make -j2 EXTRA_CFLAGS=-Werror bin/pixelterm-tests`. For
 `d3f22c2` copy only `bench_seek_preview` and its registration from `6ead1cb`.
+Generate `clip-4k24.mp4` into `$FIXTURES` with `python3 benchmarks/generate.py "$FIXTURES"`.
 Run without a TTY, reversing build order each round for ten rounds under
-`fcntl.flock(open_lock, fcntl.LOCK_EX)` on `$TMPDIR/opencode/pt4.lock`:
+`fcntl.flock(open_lock, fcntl.LOCK_EX)` on `os.path.join(tempfile.gettempdir(), 'opencode', 'pt4.lock')`:
 
 ```sh
-PT_SEEK_VIDEO="$TMPDIR/opencode/ptbench.FhYY5l/clip-4k24.mp4" \
+PT_SEEK_VIDEO="$FIXTURES/clip-4k24.mp4" \
   /usr/bin/time -l bin/pixelterm-tests -p /bench/seek/preview
 ```
 
