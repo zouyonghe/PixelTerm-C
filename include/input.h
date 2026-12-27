@@ -1,8 +1,10 @@
 #ifndef INPUT_H
 #define INPUT_H
 
-#include "common.h"
 #include <termios.h>
+
+#include "common.h"
+#include "terminal_protocol_resolver.h"
 
 #define INPUT_DOUBLE_CLICK_THRESHOLD_US ((gint64)400000)
 
@@ -282,9 +284,7 @@ gint input_read_char(InputHandler *handler);
  *         or an error occurs.
  */
 gint input_read_char_with_timeout(InputHandler *handler, gint timeout_ms);
-gboolean input_probe_sixel_support(InputHandler *handler, gint timeout_ms);
-gboolean input_probe_kitty_support(InputHandler *handler, gint timeout_ms);
-gboolean input_probe_iterm2_support(InputHandler *handler, gint timeout_ms);
+TerminalResolvedProtocol input_probe_protocol(gint timeout_ms);
 
 // Terminal size handling
 /**

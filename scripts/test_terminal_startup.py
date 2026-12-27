@@ -40,7 +40,7 @@ ComSpec COMSPEC XTERM_VERSION
 class TerminalStartupTests(unittest.TestCase):
     def run_terminal(self, mode, early_escape, fragmented=None, queued_reply=None,
                      response_delay_ms=0, da_reply=None, preview=False, zoom=False,
-                     rapid_delete=False):
+                     rapid_delete=False, version_reply=None):
         preview = preview or zoom
         with tempfile.TemporaryDirectory(prefix="pixelterm-terminal-") as directory:
             config = Path(directory) / "config.ini"
@@ -109,6 +109,8 @@ class TerminalStartupTests(unittest.TestCase):
                                     b"\x1b[?62;4;22c" if mode == "sixel" else b"\x1b[?62;22c")
                             elif request == b"\x1b[>q":
                                 reply = b"\x1bP>|iTerm2 3.5.0\x1b\\" if mode == "iterm2" else b"\x1bP>|unknown\x1b\\"
+                                if version_reply is not None:
+                                    reply = version_reply
                                 if fragmented and not sent_fragmented:
                                     reply = b"\x1bP" if fragmented == "prefix" else b"\x1bP>|"
                                     chunks = [b">", b"|", b"iTerm2 3.5.0", b"\x1b\\"] if fragmented == "prefix" else [b"iTerm2 3.5.0", b"\x1b\\"]
@@ -245,10 +247,14 @@ class TerminalStartupTests(unittest.TestCase):
     def test_stale_reply_does_not_select_protocol(self):
         self.run_terminal("unknown", early_escape=False, queued_reply=b"\x1b[?62;4;22c")
 
+    def test_kitty_wins_over_iterm2_and_sixel(self):
+        self.run_terminal("kitty", early_escape=False, da_reply=b"\x1b[?64;1;2;4;6;17;18;21;22;52c",
+                          version_reply=b"\x1bP>|iTerm2 3.7.11\x1b\\")
+
     def test_measured_ssh_latency(self):
         cases = [
             ("sixel", 165, b"\x1b[?62;4;6;22c"),
-            ("sixel", 178, b"\x1b[?64;1;2;4;6;17;18;21;22;52c"),
+            ("iterm2", 178, b"\x1b[?64;1;2;4;6;17;18;21;22;52c"),
             ("iterm2", 167, None),
             ("kitty", 180, None),
         ]

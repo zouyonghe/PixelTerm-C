@@ -12,7 +12,7 @@
 #include <termios.h>
 #include <unistd.h>
 
-#define KITTY_PROBE_QUERY "\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\\033[>q\033[5n"
+#define AUTO_PROBE_QUERY "\033[c\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\\033[>q\033[5n"
 
 static const gchar * const k_app_cli_env_keys[] = {
     "TERM_PROGRAM",
@@ -68,6 +68,7 @@ typedef struct {
 typedef struct {
     const gchar *response;
     gboolean query_aware;
+    gchar combined_response[512];
     gboolean query_written;
     const gchar *sixel_response;
     const gchar *version_response;
@@ -186,9 +187,15 @@ static ssize_t app_cli_probe_fixture_write(const char *buf, size_t len, gpointer
     fixture->response_ready_us = fixture->now_us + (gint64)fixture->response_delay_ms * 1000;
     if (fixture->query_aware) {
         gchar *query = g_strndup(buf, len);
-        fixture->response = strcmp(query, KITTY_PROBE_QUERY) == 0 ? fixture->kitty_response :
-                            strcmp(query, "\033[>q\033[5n") == 0 ? fixture->version_response :
-                            strcmp(query, "\033[c") == 0 ? fixture->sixel_response : NULL;
+        fixture->response = NULL;
+        if (strcmp(query, AUTO_PROBE_QUERY) == 0) {
+            // Return the lowest-priority reply first to exercise out-of-order delivery.
+            g_snprintf(fixture->combined_response, sizeof(fixture->combined_response), "%s%s%s",
+                       fixture->sixel_response ? fixture->sixel_response : "",
+                       fixture->version_response ? fixture->version_response : "",
+                       fixture->kitty_response ? fixture->kitty_response : "");
+            fixture->response = fixture->combined_response;
+        }
         fixture->response_length = fixture->response ? strlen(fixture->response) : 0;
         fixture->response_offset = 0;
         g_free(query);
@@ -317,7 +324,7 @@ static void assert_app_cli_probe_resolves_to_kitty(const gchar *response,
     app_config_resolve_protocol(&config);
 
     g_assert_cmpint(config.render_profile.protocol, ==, RENDER_PROTOCOL_KITTY);
-    g_assert_cmpstr(probe_fixture.writes->str, ==, KITTY_PROBE_QUERY);
+    g_assert_cmpstr(probe_fixture.writes->str, ==, AUTO_PROBE_QUERY);
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
 
@@ -1382,16 +1389,15 @@ static void test_cli_protocol_resolution_auto_probe_avoids_raw_mode_transitions(
     app_config_resolve_protocol(&config);
 
     g_assert_cmpint(config.render_profile.protocol, ==, RENDER_PROTOCOL_SIXEL);
-    g_assert_cmpstr(probe_fixture.writes->str, ==, "\033[c");
+    g_assert_cmpstr(probe_fixture.writes->str, ==, AUTO_PROBE_QUERY);
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
 
     g_string_free(probe_fixture.writes, TRUE);
 }
 
-static void test_cli_protocol_resolution_auto_prefers_affirmative_signal_before_generic_probe_order(
-    AppCliFixture *fixture,
-    gconstpointer user_data) {
+static void test_cli_protocol_resolution_auto_accepts_kitty_xtversion(AppCliFixture *fixture,
+                                                                      gconstpointer user_data) {
     (void)fixture;
     (void)user_data;
 
@@ -1427,7 +1433,7 @@ static void test_cli_protocol_resolution_auto_prefers_affirmative_signal_before_
     app_config_resolve_protocol(&config);
 
     g_assert_cmpint(config.render_profile.protocol, ==, RENDER_PROTOCOL_KITTY);
-    g_assert_cmpstr(probe_fixture.writes->str, ==, KITTY_PROBE_QUERY);
+    g_assert_cmpstr(probe_fixture.writes->str, ==, AUTO_PROBE_QUERY);
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
 
@@ -1452,13 +1458,13 @@ static void test_cli_protocol_resolution_auto_accepts_ghostty_xtversion_as_kitty
     assert_app_cli_probe_resolves_to_kitty("\033P>|Ghostty 1.2.3\033\\", "TERM", "xterm-ghostty");
 }
 
-static void test_cli_protocol_resolution_auto_multi_protocol_hint_keeps_local_sixel_first_order(
-    AppCliFixture *fixture,
-    gconstpointer user_data) {
+static void
+test_cli_protocol_resolution_auto_multi_protocol_hint_prefers_kitty(AppCliFixture *fixture,
+                                                                    gconstpointer user_data) {
     (void)fixture;
     (void)user_data;
 
-    static const gchar k_sixel_response[] = "\033[?62;4;1;2c";
+    static const gchar k_replies[] = "\033_Gi=31;OK\033\\\033[?62;4;1;2c";
     static const TerminalProbeTransportHooks hooks = {
         .stdin_is_tty = app_cli_probe_fixture_stdin_is_tty,
         .stdout_is_tty = app_cli_probe_fixture_stdout_is_tty,
@@ -1470,8 +1476,8 @@ static void test_cli_protocol_resolution_auto_multi_protocol_hint_keeps_local_si
         .monotonic_time_us_fn = app_cli_probe_fixture_monotonic_time_us,
     };
     AppCliProbeFixture probe_fixture = {
-        .response = k_sixel_response,
-        .response_length = sizeof(k_sixel_response) - 1,
+        .response = k_replies,
+        .response_length = sizeof(k_replies) - 1,
         .writes = g_string_new(NULL),
     };
     AppConfig config;
@@ -1489,8 +1495,8 @@ static void test_cli_protocol_resolution_auto_multi_protocol_hint_keeps_local_si
     app_config_init(&config);
     app_config_resolve_protocol(&config);
 
-    g_assert_cmpint(config.render_profile.protocol, ==, RENDER_PROTOCOL_SIXEL);
-    g_assert_cmpstr(probe_fixture.writes->str, ==, "\033[c");
+    g_assert_cmpint(config.render_profile.protocol, ==, RENDER_PROTOCOL_KITTY);
+    g_assert_cmpstr(probe_fixture.writes->str, ==, AUTO_PROBE_QUERY);
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
 
@@ -1532,7 +1538,7 @@ static void test_cli_protocol_resolution_auto_prefers_warp_hint_without_affirmat
     app_config_resolve_protocol(&config);
 
     g_assert_cmpint(config.render_profile.protocol, ==, RENDER_PROTOCOL_KITTY);
-    g_assert_cmpstr(probe_fixture.writes->str, ==, KITTY_PROBE_QUERY);
+    g_assert_cmpstr(probe_fixture.writes->str, ==, AUTO_PROBE_QUERY);
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
 
@@ -1617,7 +1623,7 @@ static void test_cli_protocol_resolution_auto_direct_ssh_probes_without_hint(
     app_config_resolve_protocol(&config);
 
     g_assert_cmpint(config.render_profile.protocol, ==, RENDER_PROTOCOL_SIXEL);
-    g_assert_cmpstr(probe_fixture.writes->str, ==, "\033[c");
+    g_assert_cmpstr(probe_fixture.writes->str, ==, AUTO_PROBE_QUERY);
     g_assert_cmpint(probe_fixture.enable_raw_mode_calls, ==, 0);
     g_assert_cmpint(probe_fixture.disable_raw_mode_calls, ==, 0);
 
@@ -1689,11 +1695,7 @@ static void test_cli_protocol_resolution_ssh(AppCliFixture *fixture G_GNUC_UNUSE
     if (test->override != RENDER_PROTOCOL_AUTO) {
         g_assert_cmpuint(probe.writes->len, ==, 0);
     } else {
-        g_assert_cmpuint(probe.writes->len, >, 0);
-        if (test->kitty_response && test->expected == RENDER_PROTOCOL_KITTY) {
-            g_assert_nonnull(strstr(probe.writes->str,
-                                    "\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\033\\"));
-        }
+        g_assert_cmpstr(probe.writes->str, ==, AUTO_PROBE_QUERY);
     }
     g_string_free(probe.writes, TRUE);
 }
@@ -1740,7 +1742,7 @@ static void test_cli_protocol_probe_latency(AppCliFixture *fixture G_GNUC_UNUSED
     app_config_init(&config);
     app_config_resolve_protocol(&config);
     g_assert_cmpint(config.render_profile.protocol, ==, test->expected);
-    g_assert_cmpint(probe.now_us, <=, test->ssh_key ? 1500000 : 360000);
+    g_assert_cmpint(probe.now_us, <=, test->ssh_key ? 500000 : 120000);
     g_string_free(probe.writes, TRUE);
 }
 
@@ -1749,7 +1751,7 @@ void register_app_cli_tests(void) {
         {"rio_measured_da", "SSH_TTY", "\033[?62;4;6;22c", "\033P>|Rio 0.2.37\033\\", NULL, 165,
          RENDER_PROTOCOL_SIXEL},
         {"iterm2_measured_da", "SSH_CONNECTION", "\033[?64;1;2;4;6;17;18;21;22;52c",
-         "\033P>|iTerm2 3.7.7\033\\", NULL, 178, RENDER_PROTOCOL_SIXEL},
+         "\033P>|iTerm2 3.7.7\033\\", NULL, 178, RENDER_PROTOCOL_ITERM2},
         {"iterm2_measured_version", "SSH_CLIENT", NULL, "\033P>|iTerm2 3.7.7\033\\", NULL, 167,
          RENDER_PROTOCOL_ITERM2},
         {"kitty_delayed_query", "SSH_TTY", NULL, NULL, "\033_Gi=31;OK\033\\", 180,
@@ -1769,6 +1771,13 @@ void register_app_cli_tests(void) {
     g_test_add_func("/app_cli/protocol_resolution/fixture_rejects_unrecognized_queries",
                      test_cli_probe_fixture_rejects_unrecognized_queries);
     static const SshProtocolCase ssh_cases[] = {
+        {"iterm2_all", "iTerm.app", "\033[?64;1;2;4;6;17;18;21;22;52c",
+         "\033P>|iTerm2 3.7.11\033\\", "\033_Gi=31;OK\033\\", RENDER_PROTOCOL_AUTO,
+         RENDER_PROTOCOL_KITTY},
+        {"unknown_all", NULL, "\033[?62;4c", "\033P>|iTerm2\033\\", "\033_Gi=31;OK\033\\",
+         RENDER_PROTOCOL_AUTO, RENDER_PROTOCOL_KITTY},
+        {"kitty_error_iterm2", NULL, "\033[?62;4c", "\033P>|iTerm2\033\\",
+         "\033_Gi=31;EINVAL\033\\", RENDER_PROTOCOL_AUTO, RENDER_PROTOCOL_ITERM2},
         {"sixel", NULL, "\033[?62;4;22c", NULL, NULL, RENDER_PROTOCOL_AUTO, RENDER_PROTOCOL_SIXEL},
         {"kitty", NULL, "\033[?62;22c", "\033P>|unknown\033\\", "\033_Gi=31;OK\033\\",
          RENDER_PROTOCOL_AUTO, RENDER_PROTOCOL_KITTY},
@@ -1776,6 +1785,8 @@ void register_app_cli_tests(void) {
          RENDER_PROTOCOL_ITERM2},
         {"warp_fallback", "WarpTerminal", NULL, NULL, NULL, RENDER_PROTOCOL_AUTO,
          RENDER_PROTOCOL_KITTY},
+        {"warp_compatibility", "WarpTerminal", "\033[?62;4c", "\033P>|iTerm2\033\\", NULL,
+         RENDER_PROTOCOL_AUTO, RENDER_PROTOCOL_KITTY},
         {"warp_positive_query", "WarpTerminal", NULL, NULL, "\033_Gi=31;OK\033\\",
          RENDER_PROTOCOL_AUTO, RENDER_PROTOCOL_KITTY},
         {"unknown_timeout", NULL, NULL, NULL, NULL, RENDER_PROTOCOL_AUTO, RENDER_PROTOCOL_TEXT},
@@ -1834,14 +1845,14 @@ void register_app_cli_tests(void) {
                      test_cli_kitty_transfer_argument_parses_supported_modes);
     add_app_cli_test("/app_cli/parse/kitty_transfer_invalid",
                      test_cli_kitty_transfer_argument_rejects_unknown_mode);
-    add_app_cli_test("/app_cli/protocol_resolution/auto_prefers_affirmative_signal_before_generic_probe_order",
-                     test_cli_protocol_resolution_auto_prefers_affirmative_signal_before_generic_probe_order);
+    add_app_cli_test("/app_cli/protocol_resolution/auto_accepts_kitty_xtversion",
+                     test_cli_protocol_resolution_auto_accepts_kitty_xtversion);
     add_app_cli_test("/app_cli/protocol_resolution/auto_accepts_libghostty_xtversion_as_kitty_signal",
                      test_cli_protocol_resolution_auto_accepts_libghostty_xtversion_as_kitty_signal);
     add_app_cli_test("/app_cli/protocol_resolution/auto_accepts_ghostty_xtversion_as_kitty_signal",
                      test_cli_protocol_resolution_auto_accepts_ghostty_xtversion_as_kitty_signal);
-    add_app_cli_test("/app_cli/protocol_resolution/auto_multi_protocol_hint_keeps_local_sixel_first_order",
-                     test_cli_protocol_resolution_auto_multi_protocol_hint_keeps_local_sixel_first_order);
+    add_app_cli_test("/app_cli/protocol_resolution/auto_multi_protocol_hint_prefers_kitty",
+                     test_cli_protocol_resolution_auto_multi_protocol_hint_prefers_kitty);
     add_app_cli_test("/app_cli/protocol_resolution/auto_prefers_warp_hint_without_affirmative_probe",
                      test_cli_protocol_resolution_auto_prefers_warp_hint_without_affirmative_probe);
     add_app_cli_test("/app_cli/protocol_resolution/auto_probe_avoids_raw_mode_transitions",

@@ -10,10 +10,9 @@
 - **已有参考说明**：PixelTerm-C 内置了较可能的协议提示，但若 `auto` 仍回退到文本模式，你可能需要手动测试 `--protocol`。
 - **仅识别终端**：PixelTerm-C 能识别该终端家族，但在本地手动验证前，不要默认其支持图形输出。
 - 任何非 `auto` 的 `--protocol` 参数，或 `config.ini` 中非 `auto` 的 `protocol = ...` 配置，都会直接跳过自动探测并使用指定协议。
-- 在 `auto` 模式下，程序会先根据 `TERM`、`TERM_PROGRAM` 或终端专属环境变量匹配提示，并仅对该提示对应的候选协议按 `sixel` -> `iterm2` -> `kitty` 顺序探测。
-- 若提示内协议返回肯定信号，则直接采用；否则（除下文 Warp 例外）会继续按同样的 `sixel` -> `iterm2` -> `kitty` 顺序执行通用探测——即使在直连 SSH 下只有 `TERM=xterm-256color` 也会探测。
+- `auto` 一次发送 Kitty 图形、终端身份和设备属性查询。本地和直连 SSH 均按 `kitty` → `iterm2` → `sixel` → `text` 选择协议，响应顺序和终端提示不会改变这个优先级。
 - 各类协议的确认条件：Sixel 需要完整的主设备属性（DA1）响应包含能力 `4`；Kitty 会发送一条不显示、不存储图片的查询并等待匹配的 `OK` 回复（同时保留完整的 kitty/Ghostty/libghostty 身份回复作为兼容依据）；iTerm2 依赖完整的 iTerm2 身份回复而非普通状态响应（属于兼容信号，不是通用的图形能力查询）。
-- 探测无结论时回退到文本模式。唯一例外是 Warp 专用 Kitty 回退：当 `TERM_PROGRAM=WarpTerminal` 且提示探测无结论时，无论本地还是直连 SSH，都会在通用探测前直接选用 Kitty，并跳过 Sixel 与 iTerm2 通用探测。其他终端的环境变量提示本身不会直接启用图形输出。
+- 为保持兼容，Warp（`TERM_PROGRAM=WarpTerminal`）未确认 Kitty 支持时，仍优先回退到 Kitty，再考虑其他协议。
 - 如果你已经明确目标协议，或远程/透传环境导致 `auto` 停留在文本模式，建议使用 `--protocol` 或在 `config.ini` 中配置终端专属覆盖。
 
 ## 已有协议说明的终端
@@ -22,7 +21,7 @@
 |------|----------|------|------|
 | WezTerm | kitty、sixel、可选的 iTerm2 覆盖 | 已有完整说明 | `config.example.ini` 提供 `[WezTerm] protocol = iterm2` 示例。 |
 | kitty | kitty | 已有完整说明 | 可用 `--protocol kitty` 强制指定；在常规窗口尺寸下，原生 kitty 的直传与共享内存差异通常较小。 |
-| iTerm2 | iTerm2、sixel | 已有完整说明 | 可用 `--protocol iterm2` 强制指定。 |
+| iTerm2 | kitty、iTerm2、sixel | 已有完整说明 | 可用 `--protocol iterm2` 强制指定。 |
 | Ghostty | kitty | 已有参考说明 | 若 `auto` 停留在文本模式，可尝试 `--protocol kitty`。 |
 | Rio | sixel | 已有参考说明 | 若 `auto` 停留在文本模式，可尝试 `--protocol sixel`。 |
 | Warp | kitty | 已有参考说明 | `config.example.ini` 提供带兼容性参数的 `[WarpTerminal]` 示例；若共享内存视频导致 Warp 界面卡顿，建议改用 `kitty_transfer = direct`。 |
@@ -81,7 +80,7 @@ pixelterm --protocol kitty --kitty-transfer shm /path/to/video.mp4
 - 本页用于日常排障与选型参考，不是完整的终端认证矩阵。
 - 实际显示效果仍取决于终端版本、本地配置、远程会话链路以及运行时探测结果。
 - 协议探测设有超时上限，高延迟 SSH 或屏蔽回复的环境仍可能回退到文本模式，此时建议为已知可用协议配置显式覆盖。暂不支持 tmux/screen 透传封装。
-- 直连 SSH 下每种协议最多等待 500 ms（本地为 120 ms）。完全无回复时，3 轮探测合计约 1.5 秒（另加各自有界的查询前排空耗时）。该窗口覆盖了实测 147–178 ms 的 Rio/iTerm2 响应延迟且不改变优先级：iTerm2 同时宣告支持 Sixel，因此 `auto` 下可能优先选中 Sixel，如需指定 iTerm2 输出请显式使用 `--protocol iterm2`。
+- 所有响应共用一个等待窗口：本地 120 ms，直连 SSH 为 500 ms。查询前排空输入的时间另有限制。
 - 终端回复与按键消歧同样有时间上限：Escape 最多等待 250 ms 识别引导字节，未完成的回复状态在空闲 250 ms 或总计 2 秒后超时失效。由于终端回复与 Alt 组合键共用字节序列，极端延迟下无法做到百分百区分；超时后优先保障键盘恢复，慢速链路建议直接指定协议以跳过探测。
 - 每次探测前都会建立有界且不清空缓冲的输入边界：此前已排队的回复或早于查询开始的半截回复不会用于确认当前查询，而普通按键会被完整保留。DA/XTVERSION 回复本身不含请求 ID，因此无法绝对区分在新查询发出后才开始到达的旧回复。
 - 如果某个终端显式指定协议比 `auto` 更稳定，建议为该终端写入本地配置覆盖。
