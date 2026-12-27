@@ -29,6 +29,10 @@ typedef struct {
     ChafaSymbolTags canvas_symbol_tags;
     ChafaTermInfo *term_info;
     RendererConfig config;
+    guint8 gamma_lut[256];
+    gdouble cached_gamma;
+    guint8 *adjust_buffer;
+    gsize adjust_capacity;
     GMutex state_mutex;
 } ImageRenderer;
 

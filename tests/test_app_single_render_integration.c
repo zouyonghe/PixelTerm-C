@@ -37,6 +37,7 @@ typedef struct {
     gint renderer_render_data_calls;
     gint sync_end_calls;
     gint renderer_destroy_calls;
+    gint renderer_init_calls;
     gboolean fail_decode;
     ErrorCode video_load_result;
     gboolean last_force_text;
@@ -62,7 +63,6 @@ static gboolean test_gif_player_is_animated(const GifPlayer *player);
 static ErrorCode test_gif_player_play(GifPlayer *player);
 static ErrorCode test_video_player_load(VideoPlayer *player, const gchar *filepath);
 static ErrorCode test_video_player_play(VideoPlayer *player);
-static ImageRenderer *test_renderer_create(void);
 static void test_renderer_destroy(ImageRenderer *renderer);
 static ErrorCode test_renderer_initialize(ImageRenderer *renderer, const RendererConfig *config);
 static GString *test_renderer_render_image_file(ImageRenderer *renderer, const char *filepath);
@@ -96,7 +96,6 @@ static const AppSingleRenderTestHooks k_app_single_render_test_hooks = {
     .gif_player_play = test_gif_player_play,
     .video_player_load = test_video_player_load,
     .video_player_play = test_video_player_play,
-    .renderer_create = test_renderer_create,
     .renderer_destroy = test_renderer_destroy,
     .renderer_initialize = test_renderer_initialize,
     .renderer_render_image_file = test_renderer_render_image_file,
@@ -124,6 +123,7 @@ static void destroy_render_test_app(PixelTermApp *app) {
     }
 
     app_reset_image_view(app);
+    g_clear_pointer(&app->still_renderer, renderer_destroy);
     g_clear_pointer(&app->image_files, g_ptr_array_unref);
     app->image_files = NULL;
     app->total_images = 0;
@@ -547,6 +547,27 @@ static void test_info_overlay_pauses_animated_gif_updates(void) {
     destroy_render_test_app(&app);
 }
 
+static void test_still_renderer_reuse(void) {
+    PixelTermApp app = {0};
+    app_single_render_reset_stubs();
+    g_assert_true(init_render_test_app(&app));
+    app.current_index = 2;
+    app.render_profile = fixture_render_profile(RENDER_PROTOCOL_KITTY, 1);
+    g_assert_cmpint(app_render_current_image(&app), ==, ERROR_NONE);
+    g_assert_cmpint(app_render_current_image(&app), ==, ERROR_NONE);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_init_calls, ==, 1);
+    app.term_width++;
+    g_assert_cmpint(app_render_current_image(&app), ==, ERROR_NONE);
+    g_assert_cmpint(g_app_single_render_stub_state.renderer_init_calls, ==, 2);
+    app.info_visible = TRUE;
+    g_free(capture_output(render_current_image_capture, &app));
+    g_assert_true(g_app_single_render_stub_state.last_force_text);
+    app.info_visible = FALSE;
+    g_assert_cmpint(app_render_current_image(&app), ==, ERROR_NONE);
+    g_assert_true(g_app_single_render_stub_state.last_force_kitty);
+    destroy_render_test_app(&app);
+}
+
 static void test_decode_failure_ends_frame(gconstpointer data) {
     PixelTermApp app = {0};
     app_single_render_reset_stubs();
@@ -693,7 +714,7 @@ static void test_still_output_failure(gconstpointer data) {
     terminal_output_set_sink(NULL);
     g_assert_cmpint(result, ==, ERROR_OUTPUT_IO);
     g_assert_cmpint(g_app_single_render_stub_state.sync_end_calls, ==, stage == 1 ? 0 : 1);
-    g_assert_cmpint(g_app_single_render_stub_state.renderer_destroy_calls, ==, stage == 3 ? 1 : 0);
+    g_assert_cmpint(app.still_renderer != NULL, ==, stage == 3);
     g_assert_true(app.needs_redraw);
     g_assert_true(app.needs_screen_clear);
     g_assert_false(app.suppress_full_clear);
@@ -938,7 +959,7 @@ static void test_failed_async_frame_retries_after_recovery(gconstpointer data) {
     terminal_output_set_sink(NULL);
     g_assert_true(pending_after_failure);
     g_assert_cmpint(g_app_single_render_stub_state.sync_end_calls, ==, 2);
-    g_assert_cmpint(g_app_single_render_stub_state.renderer_destroy_calls, ==, evict ? 1 : 0);
+    g_assert_cmpint(app.still_renderer != NULL, ==, evict);
     g_assert_true(redraw_after_failure);
     g_assert_true(clear_after_failure);
     g_assert_false(suppress_after_failure);
@@ -1104,6 +1125,7 @@ static void test_zoom_source_refresh_and_viewport(void) {
 }
 
 void register_app_single_render_integration_tests(void) {
+    g_test_add_func("/single/renderer_reuse", test_still_renderer_reuse);
     g_test_add_func("/single/zoom_source_refresh_and_viewport", test_zoom_source_refresh_and_viewport);
     g_test_add_func("/app_single_render/video/scale_and_timeline_transition", test_video_scale_and_timeline_transition);
     g_test_add_data_func("/app_single_render/resize/playing_video", GINT_TO_POINTER(0), test_resize_resumes_playing_media);
@@ -1298,16 +1320,13 @@ static ErrorCode test_video_player_play(VideoPlayer *player) {
     return g_app_single_render_stub_state.video_play_result;
 }
 
-static ImageRenderer *test_renderer_create(void) {
-    return g_new0(ImageRenderer, 1);
-}
-
 static void test_renderer_destroy(ImageRenderer *renderer) {
     g_app_single_render_stub_state.renderer_destroy_calls++;
-    g_free(renderer);
+    renderer_destroy(renderer);
 }
 
 static ErrorCode test_renderer_initialize(ImageRenderer *renderer, const RendererConfig *config) {
+    g_app_single_render_stub_state.renderer_init_calls++;
     if (!renderer || !config) {
         return ERROR_MEMORY_ALLOC;
     }

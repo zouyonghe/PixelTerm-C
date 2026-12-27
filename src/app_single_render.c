@@ -750,6 +750,15 @@ static ErrorCode app_load_zoom_image(PixelTermApp *app, const gchar *filepath, G
     return *result ? ERROR_NONE : ERROR_MEMORY_ALLOC;
 }
 
+static gboolean still_config_matches(const RendererConfig *a, const RendererConfig *b) {
+    const RenderProfile *x = &a->profile, *y = &b->profile;
+    return a->max_width == b->max_width && a->max_height == b->max_height &&
+           x->protocol == y->protocol && x->dither_enabled == y->dither_enabled &&
+           x->work_factor == y->work_factor && x->text_symbol_mode == y->text_symbol_mode &&
+           x->gamma == y->gamma && x->gamma_set == y->gamma_set &&
+           x->color_enhance == y->color_enhance && x->kitty_transfer == y->kitty_transfer;
+}
+
 static ErrorCode app_render_still(PixelTermApp *app, const gchar *filepath,
                                   const FrameLayout *layout, GdkPixbuf *zoom,
                                   CachedImageData *image, GBytes **cached_bytes) {
@@ -765,9 +774,7 @@ static ErrorCode app_render_still(PixelTermApp *app, const gchar *filepath,
         }
     }
 
-    ImageRenderer *renderer = APP_SINGLE_RENDER_CALL(renderer_create, renderer_create);
-    if (!renderer)
-        return ERROR_MEMORY_ALLOC;
+    ImageRenderer *renderer = app->still_renderer;
     RendererConfig config = {.max_width = layout->width,
                              .max_height = layout->height,
                              .preserve_aspect_ratio = TRUE,
@@ -777,11 +784,20 @@ static ErrorCode app_render_still(PixelTermApp *app, const gchar *filepath,
                              .optimizations = CHAFA_OPTIMIZATION_REUSE_ATTRIBUTES};
     if (app->info_visible || app->help_visible)
         config.profile.protocol = RENDER_PROTOCOL_TEXT;
-    ErrorCode error =
-        APP_SINGLE_RENDER_CALL(renderer_initialize, renderer_initialize, renderer, &config);
-    if (error != ERROR_NONE) {
-        APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);
-        return error;
+    render_profile_clamp_work_factor(&config.profile);
+    if (!renderer || !still_config_matches(&renderer->config, &config)) {
+        if (!renderer)
+            renderer = APP_SINGLE_RENDER_CALL(renderer_create, renderer_create);
+        if (!renderer)
+            return ERROR_MEMORY_ALLOC;
+        ErrorCode error =
+            APP_SINGLE_RENDER_CALL(renderer_initialize, renderer_initialize, renderer, &config);
+        if (error != ERROR_NONE) {
+            APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);
+            app->still_renderer = NULL;
+            return error;
+        }
+        app->still_renderer = renderer;
     }
     PreloadFileSignature before =
         cacheable ? preload_file_signature(filepath) : (PreloadFileSignature){0};
@@ -803,7 +819,10 @@ static ErrorCode app_render_still(PixelTermApp *app, const gchar *filepath,
                                 layout->height, before);
         }
     }
-    APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);
+    if (!image->rendered) {
+        APP_SINGLE_RENDER_CALL(renderer_destroy, renderer_destroy, renderer);
+        app->still_renderer = NULL;
+    }
     return image->rendered ? ERROR_NONE : ERROR_INVALID_IMAGE;
 }
 
