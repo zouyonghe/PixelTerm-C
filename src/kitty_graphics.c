@@ -1,16 +1,18 @@
 #include "kitty_graphics.h"
-#include "process_env.h"
-#include "media_buffer.h"
-#include "terminal_probe.h"
-#include "terminal_output.h"
 
 #include <errno.h>
 #include <fcntl.h>
+#include <libavutil/base64.h>
 #include <math.h>
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "media_buffer.h"
+#include "process_env.h"
+#include "terminal_output.h"
+#include "terminal_probe.h"
 
 #ifdef __ANDROID__
 /* Android (bionic) lacks POSIX shm_open/shm_unlink. Emulate them with
@@ -599,22 +601,28 @@ static KittyGraphicsFrame *kitty_graphics_frame_new_direct(const guint8 *pixels,
             }
         }
         gsize start = command->len;
-        g_string_set_size(command, start + (chunk_size + 2) / 3 * 4);
+        g_string_set_size(command, start + AV_BASE64_SIZE(chunk_size) - 1);
         gchar *out = command->str + start;
         gsize end = offset + chunk_size;
-        while (offset < end) {
-            gsize n = end - offset;
-            gsize src_offset = offset;
-            if ((gsize)rowstride != min_rowstride) {
-                gsize column = offset % min_rowstride;
-                n = MIN(n, min_rowstride - column);
-                src_offset = (offset / min_rowstride) * rowstride + column;
+        if ((gsize)rowstride == min_rowstride) {
+            /* GString reserves the terminating byte required by av_base64_encode. */
+            if (!av_base64_encode(out, AV_BASE64_SIZE(chunk_size), pixels + offset, chunk_size)) {
+                g_string_free(command, TRUE);
+                return NULL;
             }
-            out += g_base64_encode_step(pixels + src_offset, n, FALSE, out, &state, &save);
-            offset += n;
+            offset = end;
+        } else {
+            while (offset < end) {
+                gsize column = offset % min_rowstride;
+                gsize n = MIN(end - offset, min_rowstride - column);
+                gsize src_offset = (offset / min_rowstride) * rowstride + column;
+                out += g_base64_encode_step(pixels + src_offset, n, FALSE, out, &state, &save);
+                offset += n;
+            }
+            if (!more)
+                out += g_base64_encode_close(FALSE, out, &state, &save);
+            g_assert(out == command->str + command->len);
         }
-        if (!more) out += g_base64_encode_close(FALSE, out, &state, &save);
-        g_assert(out == command->str + command->len);
         g_string_append(command, "\033\\");
     }
 
