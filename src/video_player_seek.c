@@ -46,6 +46,10 @@ static gboolean convert_preview(VideoPlayer *player, struct SwsContext *context,
     AVFrame *dst = player->rgba_frame;
     if (!player->rgba_buffer || dst->width != width || dst->height != height) {
         av_freep(&player->rgba_buffer);
+        dst->data[0] = NULL;
+        dst->linesize[0] = 0;
+        dst->width = 0;
+        dst->height = 0;
         player->rgba_buffer_size = 0;
         gint size = video_player_alloc_rgba_buffer(dst, width, height, &player->rgba_buffer);
         if (size <= 0)
