@@ -1,42 +1,27 @@
 #include "app.h"
-#include "text_utils.h"
+#include "app_book_cache_internal.h"
 #include "app_preview_shared_internal.h"
 #include "grid_render.h"
 #include "media_utils.h"
 #include "preload_control.h"
-#include "ui_render_utils.h"
 #include "terminal_output.h"
+#include "text_utils.h"
+#include "ui_render_utils.h"
 
 static const gint k_book_spread_gutter_cols = 2;
-
-typedef struct {
-    PixelTermApp *app;
-    ImageRenderer *renderer;
-} BookPreviewRenderContext;
 
 static GridRenderResult app_book_preview_render_cell(const GridRenderContext *context,
                                                      const GridRenderCell *cell,
                                                      void *userdata) {
-    BookPreviewRenderContext *render_ctx = (BookPreviewRenderContext *)userdata;
-    if (!render_ctx || !render_ctx->app || !render_ctx->renderer) {
-        return GRID_RENDER_STOP_ALL;
-    }
-
-    PixelTermApp *app = render_ctx->app;
-
+    PixelTermApp *app = userdata;
     app_draw_grid_cell_background(context->layout,
                                   cell->cell_x,
                                   cell->cell_y,
                                   cell->use_border,
                                   "\033[34;1m");
 
-    BookPageImage page_image;
-    ErrorCode page_err = book_render_page(app->book.doc,
-                                          cell->index,
-                                          context->content_width,
-                                          context->content_height,
-                                          &page_image);
-    if (page_err != ERROR_NONE) {
+    BookFrame frame;
+    if (app_book_frame(app->book.cache, cell->index, &frame) != ERROR_NONE) {
         const char *label = "PAGE";
         gint label_len = (gint)strlen(label);
         gint label_row = cell->content_y + context->content_height / 2;
@@ -47,37 +32,11 @@ static GridRenderResult app_book_preview_render_cell(const GridRenderContext *co
         return GRID_RENDER_CONTINUE;
     }
 
-    GString *rendered = renderer_render_image_data(render_ctx->renderer,
-                                                   page_image.pixels,
-                                                   page_image.width,
-                                                   page_image.height,
-                                                   page_image.stride,
-                                                   page_image.channels);
-    book_page_image_free(&page_image);
-
-    if (!rendered) {
-        const char *label = "PAGE";
-        gint label_len = (gint)strlen(label);
-        gint label_row = cell->content_y + context->content_height / 2;
-        gint label_col = cell->content_x + (context->content_width - label_len) / 2;
-        if (label_row < cell->content_y) label_row = cell->content_y;
-        if (label_col < cell->content_x) label_col = cell->content_x;
-        terminal_output_printf("\033[%d;%dH\033[33m%s\033[0m", label_row, label_col, label);
-        return GRID_RENDER_CONTINUE;
-    }
-
-    gint rendered_w = 0;
-    gint rendered_h = 0;
-    renderer_get_rendered_dimensions(render_ctx->renderer, &rendered_w, &rendered_h);
-    app_draw_preview_content(cell->content_x,
-                             cell->content_y,
-                             context->content_width,
-                             context->content_height,
-                             rendered_w,
-                             rendered_h,
-                             renderer_is_graphics_mode(render_ctx->renderer),
-                             rendered);
-    g_string_free(rendered, TRUE);
+    GString rendered = book_frame_view(&frame);
+    app_draw_preview_content(cell->content_x, cell->content_y, context->content_width,
+                             context->content_height, frame.width, frame.height, frame.graphics,
+                             &rendered);
+    g_bytes_unref(frame.bytes);
 
     return GRID_RENDER_CONTINUE;
 }
@@ -570,17 +529,15 @@ ErrorCode app_render_book_preview(PixelTermApp *app) {
 
     gint content_width = MAX(1, layout.cell_width - 2);
     gint content_height = MAX(1, layout.cell_height - 2);
-    ErrorCode renderer_error = ERROR_NONE;
-    ImageRenderer *renderer = app_create_grid_renderer(app, content_width, content_height, &renderer_error);
-    if (!renderer) {
+    ErrorCode renderer_error = app_book_cache_prepare(app, content_width, content_height);
+    if (renderer_error != ERROR_NONE) {
         app->needs_redraw = TRUE;
         app->needs_screen_clear = TRUE;
-        return renderer_error != ERROR_NONE ? renderer_error : ERROR_MEMORY_ALLOC;
+        return renderer_error;
     }
 
     // Suppressing the ANSI erase does not preserve the old Kitty layout.
     if (app->needs_screen_clear && !ui_clear_kitty_images(app)) {
-        renderer_destroy(renderer);
         app->needs_redraw = TRUE;
         return ERROR_OUTPUT_IO;
     }
@@ -617,17 +574,12 @@ ErrorCode app_render_book_preview(PixelTermApp *app) {
                                       .content_width = content_width,
                                       .content_height = content_height,
                                       .selected_index = app->book.preview_selected};
-    BookPreviewRenderContext render_ctx = {
-        .app = app,
-        .renderer = renderer
-    };
-    grid_render_cells(&grid_context, app_book_preview_render_cell, &render_ctx);
+    grid_render_cells(&grid_context, app_book_preview_render_cell, app);
 
     app_book_preview_render_selected_info(app);
     if (app->book.jump_active) {
         ErrorCode prompt_error = app_book_jump_render_prompt(app);
         if (prompt_error != ERROR_NONE) {
-            renderer_destroy(renderer);
             app->needs_redraw = TRUE;
             app->needs_screen_clear = TRUE;
             return prompt_error;
@@ -651,7 +603,6 @@ ErrorCode app_render_book_preview(PixelTermApp *app) {
     }
 
     gboolean output_success = terminal_output_flush();
-    renderer_destroy(renderer);
     if (!output_success) {
         app->needs_redraw = TRUE;
         app->needs_screen_clear = TRUE;

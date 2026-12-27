@@ -122,6 +122,10 @@ BookDocument *book_open(const char *filepath, ErrorCode *out_error) {
     return g_book_open_success ? (BookDocument *)0x1 : NULL;
 }
 
+void app_book_cache_free(struct BookCache *cache) {
+    g_assert_null(cache);
+}
+
 void book_close(BookDocument *doc) {
     if (doc == (BookDocument *)0x2) g_old_book_close_calls++;
     g_book_close_calls++;

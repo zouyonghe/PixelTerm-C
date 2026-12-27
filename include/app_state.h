@@ -52,6 +52,7 @@ typedef struct {
 
 typedef struct {
     BookDocument *doc;
+    struct BookCache *cache;
     gchar *path;
     gint page;
     gint page_count;
