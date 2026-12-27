@@ -1,0 +1,47 @@
+# Adjusted Kitty video, 4K
+
+Apple M1 Pro, macOS, `-O2`, baseline `ef37956`. Debug logging on a separate
+VIVID run showed 9.2 ms decode, 6.3 ms conversion and 16.9 ms rendering per
+frame (means, overlapping stages). For downscaled compressed YUV420P with
+Kitty SHM disabled, render workers now do the same bilinear conversion while
+decode proceeds. Decode waits for pickup before reading another frame: without
+that wait, median peak RSS increased by 9–12 MiB. Adjusting worker-owned pixels
+in place saves two 1280×720 RGBA scratch buffers (7.03 MiB).
+
+24 frames, 128×36 cells, unpaced queue drain including startup, no terminal
+writes. Values are median / nearest-rank p95 over 11 runs (p95 = maximum).
+
+| Mode | Baseline ms | Candidate ms | Baseline peak MiB | Candidate peak MiB | Output hash, both |
+|---|---:|---:|---:|---:|---:|
+| VIVID | 352.18 / 364.94 | 281.48 / 312.37 | 198.19 / 205.58 | 194.78 / 205.27 | 383954194 |
+| Gamma 1.5 | 346.61 / 349.64 | 254.08 / 262.08 | 197.91 / 201.53 | 194.62 / 204.94 | 3696546579 |
+
+Median RSS fell slightly; gamma's highest RSS rose 3.41 MiB. Every run matched
+the baseline aggregate of the 24 timestamp-ordered Kitty output hashes.
+`/renderer/video_adjustments` also compares adjusted RGBA bytes with the copy path.
+
+Use this revision's `benchmarks/video.c` in both builds (adds `play-gamma`).
+From each checkout run `make -j2 -f benchmarks/Makefile EXTRA_CFLAGS=-Werror
+bin/benchmarks/video bin/pixelterm-tests`, then `bin/pixelterm-tests -r
+/video_player -r /renderer`. Set `BASE` to the baseline executable's absolute
+path. Use the generated `clip-4k24.mp4` from `benchmarks/generate.py`.
+
+```python
+import fcntl, os, statistics, subprocess
+root = os.environ['TMPDIR'] + '/opencode/'
+lock = open(root + 'pt4.lock', 'a')
+fcntl.flock(lock, fcntl.LOCK_EX)
+for mode in ('play-vivid', 'play-gamma'):
+    runs = {os.environ['BASE']: [], 'bin/benchmarks/video': []}
+    hashes = set()
+    for i in range(12):  # first pair warms up
+        for exe in list(runs)[::1 if i % 2 else -1]:
+            out = subprocess.check_output([exe, mode, root + 'ptbench.FhYY5l/clip-4k24.mp4'], text=True)
+            row = dict(s.split('=') for s in out.split())
+            hashes.add(row['hash'])
+            assert len(hashes) == 1
+            if i:
+                runs[exe].append((float(row['ms']), int(row['rss']) / 2**20))
+    for exe, samples in runs.items():
+        print(mode, exe, hashes, [(statistics.median(v), max(v)) for v in zip(*samples)])
+```

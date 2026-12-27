@@ -1232,7 +1232,18 @@ static gboolean video_player_target_size(VideoPlayer *player, gint *width, gint 
         *direct_rgb = TRUE;
         return TRUE;
     }
-    return video_player_fit_pixels(width, height, max_width, max_height);
+    gboolean scaled = video_player_fit_pixels(width, height, max_width, max_height);
+    *defer = scaled && parallel && !player->kitty_shm_enabled &&
+             config.profile.protocol == RENDER_PROTOCOL_KITTY &&
+             (config.profile.color_enhance == COLOR_ENHANCE_VIVID ||
+              (config.profile.gamma > 0.0 && config.profile.gamma != 1.0));
+    return scaled;
+}
+
+G_GNUC_INTERNAL gboolean video_player_defers_conversion_for_test(VideoPlayer *player, gint width,
+                                                                 gint height) {
+    gboolean rgb = FALSE, defer = FALSE;
+    return video_player_target_size(player, &width, &height, &rgb, &defer) && defer;
 }
 
 static gpointer video_player_worker_thread(gpointer user_data) {
@@ -1431,6 +1442,13 @@ static gpointer video_player_worker_thread(gpointer user_data) {
                 continue;
             }
             video_player_decode_queue_push(player, decoded);
+            /* Avoid pinning another full-resolution frame while this one waits. */
+            if (!direct_rgb && !player->kitty_shm_enabled) {
+                g_mutex_lock(&player->queue_mutex);
+                while (!video_player_should_stop(player) && !g_queue_is_empty(player->decode_queue))
+                    g_cond_wait(&player->decode_queue_has_space, &player->queue_mutex);
+                g_mutex_unlock(&player->queue_mutex);
+            }
             continue;
         }
         /* Keep the seek-preview AVFrame independent of the queue-owned destination. */
@@ -1457,13 +1475,13 @@ void video_player_start_decode_worker_for_test(VideoPlayer *player) {
     player->worker_thread = g_thread_new("video-decode-test", video_player_worker_thread, player);
 }
 
-static gboolean video_player_convert_kitty_source(DecodedFrame *frame,
+static gboolean video_player_convert_kitty_source(DecodedFrame *frame, gboolean shm,
                                                   struct SwsContext **context) {
     AVFrame *src = frame->source;
     *context =
         sws_getCachedContext(*context, src->width, src->height, src->format, frame->width,
                              frame->height, frame->direct_rgb ? AV_PIX_FMT_RGB24 : AV_PIX_FMT_RGBA,
-                             frame->direct_rgb ? SWS_BILINEAR : SWS_POINT, NULL, NULL, NULL);
+                             shm ? SWS_POINT : SWS_BILINEAR, NULL, NULL, NULL);
     if (!*context)
         return FALSE;
     guint8 *dst[4] = {frame->pixels};
@@ -1507,7 +1525,10 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
 
         gint64 render_start_us = g_get_monotonic_time();
         video_player_render_worker_refresh_layout(player, renderer, &layout_generation);
-        if (decoded->source && !video_player_convert_kitty_source(decoded, &direct_sws_context)) {
+        gboolean try_kitty_shm = player->kitty_shm_enabled && !decoded->direct_rgb &&
+                                 video_player_unadjusted_kitty(&renderer->config);
+        if (decoded->source &&
+            !video_player_convert_kitty_source(decoded, try_kitty_shm, &direct_sws_context)) {
             video_player_render_work_finished(player, decoded);
             continue;
         }
@@ -1518,8 +1539,6 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
         GString *rendered = NULL;
         gchar *kitty_shm_name = NULL;
         guint32 kitty_direct_image_id = 0;
-        gboolean try_kitty_shm = player->kitty_shm_enabled && !decoded->direct_rgb &&
-                                 video_player_unadjusted_kitty(&renderer->config);
         if (try_kitty_shm && renderer_setup_canvas(renderer, player->video_width,
                                                    player->video_height) == ERROR_NONE) {
             renderer_get_rendered_dimensions(renderer, &rendered_w, &rendered_h);
@@ -1566,7 +1585,7 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
         }
         if (!rendered) {
             g_clear_pointer(&kitty_shm_name, g_free);
-            rendered = renderer_render_scaled_image_data(
+            rendered = renderer_render_video_frame(
                 renderer, decoded->pixels, decoded->width, decoded->height, decoded->rowstride,
                 decoded->direct_rgb ? 3 : 4, player->video_width, player->video_height);
             if (rendered) {

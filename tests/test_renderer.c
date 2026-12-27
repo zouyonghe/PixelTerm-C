@@ -581,6 +581,27 @@ static void test_terminal_refresh_modes_and_override(void) {
     renderer_destroy(renderer);
 }
 
+static void test_video_adjustments(void) {
+    ImageRenderer *r = renderer_create();
+    RendererConfig config = {.max_width = 2, .max_height = 1, .profile = render_profile_default()};
+    config.profile.protocol = RENDER_PROTOCOL_KITTY;
+    config.profile.gamma = 1.5;
+    config.profile.color_enhance = COLOR_ENHANCE_VIVID;
+    g_assert_cmpint(renderer_initialize(r, &config), ==, ERROR_NONE);
+    guint8 pixels[] = {128, 64, 32, 123, 9, 8, 72, 180, 230, 255};
+    guint8 *expected =
+        renderer_adjustments_copy_for_test(pixels, 1, 2, 6, 4, 1.5, COLOR_ENHANCE_VIVID);
+    GString *s = renderer_render_video_frame(r, pixels, 1, 2, 6, 4, 2, 4);
+    g_assert_nonnull(s);
+    g_assert_null(r->adjust_buffer);
+    g_assert_cmpmem(pixels, 4, expected, 4);
+    g_assert_cmpmem(pixels + 6, 4, expected + 6, 4);
+    g_assert_cmpuint(pixels[4], ==, 9);
+    g_free(expected);
+    g_string_free(s, TRUE);
+    renderer_destroy(r);
+}
+
 static void test_adjustment_cache(void) {
     ImageRenderer *r = renderer_create();
     RendererConfig config = {.max_width = 2, .max_height = 1, .profile = render_profile_default()};
@@ -634,6 +655,7 @@ static void test_large_png_adjustments(void) {
 
 void register_renderer_tests(void) {
     g_test_add_func("/renderer/adjustment_cache", test_adjustment_cache);
+    g_test_add_func("/renderer/video_adjustments", test_video_adjustments);
     g_test_add_func("/renderer/large_png_adjustments", test_large_png_adjustments);
     g_test_add_func("/renderer/canvas/refresh_modes_and_override",
                     test_terminal_refresh_modes_and_override);

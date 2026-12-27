@@ -109,6 +109,10 @@ GString* renderer_render_image_data(ImageRenderer *renderer,
 GString *renderer_render_scaled_image_data(ImageRenderer *renderer, const guint8 *pixel_data,
                                            gint width, gint height, gint rowstride, gint n_channels,
                                            gint source_width, gint source_height);
+/* The render worker owns the decoded pixels exclusively; adjust them in place. */
+GString *renderer_render_video_frame(ImageRenderer *renderer, guint8 *pixels, gint width,
+                                     gint height, gint rowstride, gint n_channels,
+                                     gint source_width, gint source_height);
 /**
  * @brief Sets up or updates the Chafa canvas for rendering.
  * 
