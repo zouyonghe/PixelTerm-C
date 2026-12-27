@@ -59,7 +59,10 @@ with (locks / 'pt4.lock').open('a') as lock:
         for i in range(8):
             for name in ['old', 'pixbuf_utils', 'sampled'][::(-1)**i]:
                 env = os.environ.copy()
-                if name == 'sampled': env['SAMPLED'] = '1'
+                env.pop('SAMPLED', None)
+                env.pop('DUMP', None)
+                if name == 'sampled':
+                    env['SAMPLED'] = '1'
                 exe = 'old' if name == 'sampled' else name
                 print(ext, i, name, flush=True)
                 subprocess.run(['bin/' + exe, 'bin/image-fixtures/4k.' + ext], env=env, check=True)
