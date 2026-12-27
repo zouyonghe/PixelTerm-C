@@ -204,12 +204,20 @@ static void test_browser_rescan_current_directory(void) {
     FileBrowser *browser = browser_create();
     g_assert_cmpint(browser_scan_directory(browser, dir), ==, ERROR_NONE);
 
+    GPtrArray *first = g_ptr_array_ref(browser_get_all_files(browser));
     g_assert_cmpint(browser_scan_directory(browser, browser_get_directory(browser)), ==, ERROR_NONE);
     g_assert_cmpstr(browser_get_directory(browser), ==, dir);
     g_assert_cmpstr(browser_get_current_file(browser), ==, path);
     g_assert_cmpint(browser_get_total_files(browser), ==, 1);
 
+    GPtrArray *second = g_ptr_array_ref(browser_get_all_files(browser));
     browser_destroy(browser);
+    g_assert_cmpuint(first->len, ==, 1);
+    g_assert_cmpuint(second->len, ==, 1);
+    g_assert_cmpstr(first->pdata[0], ==, path);
+    g_assert_cmpstr(second->pdata[0], ==, path);
+    g_ptr_array_unref(first);
+    g_ptr_array_unref(second);
     g_free(path);
 }
 

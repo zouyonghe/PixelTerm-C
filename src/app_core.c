@@ -71,20 +71,18 @@ static ErrorCode app_load_directory_selected(PixelTermApp *app, const char *dire
     GPtrArray *file_list_from_browser = browser_get_all_files(browser);
     gint browser_total = browser_get_total_files(browser);
     gchar *normalized_dir = g_canonicalize_filename(directory, NULL);
-    GPtrArray *image_files = g_ptr_array_new_with_free_func(g_free);
-    for (guint index = 0; file_list_from_browser && index < file_list_from_browser->len; index++) {
-        g_ptr_array_add(image_files, g_strdup(g_ptr_array_index(file_list_from_browser, index)));
-    }
+    GPtrArray *image_files = file_list_from_browser ? g_ptr_array_ref(file_list_from_browser)
+                                                    : g_ptr_array_new_with_free_func(g_free);
     browser_destroy(browser);
 
     gint selected_index = filepath ? app_find_file_index(image_files, filepath) : 0;
     if (selected_index < 0) {
-        g_ptr_array_free(image_files, TRUE);
+        g_ptr_array_unref(image_files);
         g_free(normalized_dir);
         return ERROR_FILE_NOT_FOUND;
     }
 
-    /* Commit only after scanning and copying succeed; directory may alias current_directory. */
+    /* Commit only after scanning and selection succeed; directory may alias current_directory. */
     app_preloader_reset(app);
     g_clear_pointer(&app->image_files, g_ptr_array_unref);
     g_free(app->current_directory);

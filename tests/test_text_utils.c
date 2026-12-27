@@ -171,7 +171,22 @@ static void test_truncate_utf8_middle_null(void) {
     g_free(result);
 }
 
+static void test_basename_order(void) {
+    const char *paths[] = {
+        NULL, "z/A", "a/a", "a/aé", "B", "x/Frame10.png", "Frame2.png", "Frame2.png.bak", "0", "é"};
+    for (guint i = 0; i < G_N_ELEMENTS(paths); i++) {
+        for (guint j = 0; j < G_N_ELEMENTS(paths); j++) {
+            gint result = compare_path_basenames_aabb(&paths[i], &paths[j]);
+            g_assert_cmpint((result > 0) - (result < 0), ==, (i > j) - (i < j));
+        }
+    }
+    const char *aliases[][2] = {{"/tmp/A///", "A"}, {"", "."}, {"/", "///"}};
+    for (guint i = 0; i < G_N_ELEMENTS(aliases); i++)
+        g_assert_cmpint(compare_path_basenames_aabb(&aliases[i][0], &aliases[i][1]), ==, 0);
+}
+
 void register_text_utils_tests(void) {
+    g_test_add_func("/text_utils/basename_order", test_basename_order);
     // sanitize_for_terminal tests
     g_test_add_func("/text_utils/sanitize/null", test_sanitize_for_terminal_null);
     g_test_add_func("/text_utils/sanitize/simple", test_sanitize_for_terminal_simple);

@@ -28,7 +28,7 @@ void browser_destroy(FileBrowser *browser) {
 
     g_free(browser->directory_path);
 
-    g_ptr_array_free(browser->image_files, TRUE);
+    g_ptr_array_unref(browser->image_files);
 
     g_free(browser);
 }
@@ -60,11 +60,6 @@ ErrorCode browser_scan_directory(FileBrowser *browser, const char *directory) {
         if (entry->d_type != DT_REG && entry->d_type != DT_LNK && entry->d_type != DT_UNKNOWN) continue;
 #endif
         gchar *full_path = g_build_filename(directory, entry->d_name, NULL);
-        if (is_known_non_media_file(full_path)) {
-            g_free(full_path);
-            continue;
-        }
-
         // The validator follows symlinks and checks type and size with one stat.
         if (is_valid_media_file(full_path)) {
             g_ptr_array_add(all_files, full_path);
@@ -86,7 +81,7 @@ ErrorCode browser_scan_directory(FileBrowser *browser, const char *directory) {
     /* The input path may be borrowed from the existing browser state. */
     gchar *new_directory = g_strdup(directory);
     g_free(browser->directory_path);
-    g_ptr_array_free(browser->image_files, TRUE);
+    g_ptr_array_unref(browser->image_files);
     browser->directory_path = new_directory;
     browser->image_files = all_files;
     browser->current_index = all_files->len > 0 ? 0 : -1;

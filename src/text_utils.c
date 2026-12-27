@@ -2,6 +2,21 @@
 
 #include <string.h>
 
+static const gchar *sort_basename(const gchar *path, gchar **owned) {
+    const gchar *slash = strrchr(path, G_DIR_SEPARATOR);
+    if (*path && (!slash || slash[1]))
+        return slash ? slash + 1 : path;
+    // Preserve GLib's handling of empty paths, roots and trailing separators.
+    *owned = g_path_get_basename(path);
+    return *owned;
+}
+
+static gint sort_weight(guchar c) {
+    if (!g_ascii_isalpha(c))
+        return 1000 + c;
+    return (g_ascii_tolower(c) - 'a') * 2 + (g_ascii_isupper(c) ? 0 : 1);
+}
+
 gint compare_path_basenames_aabb(gconstpointer a, gconstpointer b) {
     const gchar *path_a = *(const gchar *const *)a;
     const gchar *path_b = *(const gchar *const *)b;
@@ -12,47 +27,17 @@ gint compare_path_basenames_aabb(gconstpointer a, gconstpointer b) {
     // Compare basenames using an AaBb… ordering: uppercase letters first,
     // then lowercase letters of the same alphabet, while still sorting by
     // alphabetical order within each case group.
-    gchar *base_a = g_path_get_basename(path_a);
-    gchar *base_b = g_path_get_basename(path_b);
-
-    const gchar *pa = base_a;
-    const gchar *pb = base_b;
-    while (*pa && *pb) {
-        gboolean a_is_alpha = g_ascii_isalpha(*pa);
-        gboolean b_is_alpha = g_ascii_isalpha(*pb);
-
-        gint weight_a;
-        gint weight_b;
-
-        if (a_is_alpha) {
-            weight_a = (g_ascii_tolower(*pa) - 'a') * 2 + (g_ascii_isupper(*pa) ? 0 : 1);
-        } else {
-            weight_a = 1000 + (guchar)(*pa); // Non-letters sort after letters
-        }
-
-        if (b_is_alpha) {
-            weight_b = (g_ascii_tolower(*pb) - 'a') * 2 + (g_ascii_isupper(*pb) ? 0 : 1);
-        } else {
-            weight_b = 1000 + (guchar)(*pb);
-        }
-
-        if (weight_a != weight_b) {
-            gint diff = weight_a - weight_b;
-            g_free(base_a);
-            g_free(base_b);
-            return diff;
-        }
-
+    g_autofree gchar *base_a = NULL;
+    g_autofree gchar *base_b = NULL;
+    const gchar *pa = sort_basename(path_a, &base_a);
+    const gchar *pb = sort_basename(path_b, &base_b);
+    while (*pa && *pa == *pb) {
         pa++;
         pb++;
     }
-
-    // All compared characters matched; shorter string wins
-    gint result = (gint)(*pa) - (gint)(*pb);
-
-    g_free(base_a);
-    g_free(base_b);
-    return result;
+    if (!*pa || !*pb)
+        return (gint)(guchar)*pa - (gint)(guchar)*pb;
+    return sort_weight(*pa) - sort_weight(*pb);
 }
 
 gchar* sanitize_for_terminal(const gchar *text) {

@@ -1,9 +1,11 @@
 #include "common.h"
-#include "process_env.h"
 
-#include <sys/ioctl.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <sys/ioctl.h>
+
+#include "process_env.h"
 
 // Supported file format extensions
 const char* const SUPPORTED_EXTENSIONS[] = {
@@ -54,10 +56,20 @@ enum { MEDIA_HEADER_SIZE = 16 };
 
 static size_t read_media_header(const char *filepath, unsigned char header[MEDIA_HEADER_SIZE]) {
     if (!filepath) return 0;
-    FILE *file = fopen(filepath, "rb");
-    if (!file) return 0;
-    size_t bytes_read = fread(header, 1, MEDIA_HEADER_SIZE, file);
-    fclose(file);
+    // Avoid stdio read-ahead for a single signature probe per file.
+    int fd = open(filepath, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return 0;
+    size_t bytes_read = 0;
+    while (bytes_read < MEDIA_HEADER_SIZE) {
+        ssize_t n = read(fd, header + bytes_read, MEDIA_HEADER_SIZE - bytes_read);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break;
+        bytes_read += n;
+    }
+    close(fd);
     return bytes_read;
 }
 
