@@ -82,6 +82,13 @@ static gboolean convert_scaled_preview(VideoPlayer *player) {
     if (!video_player_fit_pixels(&width, &height, (gint64)cols * cw, (gint64)rows * ch))
         return FALSE;
 
+    /* Chafa resamples text to its symbol grid regardless of physical cell size. */
+    if (config->profile.protocol == RENDER_PROTOCOL_TEXT &&
+        cols <= width / CHAFA_SYMBOL_WIDTH_PIXELS && rows <= height / CHAFA_SYMBOL_HEIGHT_PIXELS) {
+        width = cols * CHAFA_SYMBOL_WIDTH_PIXELS;
+        height = rows * CHAFA_SYMBOL_HEIGHT_PIXELS;
+    }
+
     if (!player->preview_context || player->rgba_frame->width != width ||
         player->rgba_frame->height != height) {
         sws_freeContext(player->preview_context);

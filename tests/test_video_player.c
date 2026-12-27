@@ -4461,6 +4461,11 @@ static void test_seek_preview_buffer(void) {
     gint cols = 2, rows = 1;
     chafa_calc_canvas_geometry(256, 128, &cols, &rows, get_terminal_cell_aspect_ratio(), TRUE,
                                FALSE);
+    AVFrame *rgba = player->rgba_frame;
+    g_assert_cmpint(rgba->width, ==, cols * CHAFA_SYMBOL_WIDTH_PIXELS);
+    g_assert_cmpint(rgba->height, ==, rows * CHAFA_SYMBOL_HEIGHT_PIXELS);
+    g_assert_cmpuint(rgba->data[0][0], <, 64);
+    g_assert_cmpuint(rgba->data[0][(rgba->height - 1) * rgba->linesize[0]], >, 192);
     g_assert_cmpint(frame->rendered_width, ==, cols);
     g_assert_cmpint(frame->rendered_height, ==, rows);
     video_frame_destroy(frame);
