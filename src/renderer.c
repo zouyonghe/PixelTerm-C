@@ -153,12 +153,9 @@ static guint8 renderer_apply_vivid_channel(guint8 channel, gint32 luma) {
     return (guint8)value;
 }
 
-static guint8 *renderer_apply_adjustments_copy(const guint8 *pixel_data,
-                                               gint width,
-                                               gint height,
-                                               gint rowstride,
-                                               gint n_channels,
-                                               gdouble gamma,
+static guint8 *renderer_apply_adjustments_copy(ImageRenderer *renderer, const guint8 *pixel_data,
+                                               gint width, gint height, gint rowstride,
+                                               gint n_channels, gdouble gamma,
                                                ColorEnhanceMode mode) {
     if (!pixel_data || width <= 0 || height <= 0 || rowstride <= 0 || n_channels < 3) {
         return NULL;
@@ -171,18 +168,20 @@ static guint8 *renderer_apply_adjustments_copy(const guint8 *pixel_data,
     if (!renderer_validate_pixel_data(width, height, rowstride, n_channels, &buffer_size)) {
         return NULL;
     }
-    guint8 *adjusted = g_malloc(buffer_size);
-    if (!adjusted) {
-        return NULL;
+    if (buffer_size > renderer->adjust_capacity) {
+        renderer->adjust_buffer = g_realloc(renderer->adjust_buffer, buffer_size);
+        renderer->adjust_capacity = buffer_size;
     }
+    guint8 *adjusted = renderer->adjust_buffer;
 
-    guint8 lut[256];
-    if (apply_gamma) {
+    guint8 *lut = renderer->gamma_lut;
+    if (apply_gamma && gamma != renderer->cached_gamma) {
         for (int i = 0; i < 256; i++) {
             double normalized = (double)i / 255.0;
             int value = (int)(pow(normalized, gamma) * 255.0 + 0.5);
             lut[i] = (guint8)CLAMP(value, 0, 255);
         }
+        renderer->cached_gamma = gamma;
     }
 
     gsize row_bytes = (gsize)width * (gsize)n_channels;
@@ -219,23 +218,15 @@ static guint8 *renderer_apply_adjustments_copy(const guint8 *pixel_data,
     return adjusted;
 }
 
-static guint8 *renderer_apply_color_enhance_copy(const guint8 *pixel_data,
-                                                 gint width,
-                                                 gint height,
-                                                 gint rowstride,
-                                                 gint n_channels,
-                                                 ColorEnhanceMode mode) {
-    return renderer_apply_adjustments_copy(pixel_data, width, height, rowstride, n_channels, 1.0,
-                                           mode);
-}
-
 guint8 *renderer_color_enhance_copy_for_test(const guint8 *pixel_data,
                                              gint width,
                                              gint height,
                                              gint rowstride,
                                              gint n_channels,
                                              ColorEnhanceMode mode) {
-    return renderer_apply_color_enhance_copy(pixel_data, width, height, rowstride, n_channels, mode);
+    ImageRenderer scratch = {0};
+    return renderer_apply_adjustments_copy(&scratch, pixel_data, width, height, rowstride,
+                                           n_channels, 1.0, mode);
 }
 
 guint8 *renderer_adjustments_copy_for_test(const guint8 *pixel_data,
@@ -245,8 +236,9 @@ guint8 *renderer_adjustments_copy_for_test(const guint8 *pixel_data,
                                            gint n_channels,
                                            gdouble gamma,
                                            ColorEnhanceMode mode) {
-    return renderer_apply_adjustments_copy(pixel_data, width, height, rowstride, n_channels, gamma,
-                                           mode);
+    ImageRenderer scratch = {0};
+    return renderer_apply_adjustments_copy(&scratch, pixel_data, width, height, rowstride,
+                                           n_channels, gamma, mode);
 }
 
 gboolean renderer_validate_pixel_data_for_test(gint width,
@@ -303,6 +295,7 @@ void renderer_destroy(ImageRenderer *renderer) {
     }
 
     g_mutex_clear(&renderer->state_mutex);
+    g_free(renderer->adjust_buffer);
     g_free(renderer);
 }
 
@@ -441,14 +434,17 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
     gint64 target_width = (gint64)renderer->config.max_width * cell_width * 2;
     gint64 target_height = (gint64)renderer->config.max_height * cell_height * 2;
     GdkPixbuf *pixbuf = NULL;
-    // JPEG can subsample during decode. Scaling PNG here adds another full-image pass.
+    // JPEG subsamples during decode. For other formats amortize scaling over adjustments.
     gchar *format_name = format ? gdk_pixbuf_format_get_name(format) : NULL;
     gboolean jpeg = g_strcmp0(format_name, "jpeg") == 0;
     g_free(format_name);
-    if (jpeg && source_width > 0 && source_height > 0 &&
-        target_width > 0 && target_height > 0 &&
-        target_width <= G_MAXINT && target_height <= G_MAXINT &&
-        (source_width > target_width || source_height > target_height)) {
+    const RenderProfile *profile = &renderer->config.profile;
+    gboolean adjust = (profile->gamma > 0.0 && profile->gamma != 1.0) ||
+                      profile->color_enhance == COLOR_ENHANCE_VIVID;
+    gint threshold = jpeg ? 1 : 4;
+    if ((jpeg || adjust) && source_width > 0 && source_height > 0 && target_width > 0 &&
+        target_height > 0 && target_width <= G_MAXINT && target_height <= G_MAXINT &&
+        (source_width > threshold * target_width || source_height > threshold * target_height)) {
         pixbuf = pixbuf_utils_load_from_stream_at_scale(filepath,
                                                         (gint)target_width,
                                                         (gint)target_height,
@@ -506,15 +502,14 @@ GString* renderer_render_image_data(ImageRenderer *renderer,
         return NULL;
     }
 
-    guint8 *adjusted = renderer_apply_adjustments_copy(pixel_data, width, height, rowstride,
-                                                       n_channels, renderer->config.profile.gamma,
-                                                       renderer->config.profile.color_enhance);
+    guint8 *adjusted = renderer_apply_adjustments_copy(
+        renderer, pixel_data, width, height, rowstride, n_channels, renderer->config.profile.gamma,
+        renderer->config.profile.color_enhance);
     const guint8 *pixels_to_draw = adjusted ? adjusted : pixel_data;
 
     // Draw pixels to canvas
-    chafa_canvas_draw_all_pixels(renderer->canvas, pixel_type,
-                                pixels_to_draw, width, height, rowstride);
-    g_free(adjusted);
+    chafa_canvas_draw_all_pixels(renderer->canvas, pixel_type, pixels_to_draw, width, height,
+                                 rowstride);
 
     // Generate output using detected terminal capabilities.
     GString *output = chafa_canvas_print(renderer->canvas, renderer->term_info);

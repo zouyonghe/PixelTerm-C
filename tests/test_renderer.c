@@ -581,7 +581,60 @@ static void test_terminal_refresh_modes_and_override(void) {
     renderer_destroy(renderer);
 }
 
+static void test_adjustment_cache(void) {
+    ImageRenderer *r = renderer_create();
+    RendererConfig config = {.max_width = 2, .max_height = 1, .profile = render_profile_default()};
+    config.profile.protocol = RENDER_PROTOCOL_TEXT;
+    g_assert_cmpint(renderer_initialize(r, &config), ==, ERROR_NONE);
+    guint8 pixels[16] = {128, 64, 32, 255};
+    guint8 *previous = NULL;
+    for (int i = 0; i < 4; i++) {
+        r->config.profile.gamma = i == 3 ? 0.5 : 2.0;
+        gint side = i == 1 ? 2 : 1;
+        GString *s = renderer_render_image_data(r, pixels, side, side, side * 4, 4);
+        g_assert_nonnull(s);
+        g_string_free(s, TRUE);
+        g_assert_cmpuint(r->adjust_capacity, ==, i ? 16 : 4);
+        if (i > 1)
+            g_assert_true(previous == r->adjust_buffer);
+        previous = r->adjust_buffer;
+        g_assert_cmpfloat(r->cached_gamma, ==, r->config.profile.gamma);
+        g_assert_cmpuint(previous[0], ==, i == 3 ? 181 : 64);
+        g_assert_cmpuint(previous[3], ==, 255);
+    }
+    renderer_destroy(r);
+}
+
+static void test_large_png_adjustments(void) {
+    gchar *path = create_temp_path(".png");
+    GdkPixbuf *png = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 1024, 512);
+    gdk_pixbuf_fill(png, 0x804020ff);
+    g_assert_true(gdk_pixbuf_save(png, path, "png", NULL, NULL));
+    g_object_unref(png);
+    RendererConfig config = {.max_width = 2, .max_height = 1, .profile = render_profile_default()};
+    config.profile.protocol = RENDER_PROTOCOL_TEXT;
+    for (int i = 0; i < 3; i++) {
+        ImageRenderer *r = renderer_create();
+        g_assert_cmpint(renderer_initialize(r, &config), ==, ERROR_NONE);
+        r->config.profile.gamma = i == 1 ? 1.5 : 1.0;
+        r->config.profile.color_enhance = i == 2 ? COLOR_ENHANCE_VIVID : COLOR_ENHANCE_OFF;
+        GString *s = renderer_render_image_file(r, path);
+        g_assert_nonnull(s);
+        g_string_free(s, TRUE);
+        /* The unscaled stream stub returns 1x1. The scaled path decodes the actual PNG. */
+        if (!i) {
+            g_assert_null(r->adjust_buffer);
+        } else {
+            g_assert_cmpuint(r->adjust_capacity, >, 4);
+            g_assert_cmpuint(r->adjust_capacity, <, 1024 * 512 * 3);
+        }
+        renderer_destroy(r);
+    }
+}
+
 void register_renderer_tests(void) {
+    g_test_add_func("/renderer/adjustment_cache", test_adjustment_cache);
+    g_test_add_func("/renderer/large_png_adjustments", test_large_png_adjustments);
     g_test_add_func("/renderer/canvas/refresh_modes_and_override",
                     test_terminal_refresh_modes_and_override);
     g_test_add_data_func("/renderer/canvas/reuse_text", NULL, test_renderer_canvas_reuse);

@@ -167,6 +167,7 @@ static void test_middle_click_resets_single_image_zoom_and_ignored_in_book(void)
     terminal_output_set_sink(NULL);
     g_string_free(rendered, TRUE);
     app_reset_image_view(&app);
+    renderer_destroy(app.still_renderer);
     g_ptr_array_unref(app.image_files);
 }
 
