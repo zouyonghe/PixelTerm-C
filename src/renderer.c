@@ -476,9 +476,10 @@ GString* renderer_render_image_file(ImageRenderer *renderer, const char *filepat
         target_width = target_width > 0 ? MIN(target_width, max_width) : max_width;
         target_height = target_height > 0 ? MIN(target_height, max_height) : max_height;
     }
-    gboolean sample = (jpeg || adjust) && valid_source && target_width > 0 && target_height > 0 &&
-                      target_width <= G_MAXINT && target_height <= G_MAXINT &&
-                      (source_width > threshold * target_width || source_height > threshold * target_height);
+    gboolean sample =
+        (jpeg || adjust) && valid_source && target_width > 0 && target_height > 0 &&
+        target_width <= G_MAXINT && target_height <= G_MAXINT &&
+        (source_width > threshold * target_width || source_height > threshold * target_height);
     if (oversized || sample) {
         pixbuf = pixbuf_utils_load_from_stream_at_scale(filepath,
                                                         (gint)target_width,

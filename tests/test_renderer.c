@@ -681,13 +681,14 @@ static void test_oversized_image_file(gconstpointer data) {
     const gchar *format = data;
     gboolean jpeg = g_str_equal(format, "jpeg");
     gchar *path = create_temp_path(jpeg ? ".jpg" : ".png");
-    GdkPixbuf *source = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8,
-                                      jpeg ? 6000 : 4000, jpeg ? 4000 : 6000);
+    GdkPixbuf *source =
+        gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, jpeg ? 6000 : 4000, jpeg ? 4000 : 6000);
     gdk_pixbuf_fill(source, 0x804020ff);
     g_assert_true(gdk_pixbuf_save(source, path, format, NULL, NULL));
     g_object_unref(source);
 
-    RendererConfig config = {.max_width = 480, .max_height = 135, .profile = render_profile_default()};
+    RendererConfig config = {
+        .max_width = 480, .max_height = 135, .profile = render_profile_default()};
     config.profile.protocol = RENDER_PROTOCOL_TEXT;
     ImageRenderer *renderer = renderer_create();
     g_assert_cmpint(renderer_initialize(renderer, &config), ==, ERROR_NONE);
