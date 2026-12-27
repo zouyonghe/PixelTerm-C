@@ -69,20 +69,31 @@ int main(void) {
     terminal_output_set_sink(&sink);
 
     gchar *path = fixture();
-    for (int mode = 0; mode < 4; ++mode) {
+    const char *names[] = {
+        "grid",        "reverse",      "single",    "spread",           "fast-single",
+        "fast-spread", "fast-reverse", "fast-skip", "fast-skip-spread", "horizontal"};
+    for (guint mode = 0; mode < G_N_ELEMENTS(names); ++mode) {
+        gboolean spread = mode == 3 || mode == 5 || mode == 8 || mode == 9;
         PixelTermApp app = {.ui_text_hidden = TRUE, .render_profile = render_profile_default()};
         app.render_profile.protocol = RENDER_PROTOCOL_TEXT;
         g_assert_cmpint(app_open_book(&app, path), ==, ERROR_NONE);
         app.mode = mode ? APP_MODE_BOOK : APP_MODE_BOOK_PREVIEW;
-        app.term_width = mode == 3 ? 160 : 80;
+        app.term_width = spread ? 160 : 80;
         app.term_height = 30;
         app.book.preview_zoom = 12;
-        g_assert_cmpint(app_book_use_double_page(&app), ==, mode == 3);
+        g_assert_cmpint(app_book_use_double_page(&app), ==, spread);
         gint64 total = 0;
-        for (int i = 0; i <= 15; ++i) {
-            app.book.page = mode == 3 ? 2 * i : mode == 2 ? i : mode == 1 ? 31 - i : 0;
+        int turns = mode == 8 ? 7 : 15;
+        for (int i = 0; i <= turns; ++i) {
+            app.book.page = i * (spread ? 2 : 1) * (mode >= 7 ? 2 : 1);
+            if (mode == 9)
+                app.book.page = 30 - i;
+            if (mode == 1 || mode == 6)
+                app.book.page = 31 - i;
+            if (!mode)
+                app.book.page = 0;
             app.book.preview_selected = i % 2;
-            if (mode >= 1)
+            if ((mode >= 1 && mode <= 3) || mode == 9)
                 g_usleep(30000);
             gint64 start = g_get_monotonic_time();
             ErrorCode result = mode ? app_render_book_page(&app) : app_render_book_preview(&app);
@@ -94,9 +105,7 @@ int main(void) {
                 g_assert_cmpint(app.term_height, ==, 30);
             }
         }
-        g_printerr("%s %.3f ms/frame\n",
-                   ((const char *[]){"grid", "reverse", "single", "spread"})[mode],
-                   total / 15000.0);
+        g_printerr("%s %.3f ms/frame\n", names[mode], total / (turns * 1000.0));
         app_close_book(&app);
         g_free(app.current_directory);
     }

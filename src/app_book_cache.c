@@ -20,7 +20,7 @@ struct BookCache {
     GQueue pages;
     gsize bytes;
     GThread *worker;
-    gint next, count;
+    gint previous, next, count;
 };
 
 static void evict(struct BookCache *cache) {
@@ -73,6 +73,7 @@ ErrorCode app_book_cache_prepare(PixelTermApp *app, gint cols, gint rows) {
         app_book_cache_free(cache);
         app->book.cache = cache = g_new0(struct BookCache, 1);
         cache->doc = app->book.doc;
+        cache->previous = -1;
         cache->cols = cols;
         cache->rows = rows;
         cache->cell_width = width;
@@ -145,11 +146,24 @@ static gpointer prefetch(gpointer data) {
 }
 
 void app_book_prefetch(BookState *book, gint step) {
-    if (book->page_count - book->page <= step)
-        return;
     struct BookCache *cache = book->cache;
-    cache->next = book->page + step;
-    cache->count = MIN(step, book->page_count - cache->next);
+    gint previous = cache->previous;
+    cache->previous = book->page;
+    /* A jump gives no reliable direction; the next turn must join any work we start. */
+    gint distance = previous < 0 ? step : ABS(book->page - previous);
+    if (!distance || distance > step)
+        return;
+    if (book->page < previous) {
+        if (book->page <= 0)
+            return;
+        cache->next = MAX(0, book->page - distance);
+        cache->count = book->page - cache->next;
+    } else {
+        if (book->page_count - book->page <= step)
+            return;
+        cache->next = book->page + step;
+        cache->count = MIN(distance, book->page_count - cache->next);
+    }
     gint missing = cache->count;
     for (GList *link = cache->pages.head; link; link = link->next) {
         Entry *entry = link->data;
