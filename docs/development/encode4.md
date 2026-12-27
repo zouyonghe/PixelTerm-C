@@ -59,8 +59,8 @@ int main(int argc, char **argv) {
 Run with the two executable paths as arguments (macOS RSS units):
 
 ```python
-import fcntl, os, statistics, subprocess, sys
-locks = os.path.join(os.environ.get('TMPDIR', '/tmp'), 'opencode')
+import fcntl, os, statistics, subprocess, sys, tempfile
+locks = os.path.join(tempfile.gettempdir(), 'opencode')
 os.makedirs(locks, exist_ok=True)
 with open(os.path.join(locks, 'pt4.lock'), 'a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
