@@ -31,8 +31,8 @@ Build `54b67b7` and candidate separately with
 Save each `bin/bench-book` as `base` or `new`. Run from that directory:
 
 ```python
-import fcntl, os, subprocess
-locks = os.path.join(os.environ.get('TMPDIR', '/tmp'), 'opencode')
+import fcntl, os, subprocess, tempfile
+locks = os.path.join(tempfile.gettempdir(), 'opencode')
 os.makedirs(locks, exist_ok=True)
 with open(os.path.join(locks, 'pt4.lock'), 'a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
