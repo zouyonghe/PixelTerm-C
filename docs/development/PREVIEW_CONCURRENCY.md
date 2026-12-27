@@ -29,9 +29,14 @@ completion did not consistently improve first feedback.
    checkout vary only `videos >= 2` in `src/preloader.c` for caps 1–4.
    Build each with `make -j2 -f benchmarks/Makefile EXTRA_CFLAGS=-Werror bin/benchmarks/preview`
    and save each executable separately. For mixed cases change `copy_clips`
-   in `benchmarks/preview.c` to select `image-fixtures/4k.jpg` and a `.jpg`
+   in `benchmarks/preview.c` to select the absolute path to `image-fixtures/4k.jpg`
+   under the generated fixture directory and a `.jpg`
    destination every second or fourth file (one-based), on both pages.
-2. Hold `fcntl.flock(lock, fcntl.LOCK_EX)` on `$TMPDIR/opencode/pt4.lock`
+2. In a Python driver, `import fcntl, os, tempfile`, set
+   `directory = os.path.join(tempfile.gettempdir(), 'opencode')`, run
+   `os.makedirs(directory, exist_ok=True)` and open
+   `lock = open(os.path.join(directory, 'pt4.lock'), 'a')`.
+   Hold `fcntl.flock(lock, fcntl.LOCK_EX)` with the file open
    throughout timing. Run `/usr/bin/time -l <binary> grid <absolute-clip-4k24.mp4>`
    or `flip`, one process per sample. Warm each cap once. Rotate `[2,3,1,4]`
    left by round index modulo four for rounds 0–7; reverse each order in

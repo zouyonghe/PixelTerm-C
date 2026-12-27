@@ -4,12 +4,14 @@ Baseline `d3f22c2`, M1 Pro, Apple Clang 21, macOS, `-O2 -Werror`.
 Keep the current build defaults. PGO increased the executable from 315,224 to
 321,496 bytes and showed no consistent latency win across these workloads.
 
-Generate the standard fixtures with `benchmarks/generate.py`. Build application
-objects with `-fprofile-instr-generate`, set `LLVM_PROFILE_FILE` to a fresh
-directory with `%p.profraw`, then run `image render-jpg`, `image scan` on mixed,
-`video play-off`, `micro gamma-gradient-1080p`, `preview grid` and `pixelterm
+Set `fixtures=$(mktemp -d)` and run `python3 benchmarks/generate.py "$fixtures"`.
+Build application objects with `-fprofile-instr-generate`. Set `profiles=$(mktemp -d)`
+and `export LLVM_PROFILE_FILE="$profiles/%p.profraw"`. From `bin/benchmarks`
+run `./image render-jpg "$fixtures/image-fixtures"`, `./image scan "$fixtures/image-fixtures/mixed"`,
+`./video play-off "$fixtures/clip-4k24.mp4"`, `./micro gamma-gradient-1080p`,
+`./preview grid "$fixtures/clip-4k24.mp4"` and `../pixelterm
 --version`. Merge the profiles with `xcrun llvm-profdata merge -o app.profdata
-*.profraw`. Recompile application objects with `-fprofile-instr-use=/absolute/path/to/app.profdata`.
+"$profiles"/*.profraw`. Recompile application objects with `-fprofile-instr-use=/absolute/path/to/app.profdata`.
 Link both sets with the same unprofiled harnesses (separate programs share
 the symbol `main`). This training set includes some evaluation workloads.
 

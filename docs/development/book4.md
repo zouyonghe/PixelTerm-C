@@ -15,9 +15,13 @@ The first turn after a burst may render synchronously before prefetch resumes.
 
 ## Reproduce
 
+Fetch the harness from #109 with `git fetch origin pull/109/head` and check out
+`54b67b7582c5de55b67465af2955f4c2cccb2de3` in a separate worktree. Its
+`tests/bench_book.c` includes all ten modes below.
 To recreate the experimental candidate on `54b67b7`, add `gint64 last_display_us`
 and `gboolean rapid_turn` to `BookCache` in `src/app_book_cache.c`. Immediately
-before `finish(cache)` in `app_book_cache_prepare`, set `cache->rapid_turn =
+before `finish(cache)` in `app_book_cache_prepare`, inside the `if (cache)` guard
+(add braces), set `cache->rapid_turn =
 g_get_monotonic_time() - cache->last_display_us < 5000`. After assigning
 `cache->previous` in `app_book_prefetch`, update `cache->last_display_us` from
 the same clock. In the backward branch also return for `step == 1 && cache->rapid_turn`.
@@ -28,12 +32,14 @@ Save each `bin/bench-book` as `base` or `new`. Run from that directory:
 
 ```python
 import fcntl, os, subprocess
-with open(os.environ['TMPDIR'] + '/opencode/pt4.lock', 'a') as lock:
+locks = os.path.join(os.environ.get('TMPDIR', '/tmp'), 'opencode')
+os.makedirs(locks, exist_ok=True)
+with open(os.path.join(locks, 'pt4.lock'), 'a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     for i in range(24):
         for name in ['base', 'new'][::(-1)**i]:
             with open(name + '.log', 'a') as log:
-                subprocess.run(['/usr/bin/time', '-l', './' + name], stderr=log, check=True)
+                subprocess.run(['/usr/bin/time', '-l', './' + name], stdout=log, stderr=log, check=True)
 ```
 
 Median / nearest-rank p95 of run means (ms/frame, excluding initial frame
