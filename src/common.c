@@ -358,7 +358,8 @@ static const char *const KNOWN_NON_MEDIA_EXTENSIONS[] = {
     ".mjs", ".cjs",   ".ts",       ".tsx",  ".jsx", ".java", ".kt",   ".swift", ".sh",   ".bash",
     ".zsh", ".fish",  ".o",        ".obj",  ".d",   ".a",    ".so",   ".dylib", ".dll",  ".exe",
     ".pyc", ".class", ".zip",      ".tar",  ".gz",  ".tgz",  ".bz2",  ".xz",    ".zst",  ".7z",
-    ".rar", ".lock",  ".bak",      ".tmp",  ".swp", NULL};
+    ".rar", ".lock",  ".bak",      ".tmp",  ".swp", ".mp3",  ".wav",  ".flac",  ".opus", ".m4a",
+    ".aac", ".wma",   ".aiff",     ".ape",  ".m4b", ".m4r",  ".oga",  ".ogg",   ".mka",  NULL};
 
 gboolean is_known_non_media_file(const char *filename) {
     if (!filename) {

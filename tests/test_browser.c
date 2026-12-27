@@ -251,6 +251,7 @@ static void test_browser_scan_preserves_unknown_ext_video_and_skips_non_media(vo
     gchar *video_dat = write_file_in_dir(dir, "clip.dat", k_mp4, sizeof(k_mp4));
     gchar *note_txt = write_file_in_dir(dir, "note.txt", k_mp4, sizeof(k_mp4));
     gchar *book_pdf = write_file_in_dir(dir, "book.pdf", k_mp4, sizeof(k_mp4));
+    gchar *audio_m4a = write_file_in_dir(dir, "track.m4a", k_mp4, sizeof(k_mp4));
 
     FileBrowser *browser = browser_create();
     g_assert_nonnull(browser);
@@ -262,6 +263,7 @@ static void test_browser_scan_preserves_unknown_ext_video_and_skips_non_media(vo
     g_free(video_dat);
     g_free(note_txt);
     g_free(book_pdf);
+    g_free(audio_m4a);
 }
 
 void register_browser_tests(void) {
