@@ -677,6 +677,50 @@ static void test_adjustment_cache(void) {
     renderer_destroy(r);
 }
 
+static void test_oversized_image_file(gconstpointer data) {
+    const gchar *format = data;
+    gboolean jpeg = g_str_equal(format, "jpeg");
+    gchar *path = create_temp_path(jpeg ? ".jpg" : ".png");
+    gint width = jpeg ? 6000 : 4000;
+    gint height = jpeg ? 4000 : 6000;
+    GdkPixbuf *source = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, width, height);
+    gdk_pixbuf_fill(source, 0x804020ff);
+    g_assert_true(gdk_pixbuf_save(source, path, format, NULL, NULL));
+    g_object_unref(source);
+
+    // Keep the 2x sampling target large enough that only the pixel cap forces scaling.
+    gint cell_width, cell_height;
+    gdouble font_ratio;
+    get_terminal_cell_metrics(&cell_width, &cell_height, &font_ratio);
+    RendererConfig config = {.max_width = MAX(480, (3000 + cell_width - 1) / cell_width),
+                             .max_height = MAX(135, (3000 + cell_height - 1) / cell_height),
+                             .preserve_aspect_ratio = TRUE,
+                             .profile = render_profile_default()};
+    config.profile.protocol = RENDER_PROTOCOL_TEXT;
+    ImageRenderer *renderer = renderer_create();
+    g_assert_cmpint(renderer_initialize(renderer, &config), ==, ERROR_NONE);
+    GString *output = renderer_render_image_file(renderer, path);
+    g_assert_nonnull(output);
+    g_assert_cmpuint(output->len, >, 0);
+    g_string_free(output, TRUE);
+    gint rw, rh;
+    renderer_get_rendered_dimensions(renderer, &rw, &rh);
+    gint expected_width = config.max_width, expected_height = config.max_height;
+    chafa_calc_canvas_geometry(width, height, &expected_width, &expected_height, font_ratio, TRUE,
+                               FALSE);
+    g_assert_cmpint(rw, ==, expected_width);
+    g_assert_cmpint(rh, ==, expected_height);
+
+    renderer->config.profile.gamma = 1.5;
+    output = renderer_render_image_file(renderer, path);
+    g_assert_nonnull(output);
+    // The unscaled PNG stub produces only one padded RGB pixel (4 bytes).
+    g_assert_cmpuint(renderer->adjust_capacity, >, 4);
+    g_assert_cmpuint(renderer->adjust_capacity, <=, PIXELTERM_MAX_DECODED_PIXELS * 3);
+    g_string_free(output, TRUE);
+    renderer_destroy(renderer);
+}
+
 static void test_large_png_adjustments(void) {
     gchar *path = create_temp_path(".png");
     GdkPixbuf *png = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 1024, 512);
@@ -708,6 +752,8 @@ void register_renderer_tests(void) {
     g_test_add_func("/renderer/adjustment_cache", test_adjustment_cache);
     g_test_add_func("/renderer/video_adjustments", test_video_adjustments);
     g_test_add_func("/renderer/large_png_adjustments", test_large_png_adjustments);
+    g_test_add_data_func("/renderer/oversized/jpeg", "jpeg", test_oversized_image_file);
+    g_test_add_data_func("/renderer/oversized/png", "png", test_oversized_image_file);
     g_test_add_func("/renderer/canvas/refresh_modes_and_override",
                     test_terminal_refresh_modes_and_override);
     g_test_add_data_func("/renderer/canvas/reuse_text", NULL, test_renderer_canvas_reuse);
