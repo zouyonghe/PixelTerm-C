@@ -443,8 +443,11 @@ static void test_vivid_vector_tail(void) {
             g_assert_cmpmem(a + y * 104 + x * 3, 3, b + y * 140 + x * 4, 3);
             g_assert_cmpint(b[y * 140 + x * 4 + 3], ==, x);
         }
-        g_assert_cmpint(a[y * 104 + 103], ==, 0);
-        g_assert_cmpint(b[y * 140 + 139], ==, 0);
+        g_assert_cmpint(a[y * 104 + 96], !=, rgb[y * 104 + 96]);
+        for (int i = 99; i < 104; i++)
+            g_assert_cmpint(a[y * 104 + i], ==, 0);
+        for (int i = 132; i < 140; i++)
+            g_assert_cmpint(b[y * 140 + i], ==, 0);
     }
     g_free(a);
     g_free(b);
