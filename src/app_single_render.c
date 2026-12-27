@@ -1,22 +1,25 @@
-#include "app.h"
-#include "app_media_session.h"
-#include "media_playback.h"
-#include "renderer.h"
-#include "preloader.h"
-#include "media_utils.h"
-#include "text_utils.h"
-#include "preload_control.h"
-#include "grid_render.h"
-#include "pixbuf_utils.h"
-#include "app_single_render_internal.h"
-#include "app_single_render_test_internal.h"
-#include "ui_render_utils.h"
-#include "terminal_output.h"
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <math.h>
 
+#include "app.h"
+#include "app_media_session.h"
+#include "app_single_render_internal.h"
+#include "app_single_render_test_internal.h"
+#include "grid_render.h"
+#include "media_buffer.h"
+#include "media_playback.h"
+#include "media_utils.h"
+#include "pixbuf_utils.h"
+#include "preload_control.h"
+#include "preloader.h"
+#include "renderer.h"
+#include "terminal_output.h"
+#include "text_utils.h"
+#include "ui_render_utils.h"
+
 static const AppSingleRenderTestHooks *app_single_render_test_hooks = NULL;
 enum { VIDEO_TIMELINE_ROWS = 2 };
+enum { ZOOM_MAX_DIM = 4096 };
 
 GdkPixbuf *app_get_zoom_source(PixelTermApp *app, const char *filepath) {
     if (!app || !filepath) {
@@ -32,9 +35,26 @@ GdkPixbuf *app_get_zoom_source(PixelTermApp *app, const char *filepath) {
     }
     if (!app->image_source_cache) {
         GError *error = NULL;
-        app->image_source_cache = pixbuf_utils_load_from_stream(filepath, &error);
+        gint width = 0, height = 0;
+        gdk_pixbuf_get_file_info(filepath, &width, &height);
+        GdkPixbuf *source;
+        if (width > 0 && height > 0 && (gint64)width * height > PIXELTERM_MAX_DECODED_PIXELS) {
+            // Zoom never displays more than ZOOM_MAX_DIM pixels on either axis.
+            source = pixbuf_utils_load_from_stream_at_scale(filepath, ZOOM_MAX_DIM, ZOOM_MAX_DIM,
+                                                            &error);
+        } else {
+            source = pixbuf_utils_load_from_stream(filepath, &error);
+        }
         g_clear_error(&error);
-        if (app->image_source_cache) {
+        if (source && !media_buffer_validate_layout(gdk_pixbuf_get_width(source),
+                                                    gdk_pixbuf_get_height(source),
+                                                    gdk_pixbuf_get_rowstride(source),
+                                                    gdk_pixbuf_get_n_channels(source), 1, NULL)) {
+            g_object_unref(source);
+            return NULL;
+        }
+        if (source) {
+            app->image_source_cache = source;
             app->image_source_cache_path = g_strdup(filepath);
             app->image_source_cache_signature = signature;
         }
@@ -677,7 +697,7 @@ static ErrorCode app_load_zoom_image(PixelTermApp *app, const gchar *filepath, G
     gdouble desired_scale = base_scale * app->image_zoom;
     gdouble scaled_w = (gdouble)orig_w * desired_scale;
     gdouble scaled_h = (gdouble)orig_h * desired_scale;
-    const gdouble max_dim = 4096.0;
+    const gdouble max_dim = ZOOM_MAX_DIM;
     if (scaled_w > max_dim || scaled_h > max_dim) {
         gdouble descale = scaled_w / max_dim;
         gdouble descale_h = scaled_h / max_dim;
