@@ -60,7 +60,7 @@ ErrorCode browser_scan_directory(FileBrowser *browser, const char *directory) {
         if (entry->d_type != DT_REG && entry->d_type != DT_LNK && entry->d_type != DT_UNKNOWN) continue;
 #endif
         gchar *full_path = g_build_filename(directory, entry->d_name, NULL);
-        if (get_file_extension(full_path) && !is_media_file(full_path)) {
+        if (is_known_non_media_file(full_path)) {
             g_free(full_path);
             continue;
         }

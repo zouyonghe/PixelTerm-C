@@ -113,7 +113,9 @@ ssize_t terminal_output_descriptor_write_until(int fd, const char *bytes, gsize 
     gboolean session_scope = session_stream && fd == session_fd && !session_pending_write;
     int flags = session_scope ? 0 : output_fcntl(fd, F_GETFL, 0);
     gboolean changed = !session_scope && flags >= 0 && !(flags & O_NONBLOCK);
-    if (!session_scope && (flags < 0 || (changed && output_fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0))) return -1;
+    if (!session_scope &&
+        (flags < 0 || (changed && output_fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0)))
+        return -1;
     gsize written = 0;
     /* SSH and terminal graphics consumers can pause longer than one render tick. */
     const gint64 idle_timeout_us = 2 * G_TIME_SPAN_SECOND;
@@ -173,15 +175,6 @@ gboolean terminal_output_begin_session(void) {
     if (!terminal_output_flush()) return FALSE;
     session_fd = fcntl(fileno(stdout), F_DUPFD_CLOEXEC, 0);
     if (session_fd < 0) return FALSE;
-    session_original_flags = output_fcntl(session_fd, F_GETFL, 0);
-    if (session_original_flags < 0 ||
-        (!(session_original_flags & O_NONBLOCK) &&
-         output_fcntl(session_fd, F_SETFL, session_original_flags | O_NONBLOCK) < 0)) {
-        close(session_fd);
-        session_fd = -1;
-        return FALSE;
-    }
-    session_needs_restore = !(session_original_flags & O_NONBLOCK);
 #ifdef __APPLE__
     FILE *stream = funopen(NULL, NULL, terminal_output_session_write, NULL, NULL);
 #else
@@ -189,12 +182,20 @@ gboolean terminal_output_begin_session(void) {
     FILE *stream = fopencookie(NULL, "w", hooks);
 #endif
     if (!stream) {
-        if (session_needs_restore) output_fcntl(session_fd, F_SETFL, session_original_flags);
         close(session_fd);
         session_fd = -1;
-        session_needs_restore = FALSE;
         return FALSE;
     }
+    session_original_flags = output_fcntl(session_fd, F_GETFL, 0);
+    if (session_original_flags < 0 ||
+        (!(session_original_flags & O_NONBLOCK) &&
+         output_fcntl(session_fd, F_SETFL, session_original_flags | O_NONBLOCK) < 0)) {
+        fclose(stream);
+        close(session_fd);
+        session_fd = -1;
+        return FALSE;
+    }
+    session_needs_restore = !(session_original_flags & O_NONBLOCK);
     session_stdout = stdout;
     session_stream = stream;
     session_write_failed = FALSE;
@@ -257,7 +258,8 @@ gboolean terminal_output_end_session(void) {
     next_cleanup_retry_us = 0;
     stdout = session_stdout;
     if (session_needs_restore) {
-        if (!restore_descriptor(session_fd, session_original_flags)) success = FALSE;
+        if (!restore_descriptor(session_fd, session_original_flags))
+            success = FALSE;
         session_needs_restore = FALSE;
     }
     if (fclose(session_stream) != 0) success = FALSE;
