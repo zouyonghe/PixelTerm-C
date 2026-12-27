@@ -35,6 +35,9 @@ static int detached_flags;
 typedef struct { int fd, flags; } RetiredFlags;
 static GQueue retired_flags = G_QUEUE_INIT;
 static gboolean session_write_failed;
+static int session_original_flags;
+static gboolean session_needs_restore;
+static gboolean session_pending_write;
 static gboolean recovery_pending;
 static GString *pending_chunk;
 static gboolean chunk_failed;
@@ -107,9 +110,10 @@ ssize_t terminal_output_descriptor_write(int fd, const char *bytes, gsize length
 ssize_t terminal_output_descriptor_write_until(int fd, const char *bytes, gsize length,
                                                gboolean *attempted, gint64 deadline_us) {
     if (!restore_descriptor_flags()) return -1;
-    int flags = output_fcntl(fd, F_GETFL, 0);
-    gboolean changed = flags >= 0 && !(flags & O_NONBLOCK);
-    if (flags < 0 || (changed && output_fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0)) return -1;
+    gboolean session_scope = session_stream && fd == session_fd && !session_pending_write;
+    int flags = session_scope ? 0 : output_fcntl(fd, F_GETFL, 0);
+    gboolean changed = !session_scope && flags >= 0 && !(flags & O_NONBLOCK);
+    if (!session_scope && (flags < 0 || (changed && output_fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0))) return -1;
     gsize written = 0;
     /* SSH and terminal graphics consumers can pause longer than one render tick. */
     const gint64 idle_timeout_us = 2 * G_TIME_SPAN_SECOND;
@@ -169,6 +173,15 @@ gboolean terminal_output_begin_session(void) {
     if (!terminal_output_flush()) return FALSE;
     session_fd = fcntl(fileno(stdout), F_DUPFD_CLOEXEC, 0);
     if (session_fd < 0) return FALSE;
+    session_original_flags = output_fcntl(session_fd, F_GETFL, 0);
+    if (session_original_flags < 0 ||
+        (!(session_original_flags & O_NONBLOCK) &&
+         output_fcntl(session_fd, F_SETFL, session_original_flags | O_NONBLOCK) < 0)) {
+        close(session_fd);
+        session_fd = -1;
+        return FALSE;
+    }
+    session_needs_restore = !(session_original_flags & O_NONBLOCK);
 #ifdef __APPLE__
     FILE *stream = funopen(NULL, NULL, terminal_output_session_write, NULL, NULL);
 #else
@@ -176,8 +189,10 @@ gboolean terminal_output_begin_session(void) {
     FILE *stream = fopencookie(NULL, "w", hooks);
 #endif
     if (!stream) {
+        if (session_needs_restore) output_fcntl(session_fd, F_SETFL, session_original_flags);
         close(session_fd);
         session_fd = -1;
+        session_needs_restore = FALSE;
         return FALSE;
     }
     session_stdout = stdout;
@@ -241,6 +256,10 @@ gboolean terminal_output_end_session(void) {
     recovery_pending = FALSE;
     next_cleanup_retry_us = 0;
     stdout = session_stdout;
+    if (session_needs_restore) {
+        if (!restore_descriptor(session_fd, session_original_flags)) success = FALSE;
+        session_needs_restore = FALSE;
+    }
     if (fclose(session_stream) != 0) success = FALSE;
     session_stdout = session_stream = NULL;
     terminal_output_detach_session_fd();
@@ -367,8 +386,12 @@ static gboolean terminal_output_pending_uses_stdout(const PendingOutput *pending
 static gboolean terminal_output_submit_pending(const PendingOutput *pending, gboolean *attempted,
                                                gint64 deadline_us) {
     const GString *command = pending->bytes;
-    if (terminal_output_pending_uses_stdout(pending))
-        return terminal_output_submit(command->str, command->len, attempted);
+    if (terminal_output_pending_uses_stdout(pending)) {
+        session_pending_write = pending->endpoint_fd == session_fd && stdout == session_stream;
+        gboolean success = terminal_output_submit(command->str, command->len, attempted);
+        session_pending_write = FALSE;
+        return success;
+    }
     int fd = pending->endpoint_fd;
     if (detached_needs_restore && fd == detached_fd) return FALSE;
     ssize_t count = terminal_output_descriptor_write_until(fd, command->str, command->len, attempted,
@@ -450,10 +473,12 @@ static gboolean terminal_output_drain_chunk(void) {
         pending_chunk_offset = pending_chunk->len;
     } else {
         errno = 0;
+        session_pending_write = stdout == session_stream && fd == session_fd;
         ssize_t count = terminal_output_descriptor_write_until(fd,
             pending_chunk->str + pending_chunk_offset,
             pending_chunk->len - pending_chunk_offset, NULL,
             g_get_monotonic_time() + 2000);
+        session_pending_write = FALSE;
         if (count > 0) {
             pending_chunk_offset += (gsize)count;
             pending_chunk_progress_us = g_get_monotonic_time();

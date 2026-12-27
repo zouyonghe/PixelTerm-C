@@ -423,7 +423,7 @@ static void test_session_frame_uses_one_flag_scope(void) {
     fputs("prefix", stdout);
     g_assert_true(terminal_output_flush());
     int flags = fcntl(fd, F_GETFL);
-    g_assert_cmpint(flags & O_NONBLOCK, ==, 0);
+    g_assert_cmpint(flags & O_NONBLOCK, !=, 0);
     char frame[65537] = {0};
     session_flag_reads = 0;
     terminal_output_set_fcntl_for_test(count_session_flags);
@@ -435,7 +435,7 @@ static void test_session_frame_uses_one_flag_scope(void) {
     g_assert_true(success);
     g_assert_cmpint(ftell(capture), ==, 6 + sizeof(frame));
     fclose(capture);
-    g_assert_cmpuint(session_flag_reads, ==, 1);
+    g_assert_cmpuint(session_flag_reads, ==, 0);
 }
 
 void register_terminal_output_tests(void) {
