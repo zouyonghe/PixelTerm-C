@@ -35,6 +35,17 @@ def run_once(command, setup_image, timeout):
         return parse_elapsed(result.stdout, command)
 
 
+def resolve_existing_args(command, caller_cwd):
+    resolved = [command[0]]
+    for argument in command[1:]:
+        path = pathlib.Path(argument).expanduser()
+        if not path.is_absolute() and (caller_cwd / path).exists():
+            resolved.append(str((caller_cwd / path).resolve()))
+        else:
+            resolved.append(argument)
+    return resolved
+
+
 def summarize(values):
     median = statistics.median(values)
     mad = statistics.median(abs(value - median) for value in values)
@@ -53,7 +64,11 @@ def main():
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if args.runs < 1 or args.warmups < 0 or not command:
         parser.error("runs must be positive; command is required after --")
+    if args.timeout <= 0:
+        parser.error("timeout must be positive")
 
+    caller_cwd = pathlib.Path.cwd()
+    command = resolve_existing_args(command, caller_cwd)
     command[0] = str(pathlib.Path(command[0]).expanduser().resolve())
     if args.baseline:
         baseline = [str(args.baseline.expanduser().resolve()), *command[1:]]

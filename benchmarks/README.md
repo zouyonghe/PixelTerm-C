@@ -27,16 +27,16 @@ nonzero status.
 
 ```sh
 # Image probes/rendering (16 fixtures; rgba uses 24 synthetic frames)
-bin/benchmarks/image probe-jpg
-bin/benchmarks/image probe-png
-bin/benchmarks/image render-jpg
-bin/benchmarks/image render-png
-bin/benchmarks/image render-mixed
-bin/benchmarks/image render-vivid
+bin/benchmarks/image probe-jpg /tmp/pixelterm-bench-fixtures/image-fixtures
+bin/benchmarks/image probe-png /tmp/pixelterm-bench-fixtures/image-fixtures
+bin/benchmarks/image render-jpg /tmp/pixelterm-bench-fixtures/image-fixtures
+bin/benchmarks/image render-png /tmp/pixelterm-bench-fixtures/image-fixtures
+bin/benchmarks/image render-mixed /tmp/pixelterm-bench-fixtures/image-fixtures/mixed
+bin/benchmarks/image render-vivid /tmp/pixelterm-bench-fixtures/image-fixtures
 bin/benchmarks/image rgba
 
 # Scan the generated 1,636-entry mixed directory
-bin/benchmarks/image scan
+bin/benchmarks/image scan /tmp/pixelterm-bench-fixtures/image-fixtures/mixed
 
 # Preview-grid first paint and completion; flip changes pages with work queued
 bin/benchmarks/preview grid /tmp/pixelterm-bench-fixtures/clip-4k24.mp4

@@ -19,9 +19,15 @@ typedef struct {
     gboolean two_stage;
     guint frames;
     guint64 hash;
+    int source_width;
+    int source_height;
+    enum AVPixelFormat source_format;
 } Conversion;
 
 static int hash_decoded_frame(Conversion *conversion, const AVFrame *source) {
+    if (source->width != conversion->source_width || source->height != conversion->source_height ||
+        source->format != conversion->source_format)
+        return 1;
     AVFrame *intermediate = conversion->two_stage ? conversion->intermediate : conversion->output;
     int rows =
         sws_scale(conversion->decode_scale, (const uint8_t *const *)source->data, source->linesize,
@@ -91,6 +97,10 @@ static int benchmark(const char *path, gboolean two_stage) {
     if (!decoder || avcodec_parameters_to_context(decoder, parameters) < 0 ||
         avcodec_open2(decoder, codec, NULL) < 0)
         goto cleanup;
+
+    conversion.source_width = decoder->width;
+    conversion.source_height = decoder->height;
+    conversion.source_format = decoder->pix_fmt;
 
     conversion.decode_scale = sws_getContext(decoder->width, decoder->height, decoder->pix_fmt,
                                              two_stage ? decoder->width : OUTPUT_WIDTH,

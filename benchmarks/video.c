@@ -1,3 +1,4 @@
+#include <libavformat/avformat.h>
 #include <libavutil/mem.h>
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +23,25 @@ static gboolean discard_flush(gpointer data) {
 
 static const TerminalSink discard_sink = {.write = discard_write, .flush = discard_flush};
 
+static gboolean is_generated_fixture(const char *path) {
+    AVFormatContext *format = NULL;
+    gboolean valid = FALSE;
+    if (avformat_open_input(&format, path, NULL, NULL) < 0 ||
+        avformat_find_stream_info(format, NULL) < 0)
+        goto cleanup;
+    for (unsigned i = 0; i < format->nb_streams; i++) {
+        AVStream *stream = format->streams[i];
+        if (stream->codecpar->codec_type != AVMEDIA_TYPE_VIDEO)
+            continue;
+        valid = stream->nb_frames == 24 && stream->avg_frame_rate.num == 24 &&
+                stream->avg_frame_rate.den == 1;
+        break;
+    }
+cleanup:
+    avformat_close_input(&format);
+    return valid;
+}
+
 static void print_rss(void) {
     struct rusage usage;
     if (getrusage(RUSAGE_SELF, &usage) == 0)
@@ -30,6 +50,10 @@ static void print_rss(void) {
 
 static int benchmark_playback(const char *mode, const char *path) {
     gboolean vivid = !strcmp(mode, "play-vivid");
+    if (!is_generated_fixture(path)) {
+        g_printerr("video: input must be generated 24-frame 24fps fixture: %s\n", path);
+        return 1;
+    }
     terminal_output_set_sink(&discard_sink);
     RenderProfile profile = {.protocol = RENDER_PROTOCOL_KITTY,
                              .kitty_transfer = KITTY_TRANSFER_DIRECT,
@@ -90,7 +114,6 @@ static int benchmark_playback(const char *mode, const char *path) {
         /* play() can present frame zero before the benchmark starts draining the queue. */
         if (index > 0 && !seen[0]) {
             seen[0] = TRUE;
-            frames++;
         }
         gint pixel_width = 0, pixel_height = 0;
         const char *kitty_size = frame->rendered ? strstr(frame->rendered->str, "s=") : NULL;
