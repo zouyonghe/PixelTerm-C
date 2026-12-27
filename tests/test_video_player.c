@@ -1852,42 +1852,68 @@ static void assert_converted_fixture_pixels(const DecodedFrame *frame) {
     }
 }
 
-static gchar *write_decode_scale_video_fixture(void) {
+static gchar *write_decode_scale_video_fixture(guint frames) {
     enum { width = 256, height = 128 };
     static const gchar header[] = "YUV4MPEG2 W256 H128 F25:1 Ip A1:1 C420jpeg\nFRAME\n";
     gsize frame_size = width * height * 3 / 2;
-    gchar *contents = g_malloc(sizeof(header) - 1 + frame_size);
+    gsize size = sizeof(header) - 1 + frame_size;
+    gchar *contents = g_malloc(size + (frames - 1) * (6 + frame_size));
     memcpy(contents, header, sizeof(header) - 1);
     memset(contents + sizeof(header) - 1, 32, width * height / 2);
     memset(contents + sizeof(header) - 1 + width * height / 2, 208, width * height / 2);
     memset(contents + sizeof(header) - 1 + width * height, 128, frame_size - width * height);
+    for (guint i = 1; i < frames; i++) {
+        memcpy(contents + size, contents + sizeof(header) - 1 - 6, 6 + frame_size);
+        size += 6 + frame_size;
+    }
 
     gchar *path = NULL;
     gint fd = g_file_open_tmp("pixelterm-decode-scale-XXXXXX.y4m", &path, NULL);
     g_assert_cmpint(fd, >=, 0);
     close(fd);
-    g_assert_true(g_file_set_contents(path, contents, sizeof(header) - 1 + frame_size, NULL));
+    g_assert_true(g_file_set_contents(path, contents, size, NULL));
     g_free(contents);
     g_test_queue_destroy(remove_path, path);
     return path;
 }
 
-enum { SCALE_OFF, SCALE_VIVID, SCALE_SHM, SCALE_LARGE_AREA };
+enum {
+    SCALE_OFF,
+    SCALE_VIVID,
+    SCALE_SHM,
+    SCALE_LARGE_AREA,
+    SCALE_DIRECT,
+    SCALE_GAMMA,
+    SCALE_SIXEL,
+    SCALE_ITERM2
+};
 
-static void test_decode_worker_vivid_scales_output(gconstpointer data) {
+static void test_decode_worker_scales_output(gconstpointer data) {
     gint mode = GPOINTER_TO_INT(data);
-    VideoPlayer *player = fixture_video_player_new(
-        mode == SCALE_SHM ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
+    RenderProtocol protocol = RENDER_PROTOCOL_TEXT;
+    if (mode == SCALE_SHM || mode == SCALE_DIRECT)
+        protocol = RENDER_PROTOCOL_KITTY;
+    if (mode == SCALE_SIXEL)
+        protocol = RENDER_PROTOCOL_SIXEL;
+    if (mode == SCALE_ITERM2)
+        protocol = RENDER_PROTOCOL_ITERM2;
+    VideoPlayer *player = fixture_video_player_new(protocol, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
-    gchar *path = write_decode_scale_video_fixture();
+    gchar *path = write_decode_scale_video_fixture(1);
     g_assert_cmpint(video_player_load(player, path), ==, ERROR_NONE);
-    if (mode == SCALE_SHM)
-        player->kitty_shm_enabled = TRUE;
+    player->kitty_shm_enabled = mode == SCALE_SHM;
+    if (mode == SCALE_DIRECT) {
+        pixelterm_env_unset_for_test("TMUX");
+        pixelterm_env_unset_for_test("STY");
+        player->kitty_direct_image_id = 42;
+    }
+    if (mode == SCALE_GAMMA)
+        player->renderer->config.profile.gamma = 1.5;
     if (mode == SCALE_LARGE_AREA)
         video_player_set_render_area(player, 256, 128, 1, 128, 256, 128);
     else
         video_player_set_render_area(player, 80, 24, 1, 24, 2, 1);
-    if (mode != SCALE_OFF)
+    if (mode == SCALE_VIVID || mode == SCALE_LARGE_AREA)
         video_player_set_color_enhance(player, COLOR_ENHANCE_VIVID);
     video_player_start_decode_worker_for_test(player);
 
@@ -1898,11 +1924,14 @@ static void test_decode_worker_vivid_scales_output(gconstpointer data) {
         if (!frame)
             g_usleep(1000);
     }
-    video_player_stop(player);
+    video_player_pause(player);
+    player->kitty_direct_image_id = 0;
+    if (mode == SCALE_DIRECT)
+        pixelterm_env_reset_for_test();
     g_assert_nonnull(frame);
-    if (mode == SCALE_VIVID) {
+    if (mode != SCALE_LARGE_AREA && mode != SCALE_SHM) {
         g_assert_cmpint(ABS(frame->width - 2 * frame->height), <=, 1);
-        g_assert_cmpint(frame->rowstride, ==, frame->width * 4);
+        g_assert_cmpint(frame->rowstride, ==, frame->width * (mode == SCALE_DIRECT ? 3 : 4));
         gint cell_width = 0, cell_height = 0;
         get_terminal_cell_geometry(&cell_width, &cell_height);
         g_assert_cmpint(frame->width, <=, 2 * cell_width);
@@ -1916,7 +1945,7 @@ static void test_decode_worker_vivid_scales_output(gconstpointer data) {
     }
     g_assert_cmpuint(frame->pixels[0], <, 64);
     g_assert_cmpuint(frame->pixels[(frame->height - 1) * frame->rowstride], >, 160);
-    for (gint y = 0; y < frame->height; y++) {
+    for (gint y = 0; mode != SCALE_DIRECT && y < frame->height; y++) {
         for (gint x = 0; x < frame->width; x++) {
             g_assert_cmpuint(frame->pixels[(gsize)y * frame->rowstride + (gsize)x * 4 + 3], ==,
                              255);
@@ -1924,6 +1953,35 @@ static void test_decode_worker_vivid_scales_output(gconstpointer data) {
     }
     decoded_frame_destroy(frame);
     video_player_destroy(player);
+}
+
+static void test_decode_worker_resize(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
+    g_assert_cmpint(video_player_load(player, write_decode_scale_video_fixture(16)), ==,
+                    ERROR_NONE);
+    video_player_set_render_area(player, 80, 24, 1, 24, 2, 1);
+    video_player_start_decode_worker_for_test(player);
+    gint first_width = 0;
+    gboolean resized = FALSE;
+    gint64 deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    while (!resized && g_get_monotonic_time() < deadline) {
+        DecodedFrame *frame = video_player_decode_queue_take(player);
+        if (!frame) {
+            g_usleep(1000);
+            continue;
+        }
+        if (!first_width) {
+            first_width = frame->width;
+            video_player_set_render_area(player, 80, 24, 1, 24, 8, 4);
+        } else if (frame->generation == video_player_generation_get(player)) {
+            g_assert_cmpint(frame->width, >, first_width);
+            g_assert_cmpint(frame->rowstride, ==, frame->width * 4);
+            resized = TRUE;
+        }
+        decoded_frame_destroy(frame);
+    }
+    video_player_destroy(player);
+    g_assert_true(resized);
 }
 
 static void test_decode_worker_conversion_gating(gconstpointer data) {
@@ -4390,15 +4448,78 @@ static void test_first_frame_bounds(void) {
     }
 }
 
+static void bench_video_scale(gconstpointer data) {
+    const gchar *path = g_getenv("PT_SCALE_Y4M");
+    gint mode = GPOINTER_TO_INT(data);
+    gboolean kitty = mode == SCALE_DIRECT;
+    RenderProtocol protocol =
+        kitty || mode == SCALE_SHM ? RENDER_PROTOCOL_KITTY : RENDER_PROTOCOL_TEXT;
+    if (mode == SCALE_SIXEL)
+        protocol = RENDER_PROTOCOL_SIXEL;
+    if (mode == SCALE_ITERM2)
+        protocol = RENDER_PROTOCOL_ITERM2;
+    VideoPlayer *player = fixture_video_player_new(protocol, 4, KITTY_TRANSFER_DIRECT);
+    g_assert_cmpint(video_player_load(player, path), ==, ERROR_NONE);
+    video_player_set_render_area(player, 120, 40, 1, 40, 120, 40);
+    player->kitty_shm_enabled = mode == SCALE_SHM;
+    if (mode == SCALE_GAMMA)
+        player->renderer->config.profile.gamma = 1.5;
+    if (kitty)
+        player->kitty_direct_image_id = 42;
+    gint cols = 120, rows = 40;
+    chafa_calc_canvas_geometry(player->video_width, player->video_height, &cols, &rows,
+                               get_terminal_cell_aspect_ratio(), TRUE, FALSE);
+    video_player_start_worker_for_test(player);
+    gint64 deadline = g_get_monotonic_time() + 30 * G_TIME_SPAN_SECOND;
+    guint count = 0;
+    while (count < 32 && g_get_monotonic_time() < deadline) {
+        VideoFrame *frame = video_player_queue_take_first(player);
+        if (!frame) {
+            g_usleep(100);
+            continue;
+        }
+        g_assert_cmpuint(frame->kitty_direct_image_id, ==, kitty ? 42 : 0);
+        g_assert_cmpint(frame->rendered_width, ==, cols);
+        g_assert_cmpint(frame->rendered_height, ==, rows);
+        if (mode == SCALE_SHM)
+            g_assert_nonnull(frame->kitty_shm_name);
+        video_frame_destroy(frame);
+        count++;
+    }
+    video_player_pause(player);
+    player->kitty_direct_image_id = 0;
+    video_player_destroy(player);
+    g_assert_cmpuint(count, ==, 32);
+}
+
 void register_video_player_tests(void) {
+    if (g_getenv("PT_SCALE_Y4M")) {
+        g_test_add_data_func("/bench/scale/text", GINT_TO_POINTER(SCALE_OFF), bench_video_scale);
+        g_test_add_data_func("/bench/scale/kitty", GINT_TO_POINTER(SCALE_DIRECT),
+                             bench_video_scale);
+        g_test_add_data_func("/bench/scale/shm", GINT_TO_POINTER(SCALE_SHM), bench_video_scale);
+        g_test_add_data_func("/bench/scale/gamma", GINT_TO_POINTER(SCALE_GAMMA), bench_video_scale);
+        g_test_add_data_func("/bench/scale/sixel", GINT_TO_POINTER(SCALE_SIXEL), bench_video_scale);
+        g_test_add_data_func("/bench/scale/iterm2", GINT_TO_POINTER(SCALE_ITERM2),
+                             bench_video_scale);
+    }
+    g_test_add_func("/video_player/decode_worker/resize", test_decode_worker_resize);
     g_test_add_data_func("/video_player/decode_worker/vivid_scales_output",
-                         GINT_TO_POINTER(SCALE_VIVID), test_decode_worker_vivid_scales_output);
-    g_test_add_data_func("/video_player/decode_worker/default_keeps_source_size",
-                         GINT_TO_POINTER(SCALE_OFF), test_decode_worker_vivid_scales_output);
+                         GINT_TO_POINTER(SCALE_VIVID), test_decode_worker_scales_output);
+    g_test_add_data_func("/video_player/decode_worker/default_scales_output",
+                         GINT_TO_POINTER(SCALE_OFF), test_decode_worker_scales_output);
     g_test_add_data_func("/video_player/decode_worker/shm_keeps_source_size",
-                         GINT_TO_POINTER(SCALE_SHM), test_decode_worker_vivid_scales_output);
+                         GINT_TO_POINTER(SCALE_SHM), test_decode_worker_scales_output);
+    g_test_add_data_func("/video_player/decode_worker/direct_scales_output",
+                         GINT_TO_POINTER(SCALE_DIRECT), test_decode_worker_scales_output);
+    g_test_add_data_func("/video_player/decode_worker/gamma_scales_output",
+                         GINT_TO_POINTER(SCALE_GAMMA), test_decode_worker_scales_output);
+    g_test_add_data_func("/video_player/decode_worker/sixel_scales_output",
+                         GINT_TO_POINTER(SCALE_SIXEL), test_decode_worker_scales_output);
+    g_test_add_data_func("/video_player/decode_worker/iterm2_scales_output",
+                         GINT_TO_POINTER(SCALE_ITERM2), test_decode_worker_scales_output);
     g_test_add_data_func("/video_player/decode_worker/vivid_never_upscales",
-                         GINT_TO_POINTER(SCALE_LARGE_AREA), test_decode_worker_vivid_scales_output);
+                         GINT_TO_POINTER(SCALE_LARGE_AREA), test_decode_worker_scales_output);
     g_test_add_func("/video_player/first_frame/bounds", test_first_frame_bounds);
     g_test_add_data_func("/video_player/idle_worker/detach", GINT_TO_POINTER(FALSE),
                          test_idle_worker_wakes_for_control);

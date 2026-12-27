@@ -37,6 +37,11 @@ void video_player_ffmpeg_init_once(void) {
 struct SwsContext *video_player_create_sws_context(const AVCodecContext *codec_context,
                                                       gint width,
                                                       gint height) {
+    return video_player_create_output_context(codec_context, width, height, FALSE);
+}
+
+struct SwsContext *video_player_create_output_context(const AVCodecContext *codec_context,
+                                                      gint width, gint height, gboolean rgb24) {
     if (!codec_context) {
         return NULL;
     }
@@ -76,7 +81,7 @@ struct SwsContext *video_player_create_sws_context(const AVCodecContext *codec_c
 
     struct SwsContext *sws_context =
         sws_getContext(codec_context->width, codec_context->height, src_pix_fmt, width, height,
-                       AV_PIX_FMT_RGBA, SWS_BILINEAR, NULL, NULL, NULL);
+                       rgb24 ? AV_PIX_FMT_RGB24 : AV_PIX_FMT_RGBA, SWS_BILINEAR, NULL, NULL, NULL);
     if (!sws_context) {
         return NULL;
     }

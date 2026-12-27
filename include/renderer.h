@@ -101,6 +101,10 @@ GString* renderer_render_image_data(ImageRenderer *renderer,
                                    gint height, 
                                    gint rowstride,
                                    gint n_channels);
+/* Use source geometry for the canvas when pixels have already been resized. */
+GString *renderer_render_scaled_image_data(ImageRenderer *renderer, const guint8 *pixel_data,
+                                           gint width, gint height, gint rowstride, gint n_channels,
+                                           gint source_width, gint source_height);
 /**
  * @brief Sets up or updates the Chafa canvas for rendering.
  * 

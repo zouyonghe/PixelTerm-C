@@ -26,6 +26,8 @@ void video_player_ffmpeg_init_once(void);
 /* Convert codec source dimensions to the requested RGBA output dimensions. */
 struct SwsContext *video_player_create_sws_context(const struct AVCodecContext *codec_context,
                                                    gint width, gint height);
+struct SwsContext *video_player_create_output_context(const struct AVCodecContext *codec_context,
+                                                      gint width, gint height, gboolean rgb24);
 
 /* Allocate RGBA buffer into rgba_frame, set *rgba_buffer_out.
  * Returns buffer size on success, -1 on failure. */
