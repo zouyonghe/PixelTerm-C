@@ -21,6 +21,14 @@
 
 enum { FILES = 32, LIMIT = 16, WIDTH = 80, HEIGHT = 24 };
 
+static char paths[FILES][sizeof "soak-XXXXXX"];
+static int created;
+
+static void cleanup(void) {
+    while (created > 0)
+        unlink(paths[--created]);
+}
+
 static long rss_kib(void) {
 #ifdef __APPLE__
     mach_task_basic_info_data_t info;
@@ -57,13 +65,15 @@ int main(int argc, char **argv) {
     config.profile.work_factor = 1;
     CHECK(renderer_initialize(renderer, &config) == ERROR_NONE);
 
-    char paths[FILES][sizeof "soak-XXXXXX"];
+    CHECK(atexit(cleanup) == 0);
     GdkPixbuf *image = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 320, 180);
     CHECK(image);
     for (int i = 0; i < FILES; i++) {
         g_strlcpy(paths[i], "soak-XXXXXX", sizeof paths[i]);
         int fd = g_mkstemp(paths[i]);
-        CHECK(fd >= 0 && close(fd) == 0);
+        CHECK(fd >= 0);
+        created++;
+        CHECK(close(fd) == 0);
         gdk_pixbuf_fill(image, (guint32)i * 0x79b90000u + 0x55ff);
         CHECK(gdk_pixbuf_save(image, paths[i], "png", NULL, NULL));
     }
@@ -115,7 +125,7 @@ int main(int argc, char **argv) {
            warm < 0 ? -1 : final - warm, peak);
     preloader_destroy(cache);
     renderer_destroy(renderer);
-    for (int i = 0; i < FILES; i++)
-        CHECK(unlink(paths[i]) == 0);
+    while (created > 0)
+        CHECK(unlink(paths[--created]) == 0);
     return 0;
 }
