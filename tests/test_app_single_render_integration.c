@@ -1088,6 +1088,31 @@ static void test_video_scale_and_timeline_transition(void) {
     destroy_render_test_app(&app);
 }
 
+static void test_zoom_source_oversized(gconstpointer format) {
+    PixelTermApp app = {0};
+    gchar *path = NULL;
+    gint fd = g_file_open_tmp("pixelterm-zoom-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    gboolean landscape = g_str_equal(format, "jpeg");
+    GdkPixbuf *src = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, landscape ? 6000 : 4000,
+                                    landscape ? 4000 : 6000);
+    gdk_pixbuf_fill(src, 0x804020ff);
+    g_assert_true(gdk_pixbuf_save(src, path, format, NULL, NULL));
+    g_object_unref(src);
+
+    GdkPixbuf *cached = app_get_zoom_source(&app, path);
+    g_assert_nonnull(cached);
+    gint width = gdk_pixbuf_get_width(cached);
+    gint height = gdk_pixbuf_get_height(cached);
+    g_assert_cmpint(landscape ? width : height, ==, 4096);
+    g_assert_cmpint(ABS(3 * MIN(width, height) - 2 * 4096), <=, 2);
+    g_assert_true(cached == app_get_zoom_source(&app, path));
+    app_reset_image_view(&app);
+    g_remove(path);
+    g_free(path);
+}
+
 static void test_zoom_source_refresh_and_viewport(void) {
     PixelTermApp app = {0};
     gchar *path = NULL;
@@ -1125,6 +1150,8 @@ static void test_zoom_source_refresh_and_viewport(void) {
 }
 
 void register_app_single_render_integration_tests(void) {
+    g_test_add_data_func("/single/zoom_oversized/jpeg", "jpeg", test_zoom_source_oversized);
+    g_test_add_data_func("/single/zoom_oversized/png", "png", test_zoom_source_oversized);
     g_test_add_func("/single/renderer_reuse", test_still_renderer_reuse);
     g_test_add_func("/single/zoom_source_refresh_and_viewport", test_zoom_source_refresh_and_viewport);
     g_test_add_func("/app_single_render/video/scale_and_timeline_transition", test_video_scale_and_timeline_transition);
