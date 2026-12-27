@@ -25,14 +25,15 @@ therefore keeps its fused nearest-neighbour copy. Adjusted Kitty frames use
 Chafa so gamma and vivid are applied. Scaling precedes color adjustment, so
 pixel values can differ from full-resolution adjustment followed by resampling.
 
-Direct Kitty uses this RGB24 path only for raw video. On the benchmark suite's
-4K H.264 clip, moving scaling onto the decode thread increased `video play-off`
-wall time from 268.6 to 337.5 ms for 24 frames (seven alternating runs).
-Keeping compressed Direct Kitty scaling on the render thread restored overlap.
-Against `83da87a`, the integrated build with PRs #103–106 measured 262.6 →
-262.0 ms off and 384.7 → 379.7 ms vivid (15 alternating runs after one warmup,
-medians, 128×36 cells, matching output hashes). These differences are within
-run-to-run variation.
+The decode-thread, pre-scaled RGB24 path applies only to raw video; compressed
+Direct Kitty still scales and converts to RGB24 on the render thread. On the
+benchmark suite's 4K H.264 clip, moving scaling onto the decode thread increased
+`video play-off` wall time from 268.6 to 337.5 ms for 24 frames (seven
+alternating runs). Keeping compressed Direct Kitty scaling on the render thread
+restored overlap. Against `83da87a`, the integrated build with PRs #103–106
+measured 262.6 → 262.0 ms off and 384.7 → 379.7 ms vivid (15 alternating runs
+after one warmup, medians, 128×36 cells, matching output hashes). These
+differences are within run-to-run variation.
 
 Run from the repository root, with stdout redirected for fallback cell sizes.
 The temporary directory needs about 400 MiB for the video plus build space.
