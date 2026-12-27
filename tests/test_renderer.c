@@ -272,6 +272,31 @@ static void test_renderer_get_image_dimensions_valid(void) {
     g_assert_cmpint(height, ==, 1);
 }
 
+static void test_large_view_matches_serial_scale(void) {
+    for (int alpha = 0; alpha <= 1; alpha++) {
+        GdkPixbuf *src = gdk_pixbuf_new(GDK_COLORSPACE_RGB, alpha, 8, 2587, 1781);
+        guchar *pixels = gdk_pixbuf_get_pixels(src);
+        for (gsize i = 0; i < gdk_pixbuf_get_byte_length(src); i++)
+            pixels[i] = i * 23 + i / 97;
+        GdkPixbuf *expected = gdk_pixbuf_new(GDK_COLORSPACE_RGB, alpha, 8, 1281, 721);
+        gdk_pixbuf_scale(src, expected, 0, 0, 1281, 721, -380, -376, 1661.0 / 2587, 1097.0 / 1781,
+                         GDK_INTERP_BILINEAR);
+        GdkPixbuf *view = pixbuf_utils_scale_view(src, 1661, 1097, 380, 376, 1300, 750);
+        g_assert_cmpint(gdk_pixbuf_get_height(view), ==, 721);
+        g_assert_cmpint(gdk_pixbuf_get_width(view), ==, 1281);
+        for (int y = 0; y < 721; y++) {
+            g_assert_cmpmem(gdk_pixbuf_get_pixels(view) + y * gdk_pixbuf_get_rowstride(view),
+                            1281 * (3 + alpha),
+                            gdk_pixbuf_get_pixels(expected) +
+                                y * gdk_pixbuf_get_rowstride(expected),
+                            1281 * (3 + alpha));
+        }
+        g_object_unref(view);
+        g_object_unref(expected);
+        g_object_unref(src);
+    }
+}
+
 static void test_pixbuf_utils_load_from_stream_at_scale(void) {
     gchar *path = create_temp_path(".png");
     GdkPixbuf *source = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8, 8, 4);
@@ -653,6 +678,7 @@ void register_renderer_tests(void) {
     g_test_add_func("/renderer/text_symbol_mode/quarter_keeps_exact_half_split",
                     test_renderer_text_symbol_mode_quarter_keeps_exact_half_split);
     g_test_add_func("/renderer/get_image_dimensions/valid", test_renderer_get_image_dimensions_valid);
+    g_test_add_func("/pixbuf_utils/large_view", test_large_view_matches_serial_scale);
     g_test_add_func("/pixbuf_utils/load_from_stream_at_scale", test_pixbuf_utils_load_from_stream_at_scale);
     g_test_add_func("/renderer/get_image_dimensions/invalid", test_renderer_get_image_dimensions_invalid);
     g_test_add_func("/renderer/is_image_supported", test_renderer_is_image_supported);
