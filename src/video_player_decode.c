@@ -104,12 +104,11 @@ struct SwsContext *video_player_create_output_context(const AVCodecContext *code
 }
 
 gboolean video_player_set_frame_color_range(struct SwsContext *context, const AVFrame *frame,
-                                              enum AVColorRange fallback_range) {
+                                            enum AVColorRange fallback_range) {
     if (!context || !frame)
         return context != NULL;
-    enum AVColorRange color_range = frame->color_range == AVCOL_RANGE_UNSPECIFIED
-                                        ? fallback_range
-                                        : frame->color_range;
+    enum AVColorRange color_range =
+        frame->color_range == AVCOL_RANGE_UNSPECIFIED ? fallback_range : frame->color_range;
 
     int *inv_table = NULL, *table = NULL;
     int src_range = 0, dst_range = 0;

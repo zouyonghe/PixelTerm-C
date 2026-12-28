@@ -1,8 +1,8 @@
 #ifndef VIDEO_PLAYER_DECODE_INTERNAL_H
 #define VIDEO_PLAYER_DECODE_INTERNAL_H
 
-#include <stdint.h>
 #include <libavutil/pixfmt.h>
+#include <stdint.h>
 
 #include "video_player.h"
 
@@ -46,8 +46,7 @@ gboolean video_player_dimensions_within_limits(gint width, gint height);
 gboolean video_player_io_should_interrupt(VideoPlayer *player);
 gboolean video_player_frame_layout_matches(const VideoPlayer *player, const struct AVFrame *frame);
 gboolean video_player_fit_pixels(gint *width, gint *height, gint64 max_width, gint64 max_height);
-gboolean video_player_set_frame_color_range(struct SwsContext *context,
-                                            const struct AVFrame *frame,
+gboolean video_player_set_frame_color_range(struct SwsContext *context, const struct AVFrame *frame,
                                             enum AVColorRange fallback_range);
 
 /* Decode PTS rescaling (needs player->time_base from playback module) */

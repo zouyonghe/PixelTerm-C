@@ -1500,7 +1500,7 @@ static gpointer video_player_worker_thread(gpointer user_data) {
         AVFrame *src = player->decode_frame;
         gint64 convert_start_us = g_get_monotonic_time();
         gint rows = video_player_set_frame_color_range(conversion_context, src,
-                                                                   player->codec_context->color_range)
+                                                       player->codec_context->color_range)
                         ? sws_scale(conversion_context, (const guint8 *const *)src->data,
                                     src->linesize, 0, src->height, dst, dst_stride)
                         : -1;
