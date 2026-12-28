@@ -1743,6 +1743,43 @@ typedef struct {
     gint width;
 } VideoFramePresentation;
 
+static void video_player_append_frame_stats(const VideoPlayer *player, const VideoFrame *frame,
+                                            GString *output, gint term_w, gint term_h) {
+    gint stats_row = VIDEO_PLAYER_STATS_ROW;
+    if (!player->show_stats || stats_row < 1 || (term_h > 0 && stats_row > term_h))
+        return;
+
+    char proto_line[24];
+    char fps_line[24];
+    const char *proto = video_player_pixel_mode_label(frame->pixel_mode);
+    g_snprintf(proto_line, sizeof(proto_line), "%s", proto);
+    if (player->present_fps_valid) {
+        g_snprintf(fps_line, sizeof(fps_line), "%5.1f", player->present_fps);
+    } else {
+        g_snprintf(fps_line, sizeof(fps_line), " --.-");
+    }
+    gint proto_len = (gint)strlen(proto_line);
+    gint fps_len = (gint)strlen(fps_line);
+    gint fps_col = 1;
+    if (term_w > 0) {
+        fps_col = term_w - fps_len + 1;
+    }
+    if (fps_col < 1) {
+        fps_col = 1;
+    }
+    gboolean show_proto = TRUE;
+    if (term_w > 0 && fps_col <= proto_len + 1) {
+        show_proto = FALSE;
+    }
+    if (show_proto) {
+        g_string_append_printf(output, "\033[%d;1H%s", stats_row, proto_line);
+        for (gint pad = proto_len; pad < 12; pad++) {
+            g_string_append_c(output, ' ');
+        }
+    }
+    g_string_append_printf(output, "\033[%d;%dH%s", stats_row, fps_col, fps_line);
+}
+
 /* Caller holds state_mutex while layout and retained text state are updated. */
 static VideoFramePresentation
 video_player_append_frame_content(VideoPlayer *player, VideoFrame *frame, GString *output) {
@@ -1856,40 +1893,7 @@ video_player_append_frame_content(VideoPlayer *player, VideoFrame *frame, GStrin
         presentation.top_row = image_top_row;
         presentation.height = lines_printed > 0 ? lines_printed : 0;
 
-        if (player->show_stats) {
-            gint stats_row = VIDEO_PLAYER_STATS_ROW;
-            if (stats_row >= 1 && (term_h <= 0 || stats_row <= term_h)) {
-                char proto_line[24];
-                char fps_line[24];
-                const char *proto = video_player_pixel_mode_label(frame->pixel_mode);
-                g_snprintf(proto_line, sizeof(proto_line), "%s", proto);
-                if (player->present_fps_valid) {
-                    g_snprintf(fps_line, sizeof(fps_line), "%5.1f", player->present_fps);
-                } else {
-                    g_snprintf(fps_line, sizeof(fps_line), " --.-");
-                }
-                gint proto_len = (gint)strlen(proto_line);
-                gint fps_len = (gint)strlen(fps_line);
-                gint fps_col = 1;
-                if (term_w > 0) {
-                    fps_col = term_w - fps_len + 1;
-                }
-                if (fps_col < 1) {
-                    fps_col = 1;
-                }
-                gboolean show_proto = TRUE;
-                if (term_w > 0 && fps_col <= proto_len + 1) {
-                    show_proto = FALSE;
-                }
-                if (show_proto) {
-                    g_string_append_printf(output, "\033[%d;1H%s", stats_row, proto_line);
-                    for (gint pad = proto_len; pad < 12; pad++) {
-                        g_string_append_c(output, ' ');
-                    }
-                }
-                g_string_append_printf(output, "\033[%d;%dH%s", stats_row, fps_col, fps_line);
-            }
-        }
+        video_player_append_frame_stats(player, frame, output, term_w, term_h);
     } else {
         video_player_clear_text_cache(player);
         presentation.top_row = 1;
@@ -1967,10 +1971,7 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
     gint rendered_w = frame->rendered_width;
     gint rendered_h = frame->rendered_height;
     gboolean graphics_mode = (frame->pixel_mode != CHAFA_PIXEL_MODE_SYMBOLS);
-    VideoFramePresentation presentation = {
-        .col = 1,
-        .width = rendered_w,
-    };
+    VideoFramePresentation presentation = {0};
     video_player_debug_log(player, "render-frame", frame->pts_ms, rendered_w, rendered_h,
                            graphics_mode ? 1 : 0);
 
