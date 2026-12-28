@@ -1109,7 +1109,10 @@ static void test_gif_short_delay_and_disposal(gconstpointer data) {
         g_object_unref(stream);
         return;
     }
-    gif[29] = GPOINTER_TO_INT(data);
+    gboolean broken = GPOINTER_TO_INT(data) == 3;
+    gif[29] = broken ? 1 : GPOINTER_TO_INT(data);
+    if (broken)
+        gif[57] = 4; /* Second image starts outside the canvas. */
     GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     gchar *path = NULL;
     gint fd = g_file_open_tmp("pixelterm-disposal-XXXXXX", &path, NULL);
@@ -1121,6 +1124,16 @@ static void test_gif_short_delay_and_disposal(gconstpointer data) {
     g_free(path);
     g_assert_cmpint(gif_cursor_delay(player->iter), ==, 10);
     g_assert_cmpint(player->total_frames, ==, 2);
+    if (broken) {
+        player->is_playing = TRUE;
+        player->synthetic_timeline = TRUE;
+        player->kitty_animation_play_position_us = 10000;
+        g_free(capture_output(next_frame_capture, player));
+        g_assert_false(player->is_playing);
+        g_assert_cmpuint(player->timer_id, ==, 0);
+        gif_player_destroy(player);
+        return;
+    }
     const guint8 *pixels = gdk_pixbuf_get_pixels(gif_cursor_frame(player->iter));
     g_assert_cmpint(pixels[0], ==, 255);
     g_assert_cmpint(pixels[7], ==, 0);
@@ -1358,6 +1371,8 @@ void register_gif_player_tests(void) {
                          test_gif_short_delay_and_disposal);
     g_test_add_data_func("/gif_player/zero_delay", NULL, test_gif_short_delay_and_disposal);
     g_test_add_data_func("/gif_player/oversized_canvas", GINT_TO_POINTER(2),
+                         test_gif_short_delay_and_disposal);
+    g_test_add_data_func("/gif_player/broken_frame", GINT_TO_POINTER(3),
                          test_gif_short_delay_and_disposal);
     g_test_add_func("/gif_player/present_text_frame/skips_identical_lines",
                     test_gif_player_present_text_frame_skips_identical_lines);

@@ -29,6 +29,10 @@ static void gif_player_snapshot_native(GifPlayer *player) {
     GifCursor *snapshot = gif_cursor_new(player->animation, TRUE);
     if (snapshot) {
         gif_cursor_advance(snapshot, player->kitty_animation_play_position_us);
+        if (!gif_cursor_frame(snapshot)) {
+            gif_cursor_free(snapshot);
+            return;
+        }
         g_clear_pointer(&player->iter, gif_cursor_free);
         player->iter = snapshot;
         player->synthetic_timeline = TRUE;
@@ -1017,8 +1021,8 @@ ErrorCode gif_player_load(GifPlayer *player, const gchar *filepath) {
         if (!player->total_frames && contents)
             player->total_frames =
                 gif_player_count_webp_frames((const guint8 *)contents, contents_length);
+        player->iter = gif_animation_start(player->animation);
         player->is_animated = gif_animation_is_animated(player->animation);
-        player->iter = gif_cursor_new(player->animation, FALSE);
     }
     g_object_unref(stream);
     if (!player->iter) {
@@ -1156,6 +1160,11 @@ static gboolean render_next_frame(gpointer user_data) {
             gif_cursor_advance(player->iter, position);
         } else
             gif_cursor_advance(player->iter, -1);
+        if (!gif_cursor_frame(player->iter)) {
+            player->timer_id = 0;
+            gif_player_stop(player);
+            return G_SOURCE_REMOVE;
+        }
         if (!gif_player_prepare_kitty_animation(player, &output_error) &&
             output_error == ERROR_NONE) {
             output_error = render_current_frame_internal(player);

@@ -14,3 +14,4 @@ void gif_cursor_free(GifCursor *cursor);
 gboolean gif_cursor_advance(GifCursor *cursor, gint64 position_us);
 GdkPixbuf *gif_cursor_frame(GifCursor *cursor);
 gint gif_cursor_delay(GifCursor *cursor);
+GifCursor *gif_animation_start(GifAnimation *animation);

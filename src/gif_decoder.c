@@ -249,6 +249,15 @@ GifCursor *gif_cursor_new(GifAnimation *animation, gboolean synthetic) {
     return NULL;
 }
 
+GifCursor *gif_animation_start(GifAnimation *animation) {
+    GifCursor *cursor = gif_cursor_new(animation, FALSE);
+    if (cursor || !animation->stream)
+        return cursor;
+    /* FFmpeg reads the indexed bytes, so the original stream is still at offset zero. */
+    animation->legacy = gdk_pixbuf_animation_new_from_stream(animation->stream, NULL, NULL);
+    return animation->legacy ? gif_cursor_new(animation, FALSE) : NULL;
+}
+
 gboolean gif_cursor_advance(GifCursor *cursor, gint64 position_us) {
     if (cursor->legacy) {
         GTimeVal time = {position_us / G_USEC_PER_SEC, position_us % G_USEC_PER_SEC};
@@ -266,7 +275,12 @@ gboolean gif_cursor_advance(GifCursor *cursor, gint64 position_us) {
         else
             lo = mid + 1;
     }
-    return cursor->next != lo + 1 && decode_to(cursor, lo);
+    if (cursor->next == lo + 1 || !cursor->pixels)
+        return FALSE;
+    if (decode_to(cursor, lo))
+        return TRUE;
+    g_clear_object(&cursor->pixels);
+    return FALSE;
 }
 
 GdkPixbuf *gif_cursor_frame(GifCursor *cursor) {
