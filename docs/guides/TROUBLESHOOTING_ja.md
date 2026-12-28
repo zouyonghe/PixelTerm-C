@@ -63,7 +63,7 @@ xattr -dr com.apple.quarantine /usr/local/bin/pixelterm
 
 v1.9.5 の配布バイナリには SDL2 が必要です。現在のソースではローカル音声の再生に SDL 3.2 以降を使用します。
 
-ソースビルドでのローカル再生には音声トラック、SDL3 対応ビルド、利用可能な出力デバイスが必要です。ビルド後に SDL3 を導入した場合は `make clean`、`make` の順に実行し、`bin/pixelterm` を直接実行するか、インストール済みの `pixelterm` を使う場合は `sudo make install` で再インストールしてください。
+ソースビルドでのローカル再生には音声トラック、SDL 3.2 以降に対応したビルド、利用可能な出力デバイスが必要です。ビルド後に SDL3 を導入した場合は `make clean`、`make` の順に実行し、`bin/pixelterm` を直接実行するか、インストール済みの `pixelterm` を使う場合は `sudo make install` で再インストールしてください。
 
 `SSH_CONNECTION`、`SSH_CLIENT`、`SSH_TTY` のいずれかが設定されている場合、サーバーの音声出力は使いません。クライアントが [BEL2](https://github.com/visionik/bel2) の問い合わせに応答し、48 kHz ステレオ `s16le` のインライン転送に対応している場合のみ音声を再生します。
 
