@@ -62,7 +62,7 @@ ifeq ($(shell $(PKG_CONFIG_CMD) --atleast-version=2.0.4 sdl2 && echo yes),yes)
   CFLAGS += -DHAVE_SDL2_AUDIO
   ifeq ($(UNAME_S),Darwin)
     # ASan intercepts dlopen() on macOS, breaking sdl2-compat's @loader_path lookup for libSDL3.
-    SDL2_LIBDIR := $(strip $(shell $(PKG_CONFIG_CMD) --variable=libdir sdl2))
+    SDL2_LIBDIR := $(strip $(shell $(PKG_CONFIG_CMD) --variable=libdir sdl2 | sed 's|/Cellar/[^/]*/[^/]*/lib$$|/lib|'))
     ifneq ($(SDL2_LIBDIR),)
       ifneq ($(SDL2_LIBDIR),/usr/local/lib)
         LDFLAGS += -Wl,-rpath,$(SDL2_LIBDIR)

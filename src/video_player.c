@@ -1128,9 +1128,19 @@ static ErrorCode video_player_resume_at(VideoPlayer *player, gint64 start_ms) {
     }
 
     if (!video_player_prepare_direct_kitty_image(player)) {
+        g_mutex_lock(&player->state_mutex);
+        gint64 saved_intro_ms = player->paused_intro_ms;
+        g_mutex_unlock(&player->state_mutex);
         video_player_pause(player);
+        g_mutex_lock(&player->state_mutex);
+        player->paused_intro_ms = saved_intro_ms;
+        g_mutex_unlock(&player->state_mutex);
         return video_player_report_output_failure();
     }
+    g_mutex_lock(&player->state_mutex);
+    player->at_media_origin = FALSE;
+    player->paused_intro_ms = G_MININT64;
+    g_mutex_unlock(&player->state_mutex);
     video_player_start_worker(player);
     video_audio_start(player);
     /* Start after output negotiation so an audio intro can play before the first video PTS. */
@@ -2112,30 +2122,38 @@ ErrorCode video_player_play(VideoPlayer *player) {
             ? player->format_context->start_time / 1000
             : G_MININT64;
     gboolean replay = video_player_is_eof_ended(player);
-    if (replay) {
-        g_mutex_lock(&player->state_mutex);
-        guint timer_id = player->timer_id;
-        player->timer_id = 0;
-        g_mutex_unlock(&player->state_mutex);
-        if (timer_id != 0) {
-            g_source_remove(timer_id);
+    g_mutex_lock(&player->state_mutex);
+    gboolean resuming_intro = player->paused_intro_ms != G_MININT64;
+    g_mutex_unlock(&player->state_mutex);
+    if (replay || resuming_intro) {
+        if (replay) {
+            g_mutex_lock(&player->state_mutex);
+            guint timer_id = player->timer_id;
+            player->timer_id = 0;
+            g_mutex_unlock(&player->state_mutex);
+            if (timer_id != 0) {
+                g_source_remove(timer_id);
+            }
         }
         gint64 replay_ms = origin_ms != G_MININT64 ? origin_ms : 0;
         ErrorCode seek_result = video_player_seek_to_ms(player, replay_ms, replay_ms);
         if (seek_result != ERROR_NONE) {
             return seek_result == ERROR_INVALID_ARGS ? ERROR_INVALID_IMAGE : seek_result;
         }
+        if (replay) {
+            g_mutex_lock(&player->state_mutex);
+            player->at_media_origin = TRUE;
+            g_mutex_unlock(&player->state_mutex);
+        }
     }
 
     video_player_generation_bump(player);
     g_mutex_lock(&player->state_mutex);
     gint64 start_ms = G_MININT64;
-    if ((replay || player->at_media_origin) && player->has_audio && origin_ms != G_MININT64)
+    if (player->at_media_origin && player->has_audio && origin_ms != G_MININT64)
         start_ms = origin_ms;
     else if (player->paused_intro_ms != G_MININT64 && player->has_audio)
         start_ms = player->paused_intro_ms;
-    player->at_media_origin = FALSE;
-    player->paused_intro_ms = G_MININT64;
     player->is_playing = TRUE;
     player->fixed_frame_valid = FALSE;
     video_player_clear_text_cache(player);
