@@ -139,9 +139,7 @@ static gboolean video_player_finalize_pending_eof_if_drained(VideoPlayer *player
     gboolean has_tail_work = video_player_has_tail_work_locked(player);
     g_mutex_lock(&player->state_mutex);
     should_finalize = player->eof_pending && !player->eof_ended && !has_tail_work;
-    gint64 end_ms = player->media_end_ms;
-    if (end_ms == G_MININT64)
-        end_ms = av_sat_add64(player->last_presented_pts_ms, player->frame_delay_ms);
+    gint64 end_ms = player->media_end_ms == G_MININT64 ? G_MAXINT64 : player->media_end_ms;
     g_mutex_unlock(&player->state_mutex);
     g_mutex_unlock(&player->queue_mutex);
 
@@ -377,6 +375,7 @@ static void video_player_reset_media_state(VideoPlayer *player) {
     g_mutex_lock(&player->state_mutex);
     player->has_audio = FALSE;
     player->at_media_origin = TRUE;
+    player->paused_intro_ms = G_MININT64;
     player->media_end_ms = G_MININT64;
     g_mutex_unlock(&player->state_mutex);
 }
@@ -393,6 +392,7 @@ VideoPlayer *video_player_new(const RenderProfile *profile) {
     player->is_playing = FALSE;
     player->has_video = FALSE;
     player->at_media_origin = TRUE;
+    player->paused_intro_ms = G_MININT64;
     player->media_end_ms = G_MININT64;
     player->volume_percent = 100;
     player->draining = FALSE;
@@ -2132,7 +2132,10 @@ ErrorCode video_player_play(VideoPlayer *player) {
     gint64 start_ms = G_MININT64;
     if ((replay || player->at_media_origin) && player->has_audio && origin_ms != G_MININT64)
         start_ms = origin_ms;
+    else if (player->paused_intro_ms != G_MININT64 && player->has_audio)
+        start_ms = player->paused_intro_ms;
     player->at_media_origin = FALSE;
+    player->paused_intro_ms = G_MININT64;
     player->is_playing = TRUE;
     player->fixed_frame_valid = FALSE;
     video_player_clear_text_cache(player);
@@ -2150,8 +2153,17 @@ ErrorCode video_player_pause(VideoPlayer *player) {
         return ERROR_INVALID_IMAGE;
     }
 
+    gint64 paused_intro_ms = G_MININT64;
+    gint64 target_ms = 0;
+    if (player->audio && video_player_get_target_pts_ms(player, &target_ms))
+        paused_intro_ms = target_ms;
+
     video_player_generation_bump(player);
     g_mutex_lock(&player->state_mutex);
+    if (paused_intro_ms != G_MININT64 && player->last_presented_pts_ms == G_MININT64)
+        player->paused_intro_ms = paused_intro_ms;
+    else
+        player->paused_intro_ms = G_MININT64;
     player->is_playing = FALSE;
     guint timer_id = player->timer_id;
     player->timer_id = 0;
@@ -2257,6 +2269,7 @@ ErrorCode video_player_seek_relative_ms(VideoPlayer *player, gint64 delta_ms) {
     video_player_reset_timing_state(player);
     g_mutex_lock(&player->state_mutex);
     player->at_media_origin = FALSE;
+    player->paused_intro_ms = G_MININT64;
     player->fallback_pts_ms = target_ms;
     player->rewind_needs_resync = TRUE;
     player->fixed_frame_valid = FALSE;

@@ -65,6 +65,7 @@ typedef struct {
     struct VideoAudio *audio; /* Owned by the main context. */
     gboolean has_audio;
     gboolean at_media_origin;
+    gint64 paused_intro_ms;
     gint64 media_end_ms;
     gint bel2_support;   /* Main context: 0 unknown, >0 supported, <0 unsupported. */
     gint volume_percent; /* Main context; survives pause and seek. */
