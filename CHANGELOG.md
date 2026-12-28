@@ -1,5 +1,11 @@
 # Changelog
 
+- v1.9.5: Play videos with sound and improve high-resolution playback in Kitty.
+    - **Video Audio**: Play sound locally through SDL2 without opening another player. Playback starts at the system's current volume. Use `Page Up` and `Page Down` to adjust playback volume in 5% steps and `M` to toggle mute.
+    - **SSH**: Send audio to compatible BEL2 clients. If the client does not advertise support, video plays silently and the remote host's speakers stay unused.
+    - **Kitty Graphics**: Reduce black flashes and improve frame rates for large videos by keeping frames within the shared-memory transfer limit.
+    - **Pause and Seek**: Preserve playback position across pauses, improve previews when seeking between keyframes, and keep paused videos open when a resize preview times out.
+
 - v1.9.4: Prefer Kitty graphics in automatic mode and reduce memory use when zooming large photos.
     - **Terminal Detection**: Probe graphics support in one batch and prefer Kitty, then iTerm2, Sixel, and text. Terminals such as iTerm2 can now use Kitty even when they advertise Sixel first. Explicit protocol settings still take precedence.
     - **Image Zoom**: Scale oversized photos to fit the existing 4096-pixel zoom limit before caching them, preserving the aspect ratio and reducing memory held during zoom and pan.
