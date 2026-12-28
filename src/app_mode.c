@@ -46,25 +46,30 @@ typedef struct {
 } AppModeDef;
 
 static const AppModeDef k_modes[APP_MODE_COUNT] = {
-    [APP_MODE_SINGLE] = {
-        .on_exit = app_mode_on_exit_single,
-    },
-    [APP_MODE_PREVIEW] = {
-        .on_enter = app_mode_on_enter_non_single,
-        .on_exit = app_mode_on_exit_preview,
-    },
-    [APP_MODE_FILE_MANAGER] = {
-        .on_enter = app_mode_on_enter_non_single,
-        .on_exit = app_mode_on_exit_file_manager,
-    },
-    [APP_MODE_BOOK] = {
-        .on_enter = app_mode_on_enter_non_single,
-        .on_exit = app_mode_on_exit_single,
-    },
-    [APP_MODE_BOOK_PREVIEW] = {
-        .on_enter = app_mode_on_enter_non_single,
-        .on_exit = app_mode_on_exit_preview,
-    },
+    [APP_MODE_SINGLE] =
+        {
+            .on_exit = app_mode_on_exit_single,
+        },
+    [APP_MODE_PREVIEW] =
+        {
+            .on_enter = app_mode_on_enter_non_single,
+            .on_exit = app_mode_on_exit_preview,
+        },
+    [APP_MODE_FILE_MANAGER] =
+        {
+            .on_enter = app_mode_on_enter_non_single,
+            .on_exit = app_mode_on_exit_file_manager,
+        },
+    [APP_MODE_BOOK] =
+        {
+            .on_enter = app_mode_on_enter_non_single,
+            .on_exit = app_mode_on_exit_single,
+        },
+    [APP_MODE_BOOK_PREVIEW] =
+        {
+            .on_enter = app_mode_on_enter_non_single,
+            .on_exit = app_mode_on_exit_preview,
+        },
 };
 
 ErrorCode app_prepare_mode_entry(PixelTermApp *app, gboolean clear_preloader_queue) {
