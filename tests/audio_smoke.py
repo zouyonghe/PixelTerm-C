@@ -17,7 +17,8 @@ def check(path, mode):
                SDL_DISKAUDIOFILE=str(raw))
     for key in ('SSH_CLIENT', 'SSH_CONNECTION', 'SSH_TTY', 'TMUX', 'STY'):
         env.pop(key, None)
-    if mode != 'local':
+    local = mode in ('local', 'intro', 'tail')
+    if not local:
         env['SSH_TTY'] = '/dev/pts/1'
     master, slave = pty.openpty()
     termios.tcsetwinsize(slave, (24, 80))
@@ -61,9 +62,14 @@ def check(path, mode):
             proc.kill()
             os.close(slave)
             os.close(master)
-    assert bool(replies) == (mode != 'local'), mode
-    if mode == 'local':
-        assert raw.exists() and any(raw.read_bytes()), 'missing local PCM'
+    assert bool(replies) == (not local), mode
+    if local:
+        assert raw.exists() and any(raw.read_bytes()), f'missing {mode} PCM'
+        if mode in ('intro', 'tail'):
+            # Count non-silent 10 ms blocks, excluding padding from the SDL disk driver.
+            pcm = raw.read_bytes()
+            blocks = sum(any(pcm[i:i + 1920]) for i in range(0, len(pcm), 1920))
+            assert blocks >= 45, f'{mode} truncated: {blocks} audible blocks out of 60'
     else:
         assert not raw.exists(), 'opened server audio device'
     if mode == 'gap':
@@ -109,3 +115,11 @@ with tempfile.TemporaryDirectory() as tmp:
                     '-i', 'sine=frequency=310:duration=0.5', '-vf', r'setpts=PTS+gte(N\,15)/TB',
                     '-fps_mode', 'vfr', '-c:v', 'mpeg4', '-c:a', 'aac', source], check=True)
     check(directory, 'gap')
+    # Audio lies entirely before the first video frame or inside the final frame.
+    for mode, video_offset, audio_offset in [('intro', '1', '0'), ('tail', '0', '1.3')]:
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-itsoffset', video_offset,
+                        '-f', 'lavfi', '-i', 'color=size=96x64:rate=1:duration=2',
+                        '-itsoffset', audio_offset, '-f', 'lavfi', '-i',
+                        'sine=frequency=310:duration=0.6', '-fps_mode', 'vfr',
+                        '-c:v', 'mpeg4', '-c:a', 'aac', source], check=True)
+        check(directory, mode)

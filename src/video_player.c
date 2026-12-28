@@ -139,12 +139,20 @@ static gboolean video_player_finalize_pending_eof_if_drained(VideoPlayer *player
     gboolean has_tail_work = video_player_has_tail_work_locked(player);
     g_mutex_lock(&player->state_mutex);
     should_finalize = player->eof_pending && !player->eof_ended && !has_tail_work;
+    gint64 end_ms = player->media_end_ms;
+    if (end_ms == G_MININT64)
+        end_ms = av_sat_add64(player->last_presented_pts_ms, player->frame_delay_ms);
     g_mutex_unlock(&player->state_mutex);
     g_mutex_unlock(&player->queue_mutex);
 
     if (!should_finalize) {
         return FALSE;
     }
+
+    /* The last frame's PTS marks its start. Let the audio timer drain until the media ends. */
+    gint64 now_ms;
+    if (player->audio && video_player_get_target_pts_ms(player, &now_ms) && now_ms < end_ms)
+        return FALSE;
 
     video_player_handle_terminal_eof(player);
     return TRUE;
@@ -1112,7 +1120,7 @@ static void video_player_stop_worker(VideoPlayer *player) {
     video_player_stop_worker_internal(player, TRUE);
 }
 
-static ErrorCode video_player_resume_playback_loop(VideoPlayer *player) {
+static ErrorCode video_player_resume_at(VideoPlayer *player, gint64 start_ms) {
     if (!video_player_is_playing(player)) {
         return ERROR_NONE;
     }
@@ -1123,6 +1131,14 @@ static ErrorCode video_player_resume_playback_loop(VideoPlayer *player) {
     }
     video_player_start_worker(player);
     video_audio_start(player);
+    /* Start after output negotiation so an audio intro can play before the first video PTS. */
+    if (player->audio && start_ms != G_MININT64) {
+        g_mutex_lock(&player->state_mutex);
+        player->clock_start_pts_ms = start_ms;
+        player->clock_start_us = g_get_monotonic_time();
+        player->clock_started = TRUE;
+        g_mutex_unlock(&player->state_mutex);
+    }
     ErrorCode output_error = ERROR_NONE;
     video_player_render_frame(player, &output_error);
     if (output_error != ERROR_NONE) {
@@ -1131,6 +1147,10 @@ static ErrorCode video_player_resume_playback_loop(VideoPlayer *player) {
     }
     video_player_schedule_tick(player);
     return ERROR_NONE;
+}
+
+static ErrorCode video_player_resume_playback_loop(VideoPlayer *player) {
+    return video_player_resume_at(player, G_MININT64);
 }
 
 G_GNUC_INTERNAL ErrorCode video_player_resume_playback_loop_for_test(VideoPlayer *player) {
@@ -2085,7 +2105,8 @@ ErrorCode video_player_play(VideoPlayer *player) {
 
     /* Error paths may leave stopped thread handles; join before resetting state or reserving IDs. */
     video_player_stop_worker_internal(player, FALSE);
-    if (video_player_is_eof_ended(player)) {
+    gboolean replay = video_player_is_eof_ended(player);
+    if (replay) {
         g_mutex_lock(&player->state_mutex);
         guint timer_id = player->timer_id;
         player->timer_id = 0;
@@ -2101,6 +2122,10 @@ ErrorCode video_player_play(VideoPlayer *player) {
 
     video_player_generation_bump(player);
     g_mutex_lock(&player->state_mutex);
+    gint64 start_ms = G_MININT64;
+    if ((replay || (!player->clock_started && !player->rewind_needs_resync)) && player->has_audio &&
+        player->format_context && player->format_context->start_time != AV_NOPTS_VALUE)
+        start_ms = player->format_context->start_time / 1000;
     player->is_playing = TRUE;
     player->fixed_frame_valid = FALSE;
     video_player_clear_text_cache(player);
@@ -2110,7 +2135,7 @@ ErrorCode video_player_play(VideoPlayer *player) {
     video_player_queue_clear(player);
     video_player_decode_queue_clear(player);
     video_player_debug_log(player, "play-start", 0, player->video_width, player->video_height, player->frame_delay_ms);
-    return video_player_resume_playback_loop(player);
+    return video_player_resume_at(player, start_ms);
 }
 
 ErrorCode video_player_pause(VideoPlayer *player) {
