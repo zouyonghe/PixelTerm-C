@@ -2533,7 +2533,17 @@ ErrorCode video_player_get_first_frame_at_scale(const gchar *filepath, gint max_
         goto cleanup;
     }
 
+#if LIBSWSCALE_VERSION_MAJOR >= 9
+    sws_context = sws_alloc_context();
+    if (sws_context)
+        sws_context->flags = SWS_BILINEAR;
+    rgba_frame->width = out_w;
+    rgba_frame->height = out_h;
+    rgba_frame->format = AV_PIX_FMT_RGBA;
+    rgba_frame->color_range = AVCOL_RANGE_JPEG;
+#else
     sws_context = video_player_create_sws_context(codec_context, out_w, out_h);
+#endif
     if (!sws_context) {
         goto cleanup;
     }
@@ -2557,11 +2567,16 @@ ErrorCode video_player_get_first_frame_at_scale(const gchar *filepath, gint max_
                     decode_frame->format != codec_context->pix_fmt) {
                     break;
                 }
+#if LIBSWSCALE_VERSION_MAJOR >= 9
+                if (sws_scale_frame(sws_context, rgba_frame, decode_frame) < 0)
+                    goto cleanup;
+#else
                 int rows = sws_scale(sws_context, (const uint8_t *const *)decode_frame->data,
                                      decode_frame->linesize, 0, codec_context->height,
                                      rgba_frame->data, rgba_frame->linesize);
                 if (rows != out_h)
                     goto cleanup;
+#endif
                 frame_ready = TRUE;
                 break;
             }

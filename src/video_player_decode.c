@@ -52,7 +52,7 @@ struct SwsContext *video_player_create_output_context(const AVCodecContext *code
     }
 
     enum AVPixelFormat src_pix_fmt = codec_context->pix_fmt;
-    gboolean src_range_extended = FALSE;
+    gboolean src_range_extended = codec_context->color_range == AVCOL_RANGE_JPEG;
     switch (src_pix_fmt) {
     case AV_PIX_FMT_YUVJ420P:
         src_pix_fmt = AV_PIX_FMT_YUV420P;

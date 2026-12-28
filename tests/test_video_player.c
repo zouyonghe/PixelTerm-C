@@ -4567,12 +4567,14 @@ static void test_refresh_paused_frame_submits_without_playing(void) {
     renderer_destroy(expected_renderer);
 }
 
-static void test_first_frame_bounds(void) {
+static void test_first_frame_bounds(gconstpointer data) {
     /* A dark top half and bright bottom half distinguish scaling from cropping. */
-    const gchar header[] = "YUV4MPEG2 W16 H8 F25:1 Ip A1:1 C420jpeg\nFRAME\n";
-    gchar video[sizeof(header) - 1 + 16 * 8 * 3 / 2];
-    memcpy(video, header, sizeof(header) - 1);
-    gchar *y = video + sizeof(header) - 1;
+    gboolean full = GPOINTER_TO_INT(data);
+    gchar video[96 + 192];
+    gint header =
+        g_snprintf(video, 96, "YUV4MPEG2 W16 H8 F25:1 Ip A1:1 C420jpeg XCOLORRANGE=%s\nFRAME\n",
+                   full ? "FULL" : "LIMITED");
+    gchar *y = video + header;
     memset(y, 16, 64);
     memset(y + 64, 235, 64);
     memset(y + 128, 128, 64);
@@ -4581,10 +4583,12 @@ static void test_first_frame_bounds(void) {
     g_assert_cmpint(fd, >=, 0);
     close(fd);
     g_test_queue_destroy(remove_path, path);
-    g_assert_true(g_file_set_contents(path, video, sizeof(video), NULL));
+    g_assert_true(g_file_set_contents(path, video, header + 192, NULL));
     guint8 *pixels = NULL;
     gint w, h, stride;
     g_assert_cmpint(video_player_get_first_frame(path, &pixels, &w, &h, &stride), ==, ERROR_NONE);
+    g_assert_cmpint(ABS((int)pixels[0] - (full ? 16 : 0)), <=, 2);
+    g_assert_cmpint(ABS((int)pixels[7 * stride] - (full ? 235 : 255)), <=, 2);
     av_free(pixels);
     g_assert_cmpint(w, ==, 16);
     g_assert_cmpint(h, ==, 8);
@@ -4755,7 +4759,9 @@ void register_video_player_tests(void) {
                          GINT_TO_POINTER(SCALE_ITERM2), test_decode_worker_scales_output);
     g_test_add_data_func("/video_player/decode_worker/vivid_never_upscales",
                          GINT_TO_POINTER(SCALE_LARGE_AREA), test_decode_worker_scales_output);
-    g_test_add_func("/video_player/first_frame/bounds", test_first_frame_bounds);
+    g_test_add_data_func("/video_player/first_frame/bounds", NULL, test_first_frame_bounds);
+    g_test_add_data_func("/video_player/first_frame/full_range", GINT_TO_POINTER(1),
+                         test_first_frame_bounds);
     g_test_add_data_func("/video_player/idle_worker/detach", GINT_TO_POINTER(FALSE),
                          test_idle_worker_wakes_for_control);
     g_test_add_data_func("/video_player/idle_worker/eof_seek", GINT_TO_POINTER(TRUE),
