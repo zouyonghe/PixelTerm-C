@@ -9,6 +9,7 @@
 #include "terminal_output.h"
 #include "terminal_probe.h"
 #include "video_player_clock_internal.h"
+#include "video_player_debug_internal.h"
 #ifdef HAVE_SDL2_AUDIO
 #include <SDL.h>
 #endif
@@ -95,12 +96,12 @@ static gint probe_bel2_support(void) {
 }
 
 static gboolean open_output(VideoPlayer *player, VideoAudio *audio) {
-    if (pixelterm_getenv("SSH_CONNECTION") || pixelterm_getenv("SSH_CLIENT") ||
-        pixelterm_getenv("SSH_TTY")) {
+    if (pixelterm_is_ssh()) {
         if (pixelterm_getenv("TMUX") || pixelterm_getenv("STY"))
             return FALSE;
         if (player->bel2_support == 0)
             player->bel2_support = probe_bel2_support();
+        video_player_debug_log(player, "bel2-probe", player->bel2_support, 0, 0, 0);
         if (player->bel2_support <= 0)
             return FALSE;
         static const char open[] = "\033_Aa=o,i=10,d=out,f=s16le,r=48000,c=2,t=d,q=2\033\\";

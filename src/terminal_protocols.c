@@ -302,24 +302,8 @@ const TerminalProtocolHint* terminal_protocol_env_match(void) {
     return terminal_protocol_env_weak_candidate();
 }
 
-static gboolean terminal_env_var_present(const char *name) {
-    const char *value = pixelterm_getenv(name);
-    return value && value[0] != '\0';
-}
-
 gboolean terminal_session_is_direct_ssh(void) {
-    gboolean has_ssh = terminal_env_var_present("SSH_CONNECTION") ||
-                       terminal_env_var_present("SSH_CLIENT") ||
-                       terminal_env_var_present("SSH_TTY");
-    if (!has_ssh) {
-        return FALSE;
-    }
-
-    if (terminal_env_var_present("TMUX") || terminal_env_var_present("STY")) {
-        return FALSE;
-    }
-
-    return TRUE;
+    return pixelterm_is_ssh() && !pixelterm_env_present("TMUX") && !pixelterm_env_present("STY");
 }
 
 gboolean terminal_env_supports_kitty(void) {

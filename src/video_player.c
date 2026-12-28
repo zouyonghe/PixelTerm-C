@@ -37,36 +37,36 @@ static ErrorCode video_player_report_output_failure(void) {
 }
 
 static gboolean video_player_clear_direct_kitty_image(VideoPlayer *player, gboolean release) {
-    if (!player->kitty_direct_image_id || (!release && !player->kitty_direct_image_present)) return TRUE;
-    GString *command = NULL;
-    if (release) {
-        command = kitty_graphics_build_delete_image_command(player->kitty_direct_image_id);
-    } else {
-        /* Keep the allocated ID reserved while workers can still refer to it. */
-        command = g_string_new(NULL);
-        g_string_printf(command, "\033_Ga=d,d=i,i=%u,q=2\033\\", player->kitty_direct_image_id);
+    if (!player->kitty_direct_image_id || (!release && !player->kitty_direct_image_present)) {
+        return TRUE;
     }
-    gboolean deleted;
     if (release) {
-        /* Transfer unsent releases before dropping the player's ID. */
-        terminal_output_defer(command->str, TERMINAL_OUTPUT_ONCE);
-        deleted = terminal_output_flush();
-        if (!deleted) terminal_output_flush(); /* The attempted release is now ST-only. */
-    } else {
-        g_string_prepend(command, "\033\\");
-        deleted = terminal_output_write(command->str, command->len);
-    }
-    g_string_free(command, TRUE);
-    if (release) {
+        /* Separate ONCE entries: an ambiguous write retires only that ID. The queue
+         * retains unattempted releases even if the player is destroyed. */
+        kitty_graphics_defer_image_delete(player->kitty_back_image_id);
+        kitty_graphics_defer_image_delete(player->kitty_direct_image_id);
+        gboolean deleted = terminal_output_flush();
         if (!deleted) {
+            terminal_output_flush();
             video_player_report_output_failure();
         }
-        /* Release has one owner, even while this stopped player remains alive. */
+        player->kitty_back_image_id = 0;
+        player->kitty_back_visible = FALSE;
+        player->ssh_video_pixels = 0;
         player->kitty_direct_image_id = 0;
         player->kitty_direct_image_present = FALSE;
-    } else if (deleted) {
-        player->kitty_direct_image_present = FALSE;
+        return deleted;
     }
+    /* Keep the allocated IDs reserved while workers can still refer to them. */
+    GString *command = g_string_new("\033\\");
+    g_string_append_printf(command, "\033_Ga=d,d=i,i=%u,q=2\033\\", player->kitty_direct_image_id);
+    if (player->kitty_back_image_id)
+        g_string_append_printf(command, "\033_Ga=d,d=i,i=%u,q=2\033\\",
+                               player->kitty_back_image_id);
+    gboolean deleted = terminal_output_write(command->str, command->len);
+    g_string_free(command, TRUE);
+    if (deleted)
+        player->kitty_direct_image_present = FALSE;
     return deleted;
 }
 
@@ -89,7 +89,25 @@ static gboolean video_player_prepare_direct_kitty_image(VideoPlayer *player) {
                                   : player->kitty_transfer != KITTY_TRANSFER_SHM &&
                                         video_player_can_use_direct_kitty(&config)) {
         clearerr(stdout);
-        player->kitty_direct_image_id = kitty_graphics_allocate_image_id();
+        if (!player->kitty_shm_enabled && pixelterm_is_ssh()) {
+            gboolean io_error;
+            for (int attempt = 0; attempt < 2 && !player->kitty_direct_image_id; attempt++) {
+                player->kitty_direct_image_id = kitty_graphics_allocate_image_id_checked(&io_error);
+                if (io_error || ferror(stdout))
+                    return FALSE;
+            }
+            if (!player->kitty_direct_image_id)
+                return TRUE;
+            player->ssh_video_pixels = 96 * 54;
+            player->ssh_fast_writes = 0;
+            guint32 back = kitty_graphics_allocate_image_id_checked(&io_error);
+            if (io_error)
+                return FALSE;
+            if (back != player->kitty_direct_image_id)
+                player->kitty_back_image_id = back;
+        } else {
+            player->kitty_direct_image_id = kitty_graphics_allocate_image_id();
+        }
     }
     return !ferror(stdout);
 }
@@ -918,14 +936,10 @@ static RendererConfig video_player_render_worker_config(VideoPlayer *player) {
     return video_player_render_worker_config_snapshot(player, NULL);
 }
 
-static KittyGraphicsFrame *video_player_render_direct_kitty_frame(ImageRenderer *renderer,
-                                                                  const DecodedFrame *decoded,
-                                                                  guint32 image_id,
-                                                                  struct SwsContext **sws_context,
-                                                                  guint8 **rgb_buffer,
-                                                                  gsize *rgb_buffer_capacity,
-                                                                  gint *rendered_width,
-                                                                  gint *rendered_height) {
+static KittyGraphicsFrame *video_player_render_direct_kitty_frame(
+    ImageRenderer *renderer, gint max_pixels, const DecodedFrame *decoded, guint32 image_id,
+    struct SwsContext **sws_context, guint8 **rgb_buffer, gsize *rgb_buffer_capacity,
+    gint *rendered_width, gint *rendered_height) {
     if (!renderer || !decoded || !sws_context || !rgb_buffer ||
         !rgb_buffer_capacity || !rendered_width || !rendered_height) {
         return NULL;
@@ -962,6 +976,7 @@ static KittyGraphicsFrame *video_player_render_direct_kitty_frame(ImageRenderer 
                                     (gint64)*rendered_width * cell_width,
                                     (gint64)*rendered_height * cell_height,
                                     &pixel_width, &pixel_height);
+    kitty_graphics_limit_pixels(&pixel_width, &pixel_height, max_pixels);
     if (pixel_width <= 0 || pixel_height <= 0 || pixel_width > G_MAXINT / 3) {
         return NULL;
     }
@@ -1032,7 +1047,7 @@ GString *video_player_render_direct_kitty_for_test(ImageRenderer *renderer,
     gsize capacity = 0;
     gint width = 0, height = 0;
     KittyGraphicsFrame *frame = video_player_render_direct_kitty_frame(
-        renderer, decoded, 42, &context, &buffer, &capacity, &width, &height);
+        renderer, 0, decoded, 42, &context, &buffer, &capacity, &width, &height);
     sws_freeContext(context);
     g_free(buffer);
     if (!frame) return NULL;
@@ -1057,6 +1072,29 @@ gboolean video_player_rgba_layout_within_limits_for_test(gint width,
     return video_player_rgba_layout_within_limits(width, height, rowstride, buffer_size);
 }
 
+static gboolean apply_ssh_text_fallback(VideoPlayer *player, RendererConfig *config) {
+    /* A lost reservation reply must not trigger full-size Chafa uploads over SSH. */
+    if (!player->kitty_direct_image_id && video_player_can_use_direct_kitty(config) &&
+        pixelterm_is_ssh() && player->kitty_transfer != KITTY_TRANSFER_SHM) {
+        config->profile.protocol = RENDER_PROTOCOL_TEXT;
+        config->max_width = MIN(config->max_width, 48);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+gboolean video_player_preview_text_config(VideoPlayer *player, RendererConfig *config) {
+    *config = video_player_render_worker_config(player);
+    return apply_ssh_text_fallback(player, config);
+}
+
+static RendererConfig video_player_output_config(VideoPlayer *player, VideoRenderLayout *layout) {
+    RendererConfig config = video_player_render_worker_config_snapshot(player, layout);
+    if (apply_ssh_text_fallback(player, &config) && layout)
+        layout->cols = MIN(layout->cols, config.max_width);
+    return config;
+}
+
 static void video_player_render_worker_refresh_layout(VideoPlayer *player,
                                                       ImageRenderer *renderer,
                                                       guint *layout_generation_inout) {
@@ -1065,7 +1103,7 @@ static void video_player_render_worker_refresh_layout(VideoPlayer *player,
     }
 
     VideoRenderLayout layout;
-    RendererConfig config = video_player_render_worker_config_snapshot(player, &layout);
+    RendererConfig config = video_player_output_config(player, &layout);
 
     if (*layout_generation_inout == layout.generation) {
         return;
@@ -1268,6 +1306,7 @@ static gboolean video_player_target_size(VideoPlayer *player, gint *width, gint 
         if (!parallel && !raw)
             return FALSE;
         kitty_graphics_get_direct_size(*width, *height, max_width, max_height, width, height);
+        kitty_graphics_limit_pixels(width, height, g_atomic_int_get(&player->ssh_video_pixels));
         *direct_rgb = TRUE;
         return TRUE;
     }
@@ -1546,7 +1585,7 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
         return NULL;
     }
 
-    RendererConfig config = video_player_render_worker_config(player);
+    RendererConfig config = video_player_output_config(player, NULL);
     if (renderer_initialize(renderer, &config) != ERROR_NONE) {
         renderer_destroy(renderer);
         return NULL;
@@ -1570,6 +1609,17 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
         video_player_render_worker_refresh_layout(player, renderer, &layout_generation);
         gboolean try_kitty_shm = player->kitty_shm_enabled && !decoded->direct_rgb &&
                                  video_player_unadjusted_kitty(&renderer->config);
+        gint budget = g_atomic_int_get(&player->ssh_video_pixels);
+        if (decoded->direct_rgb && budget > 0) {
+            if (decoded->source) {
+                /* Downscale from YUV into the existing, possibly larger, buffer. */
+                kitty_graphics_limit_pixels(&decoded->width, &decoded->height, budget);
+            } else if ((gint64)decoded->width * decoded->height > budget) {
+                /* Packed RGB was already converted under the previous budget. */
+                video_player_render_work_finished(player, decoded);
+                continue;
+            }
+        }
         if (decoded->source &&
             !video_player_convert_kitty_source(decoded, try_kitty_shm, &direct_sws_context)) {
             video_player_render_work_finished(player, decoded);
@@ -1582,6 +1632,7 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
         GString *rendered = NULL;
         gchar *kitty_shm_name = NULL;
         guint32 kitty_direct_image_id = 0;
+        gint direct_pixels = 0;
         if (try_kitty_shm && renderer_setup_canvas(renderer, player->video_width,
                                                    player->video_height) == ERROR_NONE) {
             renderer_get_rendered_dimensions(renderer, &rendered_w, &rendered_h);
@@ -1613,13 +1664,14 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
                     rendered_w, rendered_h, player->kitty_direct_image_id);
             } else {
                 kitty_frame = video_player_render_direct_kitty_frame(
-                    renderer, decoded, player->kitty_direct_image_id, &direct_sws_context,
+                    renderer, budget, decoded, player->kitty_direct_image_id, &direct_sws_context,
                     &direct_rgb_buffer, &direct_rgb_buffer_capacity, &rendered_w, &rendered_h);
             }
             if (kitty_frame) {
                 rendered = kitty_frame->command;
                 kitty_frame->command = NULL;
                 kitty_direct_image_id = player->kitty_direct_image_id;
+                direct_pixels = kitty_frame->direct_pixels;
                 pixel_mode = CHAFA_PIXEL_MODE_KITTY;
                 kitty_graphics_frame_free(kitty_frame);
             }
@@ -1658,6 +1710,7 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
         frame->rendered = rendered;
         frame->kitty_shm_name = kitty_shm_name;
         frame->kitty_direct_image_id = kitty_direct_image_id;
+        frame->kitty_direct_pixels = direct_pixels;
         frame->rendered_width = rendered_w;
         frame->rendered_height = rendered_h;
         frame->pts_ms = decoded->pts_ms;
@@ -1714,7 +1767,9 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
             return TRUE;
         }
     }
-    if (!frame || !frame->rendered) {
+    /* Frames already encoded before a slow write can exceed the new limit. */
+    gint budget = g_atomic_int_get(&player->ssh_video_pixels);
+    if (!frame || !frame->rendered || (budget > 0 && frame->kitty_direct_pixels > budget)) {
         video_frame_destroy(frame);
         if (video_player_finalize_pending_eof_if_drained(player)) {
             return FALSE;
@@ -1751,10 +1806,25 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
         g_string_truncate(player->render_output, 0);
     }
     GString *output = player->render_output;
-    g_string_append(output, "\033\\");
     /* Kitty releases the old placement on the first chunk of a replacement. */
     gboolean sync = frame->kitty_direct_image_id && !frame->kitty_shm_name;
-    if (sync)
+    gboolean swap = sync && player->kitty_back_image_id;
+    g_string_append(output, "\033\\");
+    if (swap && !player->kitty_back_visible) {
+        /* Choose after late frames have been dropped, so uploads never replace the visible ID. */
+        gchar *field = strstr(result->str, ",i=");
+        gchar *end = field ? strchr(field + 3, ',') : NULL;
+        if (!end) {
+            output_success = FALSE;
+            goto output_finished;
+        }
+        gssize offset = field + 3 - result->str;
+        gchar number[16];
+        g_snprintf(number, sizeof number, "%u", player->kitty_back_image_id);
+        g_string_erase(result, offset, end - field - 3);
+        g_string_insert(result, offset, number);
+    }
+    if (sync && !swap)
         g_string_append(output, "\033[?2026h");
     if (!frame->kitty_direct_image_id) {
         output_success = video_player_clear_direct_kitty_image(player, FALSE) && output_success;
@@ -1912,10 +1982,16 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
 
 output_finished:;
     if (output_success) {
-        if (sync)
+        if (swap)
+            g_string_append_printf(output, "\033_Ga=d,d=i,i=%u,q=2\033\\",
+                                   player->kitty_back_visible ? player->kitty_back_image_id
+                                                              : player->kitty_direct_image_id);
+        else if (sync)
             g_string_append(output, "\033[?2026l");
         output_success = terminal_output_write(output->str, output->len);
-        if (!output_success && sync)
+        if (output_success && swap)
+            player->kitty_back_visible = !player->kitty_back_visible;
+        if (!output_success && sync && !swap)
             terminal_output_defer("\033\\\033[?2026l", TERMINAL_OUTPUT_RESTORE);
     }
     g_mutex_lock(&player->state_mutex);
@@ -1941,6 +2017,19 @@ output_finished:;
         video_frame_mark_kitty_shm_submitted(frame);
     }
     gint64 io_end_us = g_get_monotonic_time();
+    if (output_success && sync && budget > 0) {
+        /* A fast write may only fill SSH's buffer. Grow slowly after sustained headroom. */
+        gint64 elapsed = io_end_us - io_start_us;
+        player->ssh_fast_writes = elapsed < 20000 ? player->ssh_fast_writes + 1 : 0;
+        if (elapsed > 65000) {
+            /* Four base64 bytes per pixel, targeting 40 ms per write. */
+            gint pixels = (gint)((gint64)result->len * 10000 / elapsed);
+            g_atomic_int_set(&player->ssh_video_pixels, CLAMP(pixels, 64 * 36, budget));
+        } else if (player->ssh_fast_writes >= 24) {
+            g_atomic_int_set(&player->ssh_video_pixels, MIN(budget * 3 / 2, 320 * 180));
+            player->ssh_fast_writes = 0;
+        }
+    }
     if (!output_success) {
         ErrorCode failure = video_player_report_output_failure();
         if (output_error) *output_error = failure;

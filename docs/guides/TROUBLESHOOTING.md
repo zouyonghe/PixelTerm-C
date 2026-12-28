@@ -63,7 +63,11 @@ xattr -dr com.apple.quarantine /usr/local/bin/pixelterm
 
 Local playback needs an audio track, a build with SDL2 and a working output device. If you installed SDL2 after building, run `make clean` and `make`, then run `bin/pixelterm` directly or reinstall (`sudo make install`) if you invoke an installed `pixelterm`.
 
-When `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is set, PixelTerm skips server audio. The client must answer the [BEL2](https://github.com/visionik/bel2) probe and support inline 48 kHz stereo `s16le`. Otherwise playback continues silently.
+When `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` has a non-empty value, PixelTerm skips server audio. The client must answer the [BEL2](https://github.com/visionik/bel2) probe and support inline 48 kHz stereo `s16le`. Otherwise playback continues silently.
+
+`No BEL2` means the probe completed without detecting compatible audio. A timeout leaves support unknown: playback can be silent even with the volume displayed. Kitty graphics and audio support are independent. If you have `bel2-run` installed locally, try `bel2-run ssh arch` (replace `arch` with your host) and play outside tmux/screen. Audio alone takes about 2 Mbit/s.
+
+By default, direct Kitty playback over SSH adapts the transmitted resolution to write speed while keeping the display size fixed. Slow connections can look softer. Playback falls back to text if neither of two requests returns a usable image ID and no terminal I/O error occurs. A terminal I/O error stops playback with `ERROR_OUTPUT_IO`.
 
 ## The path behavior is not what I expected
 

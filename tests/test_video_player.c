@@ -3019,6 +3019,7 @@ static void test_debug_logging_honors_environment_toggle(void) {
 }
 
 static void test_debug_logging_accepts_performance_events(void) {
+    g_assert_true(video_player_debug_should_log_for_test("bel2-probe"));
     g_assert_true(video_player_debug_should_log_for_test("worker-convert-time"));
     g_assert_true(video_player_debug_should_log_for_test("worker-copy-time"));
     g_assert_true(video_player_debug_should_log_for_test("render-submit"));
@@ -3505,6 +3506,20 @@ static void test_direct_kitty_preserves_fallback_boundaries(void) {
     renderer_destroy(renderer);
 }
 
+static void test_ssh_environment(void) {
+    const gchar *keys[] = {"SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"};
+    for (guint i = 0; i < G_N_ELEMENTS(keys); i++)
+        pixelterm_env_set_for_test(keys[i], "");
+    g_assert_false(pixelterm_is_ssh());
+    for (guint i = 0; i < G_N_ELEMENTS(keys); i++) {
+        pixelterm_env_set_for_test(keys[i], "active");
+        g_assert_true(pixelterm_is_ssh());
+        pixelterm_env_unset_for_test(keys[i]);
+    }
+    g_assert_false(pixelterm_is_ssh());
+    pixelterm_env_reset_for_test();
+}
+
 static void test_direct_kitty_image_is_replaced_and_cleaned_up(void) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
@@ -3518,6 +3533,16 @@ static void test_direct_kitty_image_is_replaced_and_cleaned_up(void) {
     gint saved_stdout = dup(STDOUT_FILENO);
     g_assert_cmpint(saved_stdout, >=, 0);
     g_assert_cmpint(dup2(fileno(capture), STDOUT_FILENO), >=, 0);
+    /* A slow write lowered the budget after this frame was encoded. */
+    VideoFrame *oversized = make_test_frame_with_generation(0, video_player_generation_get(player));
+    oversized->kitty_direct_image_id = image_id;
+    oversized->kitty_direct_pixels = 96 * 54;
+    player->ssh_video_pixels = 64 * 36;
+    video_player_queue_push(player, oversized);
+    g_assert_true(video_player_render_frame_for_test(player));
+    g_assert_false(player->kitty_direct_image_present);
+    g_assert_false(player->clock_started);
+    player->ssh_video_pixels = 0;
     for (gint i = 0; i < 3; i++) {
         VideoFrame *frame = make_test_frame_with_generation(i * 1000,
             (guint)g_atomic_int_get(&player->playback_generation));
@@ -4206,6 +4231,22 @@ static void test_gif_fallback_waits_for_recovery(void) {
     g_string_free(fallback, TRUE);
 }
 
+static void test_direct_kitty_ambiguous_back_release(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_DIRECT);
+    player->kitty_direct_image_id = 42;
+    player->kitty_back_image_id = 43;
+    DeleteOutput output = {.output = g_string_new(NULL), .delivered_but_failed = TRUE};
+    terminal_output_set_sink(&(TerminalSink){.data = &output, .write = delete_output_write});
+    video_player_destroy(player);
+    gboolean recovered = terminal_output_flush();
+    terminal_output_set_sink(NULL);
+    g_assert_true(recovered);
+    g_assert_cmpstr(output.output->str, ==,
+                    "\033\\\033_Ga=d,d=I,i=43,q=2\033\\"
+                    "\033\\\033\\\033_Ga=d,d=I,i=42,q=2\033\\");
+    g_string_free(output.output, TRUE);
+}
+
 static void test_direct_kitty_destroy_retries_failed_flush(gconstpointer data) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
@@ -4824,6 +4865,8 @@ void register_video_player_tests(void) {
     g_test_add_data_func("/gif_player/native_animation/root_failure_recovers", GINT_TO_POINTER(1), test_gif_frame_failure_recovers);
     g_test_add_data_func("/gif_player/native_animation/frame_failure_recovers", NULL, test_gif_frame_failure_recovers);
     g_test_add_func("/gif_player/native_animation/fallback_waits_for_recovery", test_gif_fallback_waits_for_recovery);
+    g_test_add_func("/video_player/direct_kitty/ambiguous_back_release",
+                    test_direct_kitty_ambiguous_back_release);
     g_test_add_data_func("/video_player/direct_kitty/destroy_retries_failed_flush", NULL,
                          test_direct_kitty_destroy_retries_failed_flush);
     g_test_add_data_func("/video_player/direct_kitty/destroy_retries_partial_delete",
@@ -4850,6 +4893,7 @@ void register_video_player_tests(void) {
                          GINT_TO_POINTER(KITTY_TRANSFER_DIRECT), test_direct_kitty_worker_respects_transfer_mode);
     g_test_add_data_func("/video_player/direct_kitty/worker_auto",
                          GINT_TO_POINTER(KITTY_TRANSFER_AUTO), test_direct_kitty_worker_respects_transfer_mode);
+    g_test_add_func("/video_player/direct_kitty/ssh_environment", test_ssh_environment);
     g_test_add_func("/video_player/direct_kitty/image_lifecycle",
                     test_direct_kitty_image_is_replaced_and_cleaned_up);
     g_test_add_func("/video_player/direct_kitty/fallback_boundaries",
