@@ -99,7 +99,7 @@ static int video_player_interrupt_callback(void *opaque) {
 }
 
 static gboolean video_player_has_renderer(VideoPlayer *player);
-static ErrorCode video_player_seek_to_ms(VideoPlayer *player, gint64 current_ms, gint64 target_ms);
+static ErrorCode video_player_seek_to_ms(VideoPlayer *player, gint64 target_ms);
 static gboolean video_player_has_tail_work_locked(VideoPlayer *player);
 static gboolean video_player_finalize_pending_eof_if_drained(VideoPlayer *player);
 static void video_player_render_work_finished(VideoPlayer *player, DecodedFrame *decoded);
@@ -1140,6 +1140,7 @@ static ErrorCode video_player_resume_at(VideoPlayer *player, gint64 start_ms) {
         player->clock_start_pts_ms = start_ms;
         player->clock_start_us = g_get_monotonic_time();
         player->clock_started = TRUE;
+        player->rewind_needs_resync = FALSE;
     }
     player->preroll_until_ms = player->at_media_origin ? G_MININT64 : start_ms;
     player->at_media_origin = FALSE;
@@ -1168,16 +1169,16 @@ static int video_player_seek_frame(VideoPlayer *player, int64_t target_ts, int f
     return video_player_seek_frame_with_test_hook(player, target_ts, flags);
 }
 
-static ErrorCode video_player_seek_to_ms(VideoPlayer *player, gint64 current_ms, gint64 target_ms) {
+static ErrorCode video_player_seek_to_ms(VideoPlayer *player, gint64 target_ms) {
     if (!player || !player->format_context || !player->codec_context || player->video_stream_index < 0 ||
         !player->format_context->streams || !player->format_context->streams[player->video_stream_index]) {
         return ERROR_INVALID_ARGS;
     }
 
     AVStream *stream = player->format_context->streams[player->video_stream_index];
-    int flags = target_ms <= current_ms ? AVSEEK_FLAG_BACKWARD : 0;
+    /* Even a forward jump needs the keyframe preceding the target. */
     int64_t target_ts = av_rescale_q(target_ms, (AVRational){1, 1000}, stream->time_base);
-    if (video_player_seek_frame(player, target_ts, flags) < 0) {
+    if (video_player_seek_frame(player, target_ts, AVSEEK_FLAG_BACKWARD) < 0) {
         return ERROR_INVALID_IMAGE;
     }
 
@@ -2136,7 +2137,7 @@ ErrorCode video_player_play(VideoPlayer *player) {
         }
         /* Decode from the preceding keyframe; read-ahead may already have reached EOF. */
         gint64 seek_ms = replay ? (origin_ms != G_MININT64 ? origin_ms : 0) : paused_ms;
-        ErrorCode seek_result = video_player_seek_to_ms(player, seek_ms, seek_ms);
+        ErrorCode seek_result = video_player_seek_to_ms(player, seek_ms);
         if (seek_result != ERROR_NONE) {
             return seek_result == ERROR_INVALID_ARGS ? ERROR_INVALID_IMAGE : seek_result;
         }
@@ -2160,7 +2161,8 @@ ErrorCode video_player_play(VideoPlayer *player) {
 
     video_player_queue_clear(player);
     video_player_decode_queue_clear(player);
-    video_player_debug_log(player, "play-start", 0, player->video_width, player->video_height, player->frame_delay_ms);
+    video_player_debug_log(player, "play-start", start_ms, player->video_width,
+                           player->video_height, player->frame_delay_ms);
     return video_player_resume_at(player, start_ms);
 }
 
@@ -2213,7 +2215,7 @@ ErrorCode video_player_refresh_paused_frame(VideoPlayer *player) {
     if (!terminal_output_flush()) return ERROR_OUTPUT_IO;
     gint64 target_ms = video_player_current_position_ms(player);
     video_player_stop_worker_internal(player, FALSE);
-    ErrorCode result = video_player_seek_to_ms(player, target_ms, target_ms);
+    ErrorCode result = video_player_seek_to_ms(player, target_ms);
     if (result != ERROR_NONE) return result;
     video_player_reset_timing_state(player);
     if (!video_player_render_seek_preview(player, target_ms)) {
@@ -2267,7 +2269,7 @@ ErrorCode video_player_seek_relative_ms(VideoPlayer *player, gint64 delta_ms) {
         return ERROR_NONE;
     }
 
-    ErrorCode seek_result = video_player_seek_to_ms(player, current_ms, target_ms);
+    ErrorCode seek_result = video_player_seek_to_ms(player, target_ms);
     if (seek_result != ERROR_NONE) {
         if (was_playing) {
             ErrorCode resume_result = video_player_resume_playback_loop(player);
@@ -2290,7 +2292,7 @@ ErrorCode video_player_seek_relative_ms(VideoPlayer *player, gint64 delta_ms) {
     g_mutex_unlock(&player->state_mutex);
 
     if (was_playing) {
-        return video_player_resume_playback_loop(player);
+        return video_player_resume_at(player, target_ms);
     } else {
         if (video_player_render_seek_preview(player, target_ms)) {
             ErrorCode output_error = ERROR_NONE;

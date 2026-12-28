@@ -10,7 +10,8 @@
 void video_player_queue_push(VideoPlayer *player, RenderedFrame *frame);
 
 static VideoPlayerSeekPreviewHook video_player_seek_preview_hook = NULL;
-static const gint k_video_player_default_preview_decode_attempts = 64;
+/* Include interleaved audio packets while walking a long GOP. */
+static const gint k_video_player_default_preview_decode_attempts = 2048;
 static const gint k_video_player_max_preview_receive_invaliddata_attempts = 8;
 static gint video_player_max_preview_decode_attempts = -1;
 
@@ -148,9 +149,9 @@ static gboolean video_player_seek_preview_read_and_send_packet(VideoPlayer *play
     return send_result >= 0;
 }
 
-static gboolean video_player_seek_preview_receive_frame(VideoPlayer *player, gint64 *preview_pts_ms,
-                                                        gboolean *frame_ready) {
-    if (!player || !preview_pts_ms || !frame_ready) {
+static gboolean video_player_seek_preview_receive_frame(VideoPlayer *player,
+                                                        gint64 *preview_pts_ms) {
+    if (!player || !preview_pts_ms) {
         return FALSE;
     }
 
@@ -166,7 +167,6 @@ static gboolean video_player_seek_preview_receive_frame(VideoPlayer *player, gin
             if (decoded_pts_ms != G_MININT64) {
                 *preview_pts_ms = decoded_pts_ms;
             }
-            *frame_ready = TRUE;
             return TRUE;
         }
         if (receive_result == AVERROR(EAGAIN)) {
@@ -194,16 +194,13 @@ static gboolean video_player_decode_seek_preview_frame(VideoPlayer *player,
         return FALSE;
     }
 
-    gboolean frame_ready = FALSE;
-    gint attempts = 0;
+    AVFrame *previous = av_frame_alloc();
+    if (!previous)
+        return FALSE;
+    gboolean have_previous = FALSE;
     gint max_attempts = video_player_get_max_preview_decode_attempts_for_test();
     *preview_pts_ms = target_ms;
-    while (!frame_ready) {
-        if (attempts >= max_attempts) {
-            break;
-        }
-        attempts++;
-
+    for (gint attempts = 0; attempts < max_attempts; attempts++) {
         if (!video_player_seek_preview_read_and_send_packet(player)) {
             if (!player->draining) {
                 continue;
@@ -211,14 +208,34 @@ static gboolean video_player_decode_seek_preview_frame(VideoPlayer *player,
             break;
         }
 
-        (void)video_player_seek_preview_receive_frame(player, preview_pts_ms, &frame_ready);
-
-        if (player->draining) {
+        gint64 pts_ms = target_ms;
+        if (!video_player_seek_preview_receive_frame(player, &pts_ms)) {
+            if (player->draining)
+                break;
+            continue;
+        }
+        if (pts_ms == target_ms || (pts_ms > target_ms && !have_previous)) {
+            *preview_pts_ms = pts_ms;
+            av_frame_free(&previous);
+            return TRUE;
+        }
+        if (pts_ms > target_ms) {
             break;
         }
+        /* Retain the frame covering the target, including gaps and the final frame. */
+        AVFrame *swap = previous;
+        previous = player->decode_frame;
+        player->decode_frame = swap;
+        *preview_pts_ms = pts_ms;
+        have_previous = TRUE;
     }
-
-    return frame_ready;
+    if (have_previous) {
+        av_frame_free(&player->decode_frame);
+        player->decode_frame = previous;
+    } else {
+        av_frame_free(&previous);
+    }
+    return have_previous;
 }
 
 gboolean video_player_render_seek_preview(VideoPlayer *player, gint64 target_ms) {

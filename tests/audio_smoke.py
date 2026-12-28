@@ -34,6 +34,8 @@ def check(path, mode):
     actions = [(0.9, b' '), (1.2, b' '), (1.7, b'\x1b[C')] if mode == 'bel2' else []
     if trace:
         actions = [(1.6, b' '), (2.0, b' ')]
+    if mode == 'frames-seek':
+        actions = [(0.8, b' '), (1.1, b'\x1b[C'), (1.8, b' '), (2.4, b'\x1b[C')]
     if mode == 'volume':
         actions = [(0.6, b'\x1b[6~' * 21), (1.0, b'\x1b[5~' * 21),
                    (1.4, b'm'), (1.9, b'M')]
@@ -78,8 +80,13 @@ def check(path, mode):
         def submitted(text):
             return [int(x) for x in re.findall(r'render-submit\s+a=(-?\d+)', text)]
         old, new = submitted(before), submitted(after)
-        assert old and new and old[-1] <= min(new), (mode, old[-3:], new[:5])
-        assert new[0] - old[-1] <= (1000 if mode == 'frames-1' else 250), (mode, old[-1], new[0])
+        if mode == 'frames-seek':
+            assert old and new and 5000 <= old[-1] < 6500, (mode, old[-3:], new[:5])
+            assert 0 <= new[0] - old[-1] <= 250 and new[-1] >= 10000, (old[-1], new[:3], new[-3:])
+        # Under load the last rendered frame can lag the clock saved on pause.
+        target = int(re.match(r'\s+a=(-?\d+)', after)[1])
+        assert old and new and old[-1] <= target <= min(new), (mode, target, old[-3:], new[:5])
+        assert new[0] - target <= (1000 if mode == 'frames-1' else 250), (mode, target, new[0])
         print(mode, 'OK')
         return
     if local:
@@ -166,3 +173,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     'testsrc2=size=96x64:rate=30:duration=4', '-g', '300', '-c:v', 'mpeg4', source],
                    check=True)
     check(directory, 'frames-silent')
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i',
+                    'testsrc2=size=96x64:rate=30:duration=12', '-g', '300', '-bf', '2',
+                    '-c:v', 'mpeg4', source], check=True)
+    check(directory, 'frames-seek')

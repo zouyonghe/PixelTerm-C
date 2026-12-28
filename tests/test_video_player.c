@@ -1239,7 +1239,7 @@ static void test_seek_relative_paused_repeated_seeks_preserve_latest_target(void
     g_assert_cmpint(seek_hook_call_count, ==, 2);
     g_assert_cmpint(seek_hook_last_timestamp, ==, 6000);
     g_assert_cmpint(seek_preview_hook_target_ms, ==, 6000);
-    g_assert_cmpint(seek_hook_last_flags, ==, 0);
+    g_assert_cmpint(seek_hook_last_flags, ==, AVSEEK_FLAG_BACKWARD);
 
     seek_preview_hook_enqueue_frame = FALSE;
     seek_preview_hook_frame_pts_offset_ms = 0;
