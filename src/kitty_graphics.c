@@ -80,8 +80,7 @@ gboolean kitty_graphics_shm_auto_enabled(void) {
         return TRUE;
     }
 
-    if (pixelterm_getenv("SSH_CONNECTION") || pixelterm_getenv("SSH_CLIENT") ||
-        pixelterm_getenv("TMUX") || pixelterm_getenv("STY")) {
+    if (pixelterm_is_ssh() || pixelterm_getenv("TMUX") || pixelterm_getenv("STY")) {
         return FALSE;
     }
 
@@ -122,8 +121,8 @@ guint32 kitty_graphics_allocate_image_id(void) {
     gboolean query_written = FALSE;
     g_snprintf(query, sizeof(query),
                "\033_Ga=t,f=32,s=1,v=1,I=%u;AAAAAA==\033\\\033[5n", nonce);
-    gint timeout = pixelterm_getenv("SSH_CONNECTION") || pixelterm_getenv("SSH_CLIENT") ?
-        TERMINAL_PROBE_SSH_TIMEOUT_MS : TERMINAL_PROBE_DEFAULT_TIMEOUT_MS;
+    gint timeout =
+        pixelterm_is_ssh() ? TERMINAL_PROBE_SSH_TIMEOUT_MS : TERMINAL_PROBE_DEFAULT_TIMEOUT_MS;
     if (!terminal_output_flush_frame()) {
         return 0;
     }
@@ -532,6 +531,11 @@ static void fit_video_pixels(gint width, gint height, gint64 bound_width, gint64
     scale = MIN(scale, (gdouble)max_pixels / MAX(width, height));
     *width_out = MAX(1, (gint)(width * scale));
     *height_out = MAX(1, (gint)(height * scale));
+}
+
+void kitty_graphics_limit_pixels(gint *width, gint *height, gint max_pixels) {
+    if (max_pixels > 0)
+        fit_video_pixels(*width, *height, 0, 0, max_pixels, width, height);
 }
 
 void kitty_graphics_get_direct_size(gint width, gint height, gint64 bound_width,

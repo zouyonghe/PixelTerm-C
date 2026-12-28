@@ -65,6 +65,10 @@ xattr -dr com.apple.quarantine /usr/local/bin/pixelterm
 
 `SSH_CONNECTION`、`SSH_CLIENT`、`SSH_TTY` のいずれかが設定されている場合、サーバーの音声出力は使いません。クライアントが [BEL2](https://github.com/visionik/bel2) の問い合わせに応答し、48 kHz ステレオ `s16le` のインライン転送に対応している場合のみ音声を再生します。
 
+進捗バーの `No BEL2` は対応する音声出力を検出できなかったことを示します。Kitty の画像表示と音声対応は別です。ローカルに `bel2-run` があれば、`bel2-run ssh arch`（`arch` は接続先に変更）で接続し、tmux/screen の外で再生してください。音声だけで約 2 Mbit/s 必要です。
+
+SSH で Kitty に直接接続すると、既定では表示サイズを保ちながら書き込み速度に合わせて転送解像度を調整します。低速回線では画質が低下します。画像 ID の取得に 2 回失敗すると文字表示に切り替わります。
+
 ## パスの扱いが想定と違う
 
 - パスが存在しない、またはアクセスできない場合、PixelTerm-C はエラーで終了します。

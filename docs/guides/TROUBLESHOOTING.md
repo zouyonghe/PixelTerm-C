@@ -65,6 +65,10 @@ Local playback needs an audio track, a build with SDL2 and a working output devi
 
 When `SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY` is set, PixelTerm skips server audio. The client must answer the [BEL2](https://github.com/visionik/bel2) probe and support inline 48 kHz stereo `s16le`. Otherwise playback continues silently.
 
+`No BEL2` in the progress bar means no compatible audio output was detected. Kitty graphics and audio support are independent. If you have `bel2-run` installed locally, try `bel2-run ssh arch` (replace `arch` with your host) and play outside tmux/screen. Audio alone takes about 2 Mbit/s.
+
+By default, direct Kitty playback over SSH adapts the transmitted resolution to write speed while keeping the display size fixed. Slow connections can look softer. If both image ID requests fail, playback falls back to text.
+
 ## The path behavior is not what I expected
 
 - If the path does not exist or is inaccessible, PixelTerm-C exits with an error.

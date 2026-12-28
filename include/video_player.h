@@ -77,6 +77,10 @@ typedef struct {
     gint playback_generation;
     guint render_layout_generation;
     guint32 kitty_direct_image_id; /* Terminal reservation; immutable while workers run. */
+    guint32 kitty_back_image_id;   /* SSH: retain the visible placement during upload. */
+    gboolean kitty_back_visible;
+    gint ssh_fast_writes;
+    gint ssh_video_pixels;               /* Atomic transfer budget, zero for local playback. */
     gboolean kitty_direct_image_present; /* Main-context presentation ownership. */
 
     // Renderer reference

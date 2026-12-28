@@ -22,6 +22,7 @@ void kitty_graphics_defer_image_delete(guint32 image_id);
 
 /* Bound direct pixel data before base64/command allocations in each worker. */
 #define KITTY_GRAPHICS_DIRECT_MAX_BYTES (8 * 1024 * 1024)
+void kitty_graphics_limit_pixels(gint *width, gint *height, gint max_pixels);
 /* Fits without upscaling, preserving aspect to pixel rounding; nonpositive bounds are unknown.
  * A nonpositive source width or height produces 0x0 output. */
 void kitty_graphics_get_direct_size(gint width, gint height, gint64 bound_width,

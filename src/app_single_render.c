@@ -12,6 +12,7 @@
 #include "pixbuf_utils.h"
 #include "preload_control.h"
 #include "preloader.h"
+#include "process_env.h"
 #include "renderer.h"
 #include "terminal_output.h"
 #include "text_utils.h"
@@ -119,7 +120,9 @@ ErrorCode app_update_video_progress(PixelTermApp *app) {
             }
         }
         if (app->video_player->has_audio && line->len + 10 < (gsize)app->term_width) {
-            if (app->video_player->muted)
+            if (pixelterm_is_ssh() && app->video_player->bel2_support <= 0)
+                g_string_append(line, "  No BEL2");
+            else if (app->video_player->muted)
                 g_string_append(line, "  Muted");
             else
                 g_string_append_printf(line, "  Vol %d%%", app->video_player->volume_percent);
