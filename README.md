@@ -100,7 +100,10 @@ Install the dependencies for your system. The build enables book support when it
 <summary>Ubuntu / Debian</summary>
 
 ```bash
-sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev libswresample-dev libsdl2-dev pkg-config build-essential
+# Requires FFmpeg 5.1+ (Ubuntu 24.04+ / Debian 12+; Ubuntu 22.04 needs a newer FFmpeg)
+sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev libswresample-dev pkg-config build-essential
+# Optional: local video audio
+sudo apt-get install libsdl2-dev
 # Optional: book support
 sudo apt-get install libmupdf-dev
 ```

@@ -37,21 +37,9 @@ static gboolean probe_complete(const char *replies) {
     return da && strchr(da, 'c');
 }
 
-static gboolean supports_bel2(void) {
-    char replies[1024] = {0};
-    if (terminal_probe_query_until("\033_Aa=q,i=1\033\\\033[c", TERMINAL_PROBE_SSH_TIMEOUT_MS,
-                                   TERMINAL_PROBE_POLL_TIMEOUT_MS, probe_complete, replies,
-                                   sizeof replies) <= 0)
-        return FALSE;
-    char *start = strstr(replies, "\033_A");
-    if (!start)
-        return FALSE;
-    start += 3;
-    char *end = strchr(start, ';');
-    if (!end || !g_str_has_prefix(end, ";OK\033\\"))
-        return FALSE;
-    *end = '\0';
-    g_auto(GStrv) fields = g_strsplit(start, ",", -1);
+static gboolean parse_bel2_ok_fields(const char *start, gsize length) {
+    g_autofree char *body = g_strndup(start, length);
+    g_auto(GStrv) fields = g_strsplit(body, ",", -1);
     gboolean play = FALSE, pcm = FALSE, rate = FALSE, direct = FALSE, stereo = FALSE;
     for (int i = 0; fields[i]; i++) {
         const char *field = fields[i];
@@ -82,12 +70,47 @@ static gboolean supports_bel2(void) {
            g_strv_contains((const char *const *)fields, "v=1");
 }
 
-static gboolean open_output(VideoAudio *audio) {
+static gboolean supports_bel2(void) {
+    if (!terminal_output_flush() || !terminal_output_flush_frame())
+        return FALSE;
+    char replies[1024] = {0};
+    if (terminal_probe_query_until("\033_Aa=q,i=1\033\\\033[c", TERMINAL_PROBE_SSH_TIMEOUT_MS,
+                                   TERMINAL_PROBE_POLL_TIMEOUT_MS, probe_complete, replies,
+                                   sizeof replies) <= 0)
+        return FALSE;
+    const char *cursor = replies;
+    while ((cursor = strstr(cursor, "\033_A")) != NULL) {
+        const char *start = cursor + 3;
+        const char *st = strstr(start, "\033\\");
+        if (!st)
+            break;
+        const char *end = memchr(start, ';', (gsize)(st - start));
+        if (end && st - end == 3 && memcmp(end, ";OK", 3) == 0 &&
+            parse_bel2_ok_fields(start, (gsize)(end - start)))
+            return TRUE;
+        cursor = st + 2;
+    }
+    return FALSE;
+}
+
+static gboolean open_output(VideoPlayer *player, VideoAudio *audio) {
     if (pixelterm_getenv("SSH_CONNECTION") || pixelterm_getenv("SSH_CLIENT") ||
         pixelterm_getenv("SSH_TTY")) {
+        if (pixelterm_getenv("TMUX") || pixelterm_getenv("STY"))
+            return FALSE;
+        if (player->bel2_support == 0)
+            player->bel2_support = supports_bel2() ? 1 : -1;
+        if (player->bel2_support <= 0)
+            return FALSE;
         static const char open[] = "\033_Aa=o,i=10,d=out,f=s16le,r=48000,c=2,t=d,q=2\033\\";
-        audio->bel2 = supports_bel2() && terminal_output_write(open, sizeof open - 1);
-        return audio->bel2;
+        /* Keep ownership once open is attempted so cleanup closes any partially delivered stream.
+         */
+        audio->bel2 = TRUE;
+        if (!terminal_output_write(open, sizeof open - 1)) {
+            terminal_output_defer("\033\\", TERMINAL_OUTPUT_RESTORE);
+            return FALSE;
+        }
+        return TRUE;
     }
 #ifdef HAVE_SDL2_AUDIO
     SDL_AudioSpec spec = {.freq = RATE, .format = AUDIO_S16SYS, .channels = 2, .samples = 512};
@@ -112,8 +135,11 @@ void video_audio_stop(VideoPlayer *player) {
     if (audio->timer)
         g_source_remove(audio->timer);
     if (audio->bel2) {
-        static const char close[] = "\033_Aa=x,i=10,q=2\033\\";
-        terminal_output_write(close, sizeof close - 1);
+        static const char close[] = "\033_Aa=x,i=10,q=2\033\\\033_Aa=c,i=10,q=2\033\\";
+        if (!terminal_output_write(close, sizeof close - 1)) {
+            terminal_output_defer("\033\\\033_Aa=x,i=10,q=2\033\\\033_Aa=c,i=10,q=2\033\\",
+                                  TERMINAL_OUTPUT_RESTORE);
+        }
     }
 #ifdef HAVE_SDL2_AUDIO
     if (audio->device) {
@@ -142,8 +168,10 @@ static gboolean send_pcm(VideoAudio *audio, guint8 *pcm, guint bytes) {
             g_autofree char *payload = g_base64_encode(pcm, size);
             g_autofree char *apc =
                 g_strdup_printf("\033_Aa=w,i=10,n=%u,q=2;%s\033\\", audio->sequence++, payload);
-            if (!terminal_output_write(apc, strlen(apc)))
+            if (!terminal_output_write(apc, strlen(apc))) {
+                terminal_output_defer("\033\\", TERMINAL_OUTPUT_RESTORE);
                 return FALSE;
+            }
             pcm += size;
             bytes -= size;
         }
@@ -251,6 +279,10 @@ void video_audio_start(VideoPlayer *player) {
     audio->stream = av_find_best_stream(audio->input, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
     if (audio->stream < 0)
         goto fail;
+    for (unsigned i = 0; i < audio->input->nb_streams; i++) {
+        if ((int)i != audio->stream)
+            audio->input->streams[i]->discard = AVDISCARD_ALL;
+    }
     audio->decoder = avcodec_alloc_context3(codec);
     audio->frame = av_frame_alloc();
     audio->pcm = av_frame_alloc();
@@ -259,7 +291,7 @@ void video_audio_start(VideoPlayer *player) {
     if (!audio->decoder || !audio->frame || !audio->pcm || !audio->swr || !audio->packet ||
         avcodec_parameters_to_context(audio->decoder,
                                       audio->input->streams[audio->stream]->codecpar) < 0 ||
-        avcodec_open2(audio->decoder, codec, NULL) < 0 || !open_output(audio))
+        avcodec_open2(audio->decoder, codec, NULL) < 0 || !open_output(player, audio))
         goto fail;
     audio->timer = g_timeout_add(10, audio_tick, player);
     return;

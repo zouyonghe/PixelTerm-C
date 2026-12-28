@@ -74,10 +74,12 @@ def check(path, mode):
         assert audible and audible[0] and audible[-1] and audible.count(False) > 10, 'volume keys'
         assert sum(a and not b for a, b in zip(audible, audible[1:])) == 2, 'mute toggle'
     elif mode == 'bel2':
-        assert output.count(b'\x1b_Aa=o,') == output.count(b'\x1b_Aa=x,') == 3
+        assert replies == 1, f'expected cached BEL2 probe, got {replies}'
+        assert output.count(b'\x1b_Aa=o,') == output.count(b'\x1b_Aa=x,') == output.count(b'\x1b_Aa=c,') == 3
         for stream in output.split(b'\x1b_Aa=o,')[1:]:
             before_close, after_close = stream.split(b'\x1b_Aa=x,')
             assert b'\x1b_Aa=w,' in before_close and b'\x1b_Aa=w,' not in after_close
+            assert b'\x1b_Aa=c,' in after_close
         chunks = re.findall(rb'\x1b_Aa=w,[^;]+;([^\x1b]+)\x1b\\', output)
         assert chunks and max(map(len, chunks)) <= 4096
         pcm = b''.join(base64.b64decode(chunk, validate=True) for chunk in chunks)

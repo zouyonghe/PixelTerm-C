@@ -326,9 +326,10 @@ static void input_read_control_prefix(InputHandler *handler, InputEvent *event) 
             return;
         }
         guint8 prefix = handler->control_prefix_pending;
-        gint expected = prefix == INPUT_PREFIX_DCS_GT ? '>' :
-                        prefix == INPUT_PREFIX_DCS_PIPE ? '|' : 'G';
-        if (ch != expected || input_reply_expired(handler)) {
+        gboolean matches = prefix == INPUT_PREFIX_DCS_GT     ? ch == '>'
+                           : prefix == INPUT_PREFIX_DCS_PIPE ? ch == '|'
+                                                             : (ch == 'G' || ch == 'A');
+        if (!matches || input_reply_expired(handler)) {
             input_reply_reset(handler);
             if (prefix == INPUT_PREFIX_DCS_PIPE) {
                 event->key_code = (KeyCode)'>';

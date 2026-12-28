@@ -372,8 +372,10 @@ static void test_terminal_probe_transport_bounds_timeout_and_restores_input_stat
 static void test_terminal_probe_preserves_keys(gconstpointer user_data) {
     gint mode = GPOINTER_TO_INT(user_data);
     gboolean flood = mode == 1;
-    const char *partial = mode == 2 || mode == 4 ? "\033P>|iTerm2" :
-                          mode == 3 || mode == 5 ? "\033[?62;" : NULL;
+    const char *partial = mode == 2 || mode == 4   ? "\033P>|iTerm2"
+                          : mode == 3 || mode == 5 ? "\033[?62;"
+                          : mode == 8              ? "\033_Ai=1,v=1,"
+                                                   : NULL;
     static const char response[] = "ch\033[?62;4cj\033[A\033P>|iTerm2 3.5\033\\\033";
     static const char keys[] = "chj\033[A\033";
     static const char nul_bytes[] = "\0h\0j\377\0";
@@ -412,7 +414,7 @@ static void test_terminal_probe_preserves_keys(gconstpointer user_data) {
     }
 
     InputHandler *handler = input_handler_create();
-    if (mode == 4 || mode == 5) {
+    if (mode == 4 || mode == 5 || mode == 8) {
         gint pipe_fds[2];
         g_assert_cmpint(pipe(pipe_fds), ==, 0);
         gint saved_stdin = dup(STDIN_FILENO);
@@ -423,7 +425,9 @@ static void test_terminal_probe_preserves_keys(gconstpointer user_data) {
         g_assert_true(input_has_pending_input(handler));
         g_assert_cmpint(input_get_event(handler, &event), ==, ERROR_NONE);
         g_assert_cmpint(event.key_code, ==, KEY_UNKNOWN);
-        const char *tail = mode == 4 ? " 3.5\033\\x" : "4cx";
+        const char *tail = mode == 4   ? " 3.5\033\\x"
+                           : mode == 8 ? "d=play+capture;OK\033\\x"
+                                       : "4cx";
         g_assert_cmpint(write(pipe_fds[1], tail, strlen(tail)), ==, (gssize)strlen(tail));
         g_assert_cmpint(input_get_event(handler, &event), ==, ERROR_NONE);
         g_assert_cmpint(event.key_code, ==, KEY_UNKNOWN);
@@ -826,6 +830,8 @@ void register_terminal_protocols_tests(void) {
                          GINT_TO_POINTER(4), test_terminal_probe_preserves_keys);
     g_test_add_data_func("/terminal_protocols/probe/replayed_csi_is_not_a_shortcut",
                          GINT_TO_POINTER(5), test_terminal_probe_preserves_keys);
+    g_test_add_data_func("/terminal_protocols/probe/replayed_bel2_apc_is_not_a_shortcut",
+                         GINT_TO_POINTER(8), test_terminal_probe_preserves_keys);
     static const ProtocolReplyCase replies[] = {
         {"sixel_iterm2", "\033[?62;4c\033P>|iTerm2\033\\", TERMINAL_RESOLVED_PROTOCOL_ITERM2},
         {"all_protocols", "\033[?62;4c\033P>|iTerm2\033\\\033_Gi=31;OK\033\\\033[0n",

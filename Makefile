@@ -368,7 +368,7 @@ check-deps:
 	@pkg-config --exists libavcodec || (echo "FFmpeg libavcodec not found" && exit 1)
 	@pkg-config --exists libswscale || (echo "FFmpeg libswscale not found" && exit 1)
 	@pkg-config --exists libavutil || (echo "FFmpeg libavutil not found" && exit 1)
-	@pkg-config --exists libswresample || (echo "FFmpeg libswresample not found" && exit 1)
+	@$(PKG_CONFIG_CMD) --exists libswresample || (echo "FFmpeg libswresample not found" && exit 1)
 	@echo "All dependencies found"
 
 # Help

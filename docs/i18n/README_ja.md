@@ -100,7 +100,10 @@ cp -n config.example.ini "$config_dir/config.ini"
 <summary>Ubuntu / Debian</summary>
 
 ```bash
-sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev libswresample-dev libsdl2-dev pkg-config build-essential
+# FFmpeg 5.1 以上が必要です（Ubuntu 24.04 以降 / Debian 12 以降。Ubuntu 22.04 ではより新しい FFmpeg を導入してください）
+sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev libswresample-dev pkg-config build-essential
+# 任意: ローカル動画の音声出力
+sudo apt-get install libsdl2-dev
 # 電子書籍を読む場合
 sudo apt-get install libmupdf-dev
 ```

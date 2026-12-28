@@ -306,6 +306,7 @@ static void video_player_handle_terminal_eof(VideoPlayer *player) {
     if (timer_id != 0) {
         g_source_remove(timer_id);
     }
+    video_audio_stop(player);
     video_player_debug_log(player, "worker-eof-stop", 0, 0, 0, 0);
 }
 

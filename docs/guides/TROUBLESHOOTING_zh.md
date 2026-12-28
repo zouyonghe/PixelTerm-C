@@ -61,7 +61,7 @@ xattr -dr com.apple.quarantine /usr/local/bin/pixelterm
 
 ## 视频播放没有声音
 
-本机播放需要视频带有音轨、编译时检测到 SDL2，并且系统有可用的音频输出设备。如果编译后才安装 SDL2，请依次运行 `make clean` 和 `make`。
+本机播放需要视频带有音轨、编译时检测到 SDL2，并且系统有可用的音频输出设备。如果编译后才安装 SDL2，请依次运行 `make clean` 和 `make`，然后直接运行 `bin/pixelterm`，或执行 `sudo make install` 重新安装后再调用系统中的 `pixelterm`。
 
 检测到 `SSH_CONNECTION`、`SSH_CLIENT` 或 `SSH_TTY` 时，PixelTerm 不会使用服务器音频设备。客户端需响应 [BEL2](https://github.com/visionik/bel2) 探测并支持直接传输 48 kHz 双声道 `s16le`，否则继续静音播放。
 

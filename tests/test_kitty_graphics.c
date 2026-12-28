@@ -261,11 +261,21 @@ static void test_kitty_failed_allocation_cleanup_recovers(void) {
 }
 
 static void test_kitty_player_uses_and_releases_terminal_reservation(gconstpointer data) {
+    gboolean shm = GPOINTER_TO_INT(data) == 2;
+    if (shm) {
+        static const guint8 pixel[4] = {0, 0, 0, 255};
+        KittyGraphicsFrame *probe = kitty_graphics_frame_new_shm_rgba(pixel, 1, 1, 4, 1, 1, 0);
+        if (!probe) {
+            g_test_skip("native Kitty SHM unavailable");
+            return;
+        }
+        kitty_graphics_shm_unlink(probe->shm_name);
+        kitty_graphics_frame_free(probe);
+    }
     AllocationTerminal terminal = {.next_id = 123};
     terminal_probe_set_transport_hooks_for_test(&allocation_hooks, &terminal);
     pixelterm_env_unset_for_test("TMUX");
     pixelterm_env_unset_for_test("STY");
-    gboolean shm = GPOINTER_TO_INT(data) == 2;
     VideoPlayer *player = fixture_video_player_new(
         RENDER_PROTOCOL_KITTY, 4, shm ? KITTY_TRANSFER_SHM : KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
