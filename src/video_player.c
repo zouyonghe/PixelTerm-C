@@ -366,6 +366,10 @@ static void video_player_reset_media_state(VideoPlayer *player) {
     video_player_clear_text_cache(player);
     video_player_clear_decode(player);
     video_player_reset_timing_state(player);
+    g_mutex_lock(&player->state_mutex);
+    player->has_audio = FALSE;
+    player->media_end_ms = G_MININT64;
+    g_mutex_unlock(&player->state_mutex);
 }
 
 VideoPlayer *video_player_new(const RenderProfile *profile) {
@@ -379,6 +383,7 @@ VideoPlayer *video_player_new(const RenderProfile *profile) {
 
     player->is_playing = FALSE;
     player->has_video = FALSE;
+    player->media_end_ms = G_MININT64;
     player->volume_percent = 100;
     player->draining = FALSE;
     player->eof_ended = FALSE;
@@ -2058,8 +2063,8 @@ ErrorCode video_player_load(VideoPlayer *player, const gchar *filepath) {
     player->filepath = loaded_filepath;
     player->has_audio =
         av_find_best_stream(format_context, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0) >= 0;
-    gint64 start_us = format_context->start_time == AV_NOPTS_VALUE ? 0 : format_context->start_time;
-    player->media_end_ms = format_context->duration > 0
+    gint64 start_us = format_context->start_time;
+    player->media_end_ms = start_us != AV_NOPTS_VALUE && format_context->duration > 0
                                ? av_sat_add64(start_us, format_context->duration) / 1000
                                : G_MININT64;
     player->has_video = TRUE;

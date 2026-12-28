@@ -960,6 +960,7 @@ static void test_frame_delay_from_rate_bounds(void) {
 
 static void test_audio_clock_preserves_variable_frame_intervals(void) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
+    g_assert_cmpint(player->media_end_ms, ==, G_MININT64);
     player->has_audio = TRUE;
     player->media_end_ms = 20000;
     g_assert_cmpint(video_player_smooth_pts_ms(player, 467, 33), ==, 467);
