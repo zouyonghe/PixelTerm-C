@@ -3,6 +3,7 @@
 #include <glib/gstdio.h>
 #include <unistd.h>
 
+#include "gif_decoder.h"
 #include "gif_player.h"
 #include "kitty_graphics.h"
 #include "media_playback.h"
@@ -64,15 +65,13 @@ static void next_frame_capture(gpointer user_data) {
     gif_player_render_next_frame_for_test((GifPlayer *)user_data);
 }
 
-static gboolean unchanged_frame_advance(GdkPixbufAnimationIter *iter,
-                                        gconstpointer current_time) {
+static gboolean unchanged_frame_advance(GifCursor *iter, gconstpointer current_time) {
     (void)iter;
     (void)current_time;
     return FALSE;
 }
 
-static gboolean changed_frame_advance(GdkPixbufAnimationIter *iter,
-                                      gconstpointer current_time) {
+static gboolean changed_frame_advance(GifCursor *iter, gconstpointer current_time) {
     (void)iter;
     (void)current_time;
     return TRUE;
@@ -125,8 +124,8 @@ static GifPlayer *software_test_player(void) {
     gdk_pixbuf_simple_anim_add_frame(animation, frame);
     gdk_pixbuf_simple_anim_add_frame(animation, frame);
     g_object_unref(frame);
-    player->animation = GDK_PIXBUF_ANIMATION(animation);
-    player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
+    player->animation = gif_animation_wrap(GDK_PIXBUF_ANIMATION(animation));
+    player->iter = gif_cursor_new(player->animation, FALSE);
     player->is_animated = TRUE;
     return player;
 }
@@ -152,8 +151,8 @@ static void test_gif_native_root_output_failure(void) {
     gdk_pixbuf_simple_anim_add_frame(animation, frame);
     gdk_pixbuf_simple_anim_add_frame(animation, frame);
     g_object_unref(frame);
-    player->animation = GDK_PIXBUF_ANIMATION(animation);
-    player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
+    player->animation = gif_animation_wrap(GDK_PIXBUF_ANIMATION(animation));
+    player->iter = gif_cursor_new(player->animation, FALSE);
     player->is_animated = TRUE;
     player->total_frames = 2;
 
@@ -296,7 +295,7 @@ static void test_gif_output_failure(gconstpointer data) {
         player->kitty_animation_id = g_strcmp0(operation, "layout_presentation") == 0 ? 0 : 4242;
         player->kitty_animation_prepared = TRUE;
         player->kitty_animation_complete = TRUE;
-        player->kitty_animation_iter = g_object_ref(player->iter);
+        player->kitty_animation_iter = gif_cursor_new(player->animation, TRUE);
         player->kitty_animation_delays = g_array_new(FALSE, FALSE, sizeof(gint));
         if (g_strcmp0(operation, "native_loading") == 0)
             player->kitty_animation_complete = FALSE;
@@ -558,8 +557,8 @@ static void test_gif_player_native_animation_starts_with_root_frame(void) {
     g_object_unref(red);
     g_object_unref(blue);
 
-    player->animation = GDK_PIXBUF_ANIMATION(animation);
-    player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
+    player->animation = gif_animation_wrap(GDK_PIXBUF_ANIMATION(animation));
+    player->iter = gif_cursor_new(player->animation, FALSE);
     player->is_animated = TRUE;
     player->total_frames = 2;
 
@@ -607,8 +606,8 @@ static void test_gif_player_ssh_animation_preloads_before_play(gconstpointer dat
     gdk_pixbuf_simple_anim_add_frame(animation, blue);
     g_object_unref(red);
     g_object_unref(blue);
-    player->animation = GDK_PIXBUF_ANIMATION(animation);
-    player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
+    player->animation = gif_animation_wrap(GDK_PIXBUF_ANIMATION(animation));
+    player->iter = gif_cursor_new(player->animation, FALSE);
     player->is_animated = TRUE;
     player->total_frames = 2;
 
@@ -679,8 +678,8 @@ static void test_gif_player_ssh_upload_yields(gconstpointer data) {
     gdk_pixbuf_simple_anim_add_frame(animation, pixel);
     gdk_pixbuf_simple_anim_add_frame(animation, pixel);
     g_object_unref(pixel);
-    player->animation = GDK_PIXBUF_ANIMATION(animation);
-    player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
+    player->animation = gif_animation_wrap(GDK_PIXBUF_ANIMATION(animation));
+    player->iter = gif_cursor_new(player->animation, FALSE);
     player->is_animated = TRUE;
     player->total_frames = 2;
     g_assert_cmpint(gif_player_set_render_area(player, 80, 40, 2, 36, 40, 20), ==, ERROR_NONE);
@@ -757,8 +756,8 @@ static void test_gif_player_native_animation_hands_complete_loop_to_kitty(void) 
     g_object_unref(red);
     g_object_unref(blue);
 
-    player->animation = GDK_PIXBUF_ANIMATION(animation);
-    player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
+    player->animation = gif_animation_wrap(GDK_PIXBUF_ANIMATION(animation));
+    player->iter = gif_cursor_new(player->animation, FALSE);
     player->is_animated = TRUE;
     player->total_frames = 2;
     g_free(capture_output(play_capture, player));
@@ -820,8 +819,8 @@ static void test_gif_player_native_animation_waits_when_frame_is_unchanged(void)
     gdk_pixbuf_simple_anim_add_frame(animation, second);
     g_object_unref(first);
     g_object_unref(second);
-    player->animation = GDK_PIXBUF_ANIMATION(animation);
-    player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
+    player->animation = gif_animation_wrap(GDK_PIXBUF_ANIMATION(animation));
+    player->iter = gif_cursor_new(player->animation, FALSE);
     player->is_animated = TRUE;
     player->total_frames = 2;
 
@@ -917,11 +916,11 @@ static void test_gif_player_stop_resets_iterator_for_replay(void) {
     g_object_unref(first);
     g_object_unref(second);
 
-    player->animation = GDK_PIXBUF_ANIMATION(animation);
-    player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
+    player->animation = gif_animation_wrap(GDK_PIXBUF_ANIMATION(animation));
+    player->iter = gif_cursor_new(player->animation, FALSE);
     player->is_animated = TRUE;
-    gdk_pixbuf_animation_iter_advance(player->iter, NULL);
-    g_assert_true(gdk_pixbuf_animation_iter_get_pixbuf(player->iter) != NULL);
+    gif_cursor_advance(player->iter, -1);
+    g_assert_true(gif_cursor_frame(player->iter) != NULL);
 
     g_assert_cmpint(gif_player_stop(player), ==, ERROR_NONE);
     g_assert_null(player->iter);
@@ -940,14 +939,14 @@ static void test_gif_player_prepare_for_redraw_preserves_iterator(void) {
     gdk_pixbuf_simple_anim_set_loop(animation, TRUE);
     gdk_pixbuf_simple_anim_add_frame(animation, first);
     g_object_unref(first);
-    player->animation = GDK_PIXBUF_ANIMATION(animation);
-    player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
+    player->animation = gif_animation_wrap(GDK_PIXBUF_ANIMATION(animation));
+    player->iter = gif_cursor_new(player->animation, FALSE);
     player->is_animated = TRUE;
     player->is_playing = TRUE;
     player->kitty_animation_prepared = TRUE;
     player->kitty_animation_elapsed_ms = 900;
     player->kitty_animation_current_delay_ms = 100;
-    GdkPixbufAnimationIter *iter = player->iter;
+    GifCursor *iter = player->iter;
 
     g_assert_cmpint(gif_player_prepare_for_redraw(player), ==, ERROR_NONE);
 
@@ -976,9 +975,9 @@ static void test_paused_refresh_keeps_iterator_and_timer_stopped(void) {
     gdk_pixbuf_simple_anim_add_frame(animation, pixel);
     gdk_pixbuf_simple_anim_add_frame(animation, pixel);
     g_object_unref(pixel);
-    player->animation = GDK_PIXBUF_ANIMATION(animation);
-    player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
-    GdkPixbufAnimationIter *iter = player->iter;
+    player->animation = gif_animation_wrap(GDK_PIXBUF_ANIMATION(animation));
+    player->iter = gif_cursor_new(player->animation, FALSE);
+    GifCursor *iter = player->iter;
     gchar *output = capture_output(refresh_paused_capture, player);
     g_assert_cmpuint(strlen(output), >, 0);
     g_assert_false(player->is_playing);
@@ -1096,6 +1095,59 @@ static void test_gif_player_layout_change_repaints_cached_text_frame(void) {
     gif_player_destroy(player);
 }
 
+static void test_gif_short_delay_and_disposal(gconstpointer data) {
+    /* Two pixels. Red on the left, restore transparency, then blue on the right. */
+    guint8 gif[] = {'G',  'I', 'F', '8',  '9',  'a', 2,   0,  1,    0, 0x81, 0,    0, 0, 0,
+                    0,    255, 0,   0,    0,    0,   255, 0,  0,    0, 0x21, 0xf9, 4, 9, 1,
+                    0,    0,   0,   0x2c, 0,    0,   0,   0,  1,    0, 1,    0,    0, 2, 2,
+                    0x4c, 1,   0,   0x21, 0xf9, 4,   1,   20, 0,    0, 0,    0x2c, 1, 0, 0,
+                    0,    1,   0,   1,    0,    0,   2,   2,  0x54, 1, 0,    0x3b};
+    if (GPOINTER_TO_INT(data) == 2) {
+        gif[7] = gif[9] = 32; /* Canvas over 8192 x 8192, no decoder allocation. */
+        GInputStream *stream = g_memory_input_stream_new_from_data(gif, sizeof gif, NULL);
+        g_assert_null(gif_animation_load(stream, gif, sizeof gif));
+        g_object_unref(stream);
+        return;
+    }
+    gboolean broken = GPOINTER_TO_INT(data) == 3;
+    gif[29] = broken ? 1 : GPOINTER_TO_INT(data);
+    if (broken)
+        gif[57] = 4; /* Second image starts outside the canvas. */
+    GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
+    gchar *path = NULL;
+    gint fd = g_file_open_tmp("pixelterm-disposal-XXXXXX", &path, NULL);
+    g_assert_cmpint(fd, >=, 0);
+    close(fd);
+    g_assert_true(g_file_set_contents(path, (const gchar *)gif, sizeof gif, NULL));
+    g_assert_cmpint(gif_player_load(player, path), ==, ERROR_NONE);
+    g_unlink(path);
+    g_free(path);
+    g_assert_cmpint(gif_cursor_delay(player->iter), ==, 10);
+    g_assert_cmpint(player->total_frames, ==, 2);
+    if (broken) {
+        player->is_playing = TRUE;
+        player->synthetic_timeline = TRUE;
+        player->kitty_animation_play_position_us = 10000;
+        g_free(capture_output(next_frame_capture, player));
+        g_assert_false(player->is_playing);
+        g_assert_cmpuint(player->timer_id, ==, 0);
+        gif_player_destroy(player);
+        return;
+    }
+    const guint8 *pixels = gdk_pixbuf_get_pixels(gif_cursor_frame(player->iter));
+    g_assert_cmpint(pixels[0], ==, 255);
+    g_assert_cmpint(pixels[7], ==, 0);
+    g_assert_false(gif_cursor_advance(player->iter, 9999));
+    g_assert_true(gif_cursor_advance(player->iter, 10000));
+    g_assert_cmpint(gif_cursor_delay(player->iter), ==, 200);
+    g_assert_cmpint(pixels[3], ==, 0);
+    g_assert_cmpint(pixels[6], ==, 255);
+    g_assert_true(gif_cursor_advance(player->iter, 210000));
+    g_assert_cmpint(pixels[0], ==, 255);
+    g_assert_cmpint(pixels[7], ==, 0);
+    gif_player_destroy(player);
+}
+
 static GifPlayer *real_ssh_gif_for_test(void) {
     pixelterm_env_set_for_test("TERM", "xterm-kitty");
     pixelterm_env_set_for_test("SSH_CONNECTION", "host 1 host 2");
@@ -1127,7 +1179,7 @@ static void drain_real_ssh_gif(GifPlayer *player) {
 }
 
 static void assert_gif_rgb(GifPlayer *player, guint32 rgb) {
-    GdkPixbuf *frame = gdk_pixbuf_animation_iter_get_pixbuf(player->iter);
+    GdkPixbuf *frame = gif_cursor_frame(player->iter);
     const guchar *pixels = gdk_pixbuf_get_pixels(frame);
     g_assert_cmphex(((guint32)pixels[0] << 16) | ((guint32)pixels[1] << 8) | pixels[2], ==, rgb);
 }
@@ -1315,6 +1367,13 @@ void register_gif_player_tests(void) {
     g_test_add_func("/gif_player/prepare_for_redraw_preserves_iterator", test_gif_player_prepare_for_redraw_preserves_iterator);
     g_test_add_func("/gif_player/redraw_and_layout_noops", test_gif_player_redraw_and_layout_noops);
     g_test_add_func("/gif_player/load_invalid_path", test_gif_player_load_invalid_path);
+    g_test_add_data_func("/gif_player/short_delay_and_disposal", GINT_TO_POINTER(1),
+                         test_gif_short_delay_and_disposal);
+    g_test_add_data_func("/gif_player/zero_delay", NULL, test_gif_short_delay_and_disposal);
+    g_test_add_data_func("/gif_player/oversized_canvas", GINT_TO_POINTER(2),
+                         test_gif_short_delay_and_disposal);
+    g_test_add_data_func("/gif_player/broken_frame", GINT_TO_POINTER(3),
+                         test_gif_short_delay_and_disposal);
     g_test_add_func("/gif_player/present_text_frame/skips_identical_lines",
                     test_gif_player_present_text_frame_skips_identical_lines);
     g_test_add_func("/gif_player/present_text_frame/repaints_after_layout_change",
