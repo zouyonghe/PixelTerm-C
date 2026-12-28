@@ -37,6 +37,8 @@ def check(path, mode):
     resume = mode.startswith('resume-')
     opened_at = None
     actions = [(0.9, b' '), (1.2, b' '), (1.7, b'\x1b[C')] if mode == 'bel2' else []
+    if mode == 'ssh-kitty-timeout':
+        actions = [(1.3, b' '), (1.6, b'\x1b[D')]
     if trace:
         actions = [(1.6, b' '), (2.0, b' ')]
     if mode == 'frames-seek':
@@ -87,14 +89,21 @@ def check(path, mode):
             os.close(slave)
             os.close(master)
     assert bool(replies) == (not local), mode
+    if mode == 'timeout':
+        assert b'No BEL2' not in output
     if mode == 'ssh-kitty-timeout':
+        assert len(re.findall(rb',I=\d+;AAAAAA==', output)) == 2
+        # Chafa block glyphs above the footer prove the fallback painted video.
+        rows = re.split(rb'\x1b\[(\d+);\d+H', output)
+        assert any(int(row) < 60 and re.search(rb'\xe2[\x96\x97][\x80-\xbf]', content)
+                   for row, content in zip(rows[1::2], rows[2::2])), 'missing text video'
         assert b'No BEL2' in output and b'\x1b_Ga=T' not in output and len(output) < 1_000_000, len(output)
     elif kitty:
         frames = re.findall(rb'a=T,f=24,s=(\d+),v=(\d+),c=\d+,r=\d+,i=(\d+),', output)
         assert len(frames) >= 3 and max(int(w)*int(h) for w, h, _ in frames) <= 320*180, frames[:3]
         assert all(a[2] != b[2] for a, b in zip(frames, frames[1:]))
         for image in (42, 43):
-            assert b'a=d,d=I,i=%d,' % image in output
+            assert output.count(b'a=d,d=I,i=%d,' % image) == 1
         assert b'No BEL2' in output and b't=s,' not in output
     if trace:
         _, before, after = log.read_text().split('play-start')

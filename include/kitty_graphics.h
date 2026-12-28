@@ -9,6 +9,7 @@ typedef struct {
     gchar *shm_name;
     gint display_width_cells;
     gint display_height_cells;
+    gint direct_pixels;
 } KittyGraphicsFrame;
 
 gboolean kitty_graphics_shm_auto_enabled(void);
@@ -16,6 +17,7 @@ gboolean kitty_graphics_should_use_shm(KittyTransferMode mode);
 /* Main context only; reserves an invisible pixel using a terminal-assigned ID.
  * Returns 0 on unsupported transport, malformed reply or timeout. */
 guint32 kitty_graphics_allocate_image_id(void);
+guint32 kitty_graphics_allocate_image_id_checked(gboolean *io_error);
 /* Main context only. Queue one terminal-owned image release;
  * uncertain delivery is never replayed. */
 void kitty_graphics_defer_image_delete(guint32 image_id);

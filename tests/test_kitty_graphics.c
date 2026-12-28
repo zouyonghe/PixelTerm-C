@@ -103,7 +103,9 @@ static void test_kitty_allocation_rejects_bad_replies(void) {
         gint saved = dup(STDOUT_FILENO);
         g_assert_cmpint(saved, >=, 0);
         g_assert_cmpint(dup2(fileno(capture), STDOUT_FILENO), >=, 0);
-        guint32 id = kitty_graphics_allocate_image_id();
+        gboolean io_error = FALSE;
+        guint32 id = kitty_graphics_allocate_image_id_checked(&io_error);
+        g_assert_cmpint(io_error, ==, mode == 8 || mode == 9);
         if (mode == 8) g_assert_cmpint(terminal.setattrs, ==, 3);
         fflush(stdout);
         rewind(capture);

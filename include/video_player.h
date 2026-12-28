@@ -31,6 +31,7 @@ typedef struct {
     GString *rendered;
     gchar *kitty_shm_name;
     guint32 kitty_direct_image_id;
+    gint kitty_direct_pixels;
     gint rendered_width;
     gint rendered_height;
     gint64 pts_ms;

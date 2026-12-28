@@ -113,6 +113,12 @@ void kitty_graphics_defer_image_delete(guint32 image_id) {
 }
 
 guint32 kitty_graphics_allocate_image_id(void) {
+    gboolean io_error;
+    return kitty_graphics_allocate_image_id_checked(&io_error);
+}
+
+guint32 kitty_graphics_allocate_image_id_checked(gboolean *io_error) {
+    *io_error = TRUE;
     if (!terminal_output_flush()) return 0;
     /* I= requests a fresh terminal-assigned i=; the nonce only correlates replies. */
     guint32 nonce = g_random_int();
@@ -128,6 +134,7 @@ guint32 kitty_graphics_allocate_image_id(void) {
     }
     gssize response_length = terminal_probe_query_response_tracked(query, timeout,
         TERMINAL_PROBE_POLL_TIMEOUT_MS, 'n', response, sizeof(response), &query_written);
+    *io_error = response_length < 0;
     const gchar *cursor = response;
     while ((cursor = strstr(cursor, "\033_G")) != NULL) {
         const gchar *end = strstr(cursor, "\033\\");
@@ -165,7 +172,7 @@ guint32 kitty_graphics_allocate_image_id(void) {
         /* Image numbers are shared across clients; without a confirmed i=, a
          * d=N delete could target another client's newer image. Only end the APC. */
         terminal_output_defer_recovery();
-        terminal_output_flush();
+        if (!terminal_output_flush()) *io_error = TRUE;
     }
     return 0;
 }
@@ -630,6 +637,7 @@ static KittyGraphicsFrame *kitty_graphics_frame_new_direct(const guint8 *pixels,
         return NULL;
     }
     frame->command = command;
+    frame->direct_pixels = width * height;
     frame->display_width_cells = display_width_cells;
     frame->display_height_cells = display_height_cells;
     return frame;

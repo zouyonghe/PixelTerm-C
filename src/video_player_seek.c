@@ -65,7 +65,7 @@ static gboolean convert_preview(VideoPlayer *player, struct SwsContext *context,
                      dst->data, dst->linesize) == height;
 }
 
-static gboolean convert_scaled_preview(VideoPlayer *player) {
+static gboolean convert_scaled_preview(VideoPlayer *player, const RendererConfig *config) {
     const AVCodecContext *codec = player->codec_context;
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(player->source_pixel_format);
     if (!desc || (desc->flags & (AV_PIX_FMT_FLAG_ALPHA | AV_PIX_FMT_FLAG_PAL)) ||
@@ -73,7 +73,6 @@ static gboolean convert_scaled_preview(VideoPlayer *player) {
         codec->pix_fmt != player->source_pixel_format)
         return FALSE;
 
-    RendererConfig *config = &player->renderer->config;
     gint cols = config->max_width, rows = config->max_height;
     gint width = player->video_width, height = player->video_height;
     gint cw, ch;
@@ -93,9 +92,8 @@ static gboolean convert_scaled_preview(VideoPlayer *player) {
            convert_preview(player, player->preview_context, width, height);
 }
 
-static VideoFrame *video_player_build_rendered_frame(VideoPlayer *player, gint64 pts_ms,
+static VideoFrame *video_player_build_rendered_frame(VideoPlayer *player, ImageRenderer *renderer, gint64 pts_ms,
                                                      guint generation) {
-    ImageRenderer *renderer = player->renderer;
     AVFrame *rgba = player->rgba_frame;
     GString *rendered = renderer_render_scaled_image_data(
         renderer, rgba->data[0], rgba->width, rgba->height, rgba->linesize[0], 4,
@@ -268,8 +266,12 @@ VideoPreviewResult video_player_render_seek_preview(VideoPlayer *player, gint64 
     }
 
     VideoFrame *frame = NULL;
+    RendererConfig fallback;
+    gboolean text = video_player_preview_text_config(player, &fallback);
     g_mutex_lock(&player->render_mutex);
-    if (renderer_update_terminal_size(player->renderer) == ERROR_NONE) {
+    ImageRenderer *renderer = text ? renderer_create() : player->renderer;
+    ErrorCode status = text ? renderer_initialize(renderer, &fallback) : renderer_update_terminal_size(renderer);
+    if (status == ERROR_NONE) {
         gboolean layout_valid = FALSE;
         gint max_width = 0;
         gint max_height = 0;
@@ -279,10 +281,10 @@ VideoPreviewResult video_player_render_seek_preview(VideoPlayer *player, gint64 
         max_height = player->render_max_height;
         g_mutex_unlock(&player->state_mutex);
         if (layout_valid) {
-            player->renderer->config.max_width = max_width;
-            player->renderer->config.max_height = max_height;
+            renderer->config.max_width = text ? MIN(max_width, fallback.max_width) : max_width;
+            renderer->config.max_height = max_height;
         }
-        gboolean converted = layout_valid && convert_scaled_preview(player);
+        gboolean converted = layout_valid && convert_scaled_preview(player, &renderer->config);
         if (!converted) {
             sws_freeContext(player->preview_context);
             player->preview_context = NULL;
@@ -291,9 +293,10 @@ VideoPreviewResult video_player_render_seek_preview(VideoPlayer *player, gint64 
         }
         if (converted) {
             frame = video_player_build_rendered_frame(
-                player, preview_pts_ms, (guint)g_atomic_int_get(&player->playback_generation));
+                player, renderer, preview_pts_ms, (guint)g_atomic_int_get(&player->playback_generation));
         }
     }
+    if (text && renderer) renderer_destroy(renderer);
     g_mutex_unlock(&player->render_mutex);
 
     if (!frame) {

@@ -120,7 +120,7 @@ ErrorCode app_update_video_progress(PixelTermApp *app) {
             }
         }
         if (app->video_player->has_audio && line->len + 10 < (gsize)app->term_width) {
-            if (pixelterm_is_ssh() && app->video_player->bel2_support <= 0)
+            if (app->video_player->bel2_support < 0 && pixelterm_is_ssh())
                 g_string_append(line, "  No BEL2");
             else if (app->video_player->muted)
                 g_string_append(line, "  Muted");
