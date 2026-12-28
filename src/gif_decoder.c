@@ -3,6 +3,9 @@
 #include <libavcodec/avcodec.h>
 #include <libswscale/swscale.h>
 
+/* Playback, Kitty preload and a pause snapshot can each hold decoded and RGBA buffers. */
+#define GIF_MAX_PIXELS (10u * 1024 * 1024)
+
 typedef struct {
     guint end, delay_ms;
     gint64 end_ms;
@@ -51,7 +54,7 @@ guint gif_index(const guint8 *data, gsize length, GArray *frames) {
             }
             if (data[offset] == 0xf9 && length - offset >= 7 && data[offset + 1] == 4) {
                 guint cs = data[offset + 3] | (data[offset + 4] << 8);
-                delay = cs ? cs * 10 : 100;
+                delay = MAX(cs, 1u) * 10;
             }
             offset++;
             if (!gif_player_skip_gif_sub_blocks(data, length, &offset)) {
@@ -130,6 +133,14 @@ GifAnimation *gif_animation_wrap(GdkPixbufAnimation *legacy) {
 GifAnimation *gif_animation_load(GInputStream *stream, const guint8 *data, gsize length) {
     GArray *frames = g_array_new(FALSE, FALSE, sizeof(GifBlock));
     guint count = gif_index(data, length, frames);
+    if (count > 1) {
+        guint width = data[6] | (data[7] << 8);
+        guint height = data[8] | (data[9] << 8);
+        if (!width || !height || width > GIF_MAX_PIXELS / height) {
+            g_array_unref(frames);
+            return NULL;
+        }
+    }
     if (count > 1 && length <= 64 * 1024 * 1024 && avcodec_find_decoder(AV_CODEC_ID_GIF)) {
         GifAnimation *animation = g_new0(GifAnimation, 1);
         animation->stream = g_object_ref(stream);
@@ -227,7 +238,7 @@ GifCursor *gif_cursor_new(GifAnimation *animation, gboolean synthetic) {
         cursor->frame = av_frame_alloc();
         cursor->packet = av_packet_alloc();
         if (cursor->codec && cursor->frame && cursor->packet) {
-            cursor->codec->max_pixels = 64 * 1024 * 1024;
+            cursor->codec->max_pixels = GIF_MAX_PIXELS;
             if (avcodec_open2(cursor->codec, codec, NULL) >= 0 && decode_to(cursor, 0)) {
                 cursor->origin = g_get_monotonic_time();
                 return cursor;

@@ -1095,13 +1095,21 @@ static void test_gif_player_layout_change_repaints_cached_text_frame(void) {
     gif_player_destroy(player);
 }
 
-static void test_gif_short_delay_and_disposal(void) {
+static void test_gif_short_delay_and_disposal(gconstpointer data) {
     /* Two pixels. Red on the left, restore transparency, then blue on the right. */
-    static const guint8 gif[] = {
-        'G', 'I', 'F', '8', '9', 'a', 2,    0,    1, 0, 0x81, 0,    0, 0, 0,    0, 255, 0, 0,
-        0,   0,   255, 0,   0,   0,   0x21, 0xf9, 4, 9, 1,    0,    0, 0, 0x2c, 0, 0,   0, 0,
-        1,   0,   1,   0,   0,   2,   2,    0x4c, 1, 0, 0x21, 0xf9, 4, 1, 20,   0, 0,   0, 0x2c,
-        1,   0,   0,   0,   1,   0,   1,    0,    0, 2, 2,    0x54, 1, 0, 0x3b};
+    guint8 gif[] = {'G',  'I', 'F', '8',  '9',  'a', 2,   0,  1,    0, 0x81, 0,    0, 0, 0,
+                    0,    255, 0,   0,    0,    0,   255, 0,  0,    0, 0x21, 0xf9, 4, 9, 1,
+                    0,    0,   0,   0x2c, 0,    0,   0,   0,  1,    0, 1,    0,    0, 2, 2,
+                    0x4c, 1,   0,   0x21, 0xf9, 4,   1,   20, 0,    0, 0,    0x2c, 1, 0, 0,
+                    0,    1,   0,   1,    0,    0,   2,   2,  0x54, 1, 0,    0x3b};
+    if (GPOINTER_TO_INT(data) == 2) {
+        gif[7] = gif[9] = 32; /* Canvas over 8192 x 8192, no decoder allocation. */
+        GInputStream *stream = g_memory_input_stream_new_from_data(gif, sizeof gif, NULL);
+        g_assert_null(gif_animation_load(stream, gif, sizeof gif));
+        g_object_unref(stream);
+        return;
+    }
+    gif[29] = GPOINTER_TO_INT(data);
     GifPlayer *player = fixture_gif_player_new(RENDER_PROTOCOL_TEXT, 4);
     gchar *path = NULL;
     gint fd = g_file_open_tmp("pixelterm-disposal-XXXXXX", &path, NULL);
@@ -1346,7 +1354,11 @@ void register_gif_player_tests(void) {
     g_test_add_func("/gif_player/prepare_for_redraw_preserves_iterator", test_gif_player_prepare_for_redraw_preserves_iterator);
     g_test_add_func("/gif_player/redraw_and_layout_noops", test_gif_player_redraw_and_layout_noops);
     g_test_add_func("/gif_player/load_invalid_path", test_gif_player_load_invalid_path);
-    g_test_add_func("/gif_player/short_delay_and_disposal", test_gif_short_delay_and_disposal);
+    g_test_add_data_func("/gif_player/short_delay_and_disposal", GINT_TO_POINTER(1),
+                         test_gif_short_delay_and_disposal);
+    g_test_add_data_func("/gif_player/zero_delay", NULL, test_gif_short_delay_and_disposal);
+    g_test_add_data_func("/gif_player/oversized_canvas", GINT_TO_POINTER(2),
+                         test_gif_short_delay_and_disposal);
     g_test_add_func("/gif_player/present_text_frame/skips_identical_lines",
                     test_gif_player_present_text_frame_skips_identical_lines);
     g_test_add_func("/gif_player/present_text_frame/repaints_after_layout_change",
