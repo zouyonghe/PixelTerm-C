@@ -37,7 +37,9 @@ static ErrorCode video_player_report_output_failure(void) {
 }
 
 static gboolean video_player_clear_direct_kitty_image(VideoPlayer *player, gboolean release) {
-    if (!player->kitty_direct_image_id || (!release && !player->kitty_direct_image_present)) return TRUE;
+    if (!player->kitty_direct_image_id || (!release && !player->kitty_direct_image_present)) {
+        return TRUE;
+    }
     if (release) {
         /* Separate ONCE entries: an ambiguous write retires only that ID. The queue
          * retains unattempted releases even if the player is destroyed. */
