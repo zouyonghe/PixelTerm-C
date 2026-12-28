@@ -17,7 +17,11 @@ def check(path, mode):
                SDL_DISKAUDIOFILE=str(raw))
     for key in ('SSH_CLIENT', 'SSH_CONNECTION', 'SSH_TTY', 'TMUX', 'STY'):
         env.pop(key, None)
-    local = mode in ('local', 'intro', 'tail')
+    trace = mode.startswith('frames-')
+    local = trace or mode in ('local', 'intro', 'tail')
+    if trace:
+        log = path / (mode + '.log')
+        env.update(PIXELTERM_DEBUG_VIDEO='1', PIXELTERM_DEBUG_VIDEO_LOG=str(log))
     if not local:
         env['SSH_TTY'] = '/dev/pts/1'
     master, slave = pty.openpty()
@@ -28,6 +32,8 @@ def check(path, mode):
     resume = mode.startswith('resume-')
     opened_at = None
     actions = [(0.9, b' '), (1.2, b' '), (1.7, b'\x1b[C')] if mode == 'bel2' else []
+    if trace:
+        actions = [(1.6, b' '), (2.0, b' ')]
     if mode == 'volume':
         actions = [(0.6, b'\x1b[6~' * 21), (1.0, b'\x1b[5~' * 21),
                    (1.4, b'm'), (1.9, b'M')]
@@ -56,7 +62,7 @@ def check(path, mode):
                     actions = [(0.6, b' '), (0.9, b' ')]
                 if actions and time.monotonic() - (opened_at or start) > actions[0][0]:
                     os.write(master, actions.pop(0)[1])
-                if not exiting and time.monotonic() - start > (3.3 if resume else 2.4):
+                if not exiting and time.monotonic() - start > (3.3 if resume or trace else 2.4):
                     exiting = True
                     os.write(master, b'\x1b')
             while select.select([master], [], [], 0)[0]:
@@ -67,6 +73,15 @@ def check(path, mode):
             os.close(slave)
             os.close(master)
     assert bool(replies) == (not local), mode
+    if trace:
+        _, before, after = log.read_text().split('play-start')
+        def submitted(text):
+            return [int(x) for x in re.findall(r'render-submit\s+a=(-?\d+)', text)]
+        old, new = submitted(before), submitted(after)
+        assert old and new and old[-1] <= min(new), (mode, old[-3:], new[:5])
+        assert new[0] - old[-1] <= (1000 if mode == 'frames-1' else 250), (mode, old[-1], new[0])
+        print(mode, 'OK')
+        return
     if local:
         assert raw.exists() and any(raw.read_bytes()), f'missing {mode} PCM'
         if mode in ('intro', 'tail'):
@@ -141,3 +156,13 @@ with tempfile.TemporaryDirectory() as tmp:
                         'sine=frequency=310:duration=2', '-c:v', 'mpeg4', '-c:a', 'aac', source],
                        check=True)
         check(directory, f'resume-{fps}')
+    for fps, duration in [(30, 4), (1, 0.5), (30, 0.5)]:
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i',
+                        f'testsrc2=size=96x64:rate={fps}:duration=4', '-f', 'lavfi', '-i',
+                        f'sine=frequency=310:duration={duration}', '-g', '300', '-c:v', 'mpeg4',
+                        '-c:a', 'aac', source], check=True)
+        check(directory, 'frames-long' if duration == 4 else f'frames-{fps}')
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i',
+                    'testsrc2=size=96x64:rate=30:duration=4', '-g', '300', '-c:v', 'mpeg4', source],
+                   check=True)
+    check(directory, 'frames-silent')
