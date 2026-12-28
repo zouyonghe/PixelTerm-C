@@ -114,7 +114,9 @@ sudo apt-get install libmupdf-dev
 <summary>Arch Linux</summary>
 
 ```bash
-sudo pacman -S chafa glib2 gdk-pixbuf2 ffmpeg sdl2-compat pkgconf base-devel
+sudo pacman -S chafa glib2 gdk-pixbuf2 ffmpeg pkgconf base-devel
+# Optional: local video audio
+sudo pacman -S sdl2-compat
 # Optional: book support
 sudo pacman -S mupdf
 ```
@@ -125,7 +127,9 @@ sudo pacman -S mupdf
 <summary>macOS · Homebrew</summary>
 
 ```bash
-brew install chafa glib gdk-pixbuf ffmpeg sdl2 pkg-config
+brew install chafa glib gdk-pixbuf ffmpeg pkg-config
+# Optional: local video audio
+brew install sdl2
 # Optional: book support
 brew install mupdf
 ```

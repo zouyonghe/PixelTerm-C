@@ -70,14 +70,14 @@ static gboolean parse_bel2_ok_fields(const char *start, gsize length) {
            g_strv_contains((const char *const *)fields, "v=1");
 }
 
-static gboolean supports_bel2(void) {
+static gint probe_bel2_support(void) {
     if (!terminal_output_flush() || !terminal_output_flush_frame())
-        return FALSE;
+        return 0;
     char replies[1024] = {0};
     if (terminal_probe_query_until("\033_Aa=q,i=1\033\\\033[c", TERMINAL_PROBE_SSH_TIMEOUT_MS,
                                    TERMINAL_PROBE_POLL_TIMEOUT_MS, probe_complete, replies,
                                    sizeof replies) <= 0)
-        return FALSE;
+        return 0;
     const char *cursor = replies;
     while ((cursor = strstr(cursor, "\033_A")) != NULL) {
         const char *start = cursor + 3;
@@ -87,10 +87,11 @@ static gboolean supports_bel2(void) {
         const char *end = memchr(start, ';', (gsize)(st - start));
         if (end && st - end == 3 && memcmp(end, ";OK", 3) == 0 &&
             parse_bel2_ok_fields(start, (gsize)(end - start)))
-            return TRUE;
+            return 1;
         cursor = st + 2;
     }
-    return FALSE;
+    /* Cache negative results only when the terminal completed the DA1 probe. */
+    return probe_complete(replies) ? -1 : 0;
 }
 
 static gboolean open_output(VideoPlayer *player, VideoAudio *audio) {
@@ -99,7 +100,7 @@ static gboolean open_output(VideoPlayer *player, VideoAudio *audio) {
         if (pixelterm_getenv("TMUX") || pixelterm_getenv("STY"))
             return FALSE;
         if (player->bel2_support == 0)
-            player->bel2_support = supports_bel2() ? 1 : -1;
+            player->bel2_support = probe_bel2_support();
         if (player->bel2_support <= 0)
             return FALSE;
         static const char open[] = "\033_Aa=o,i=10,d=out,f=s16le,r=48000,c=2,t=d,q=2\033\\";
