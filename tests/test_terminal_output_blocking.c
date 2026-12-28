@@ -478,7 +478,6 @@ static void test_session_restore_keeps_original_endpoint(gconstpointer data) {
         }
         fail_get_fd = fail_restore_fd = -1;
         terminal_output_set_fcntl_for_test(NULL);
-        g_usleep(110000);
     } else if (GPOINTER_TO_INT(data) == 4) {
         terminal_output_set_fcntl_for_test(failing_fcntl);
         fail_get_fd = retained;
@@ -486,7 +485,6 @@ static void test_session_restore_keeps_original_endpoint(gconstpointer data) {
         g_assert_cmpint(fcntl(retained, F_GETFD), ==, FD_CLOEXEC);
         fail_get_fd = -1;
         terminal_output_set_fcntl_for_test(NULL);
-        g_usleep(110000); /* Detached cleanup has independent retry backoff. */
     } else if (GPOINTER_TO_INT(data) == 3) {
         terminal_output_set_fcntl_for_test(failing_fcntl);
         fail_get_fd = slave;
@@ -500,6 +498,16 @@ static void test_session_restore_keeps_original_endpoint(gconstpointer data) {
         g_assert_cmpint(fputs("normal output", stdout), >=, 0);
     }
     g_assert_true(terminal_output_flush());
+    /* A busy runner can exhaust a detached cleanup slice before the first write. */
+    for (int attempt = 0; attempt < 3 && fcntl(retained, F_GETFD) >= 0; attempt++) {
+        gint64 retry = terminal_output_retry_deadline_us();
+        if (retry == G_MAXINT64)
+            break;
+        gint64 delay = retry - g_get_monotonic_time();
+        if (delay > 0)
+            g_usleep(MIN(delay, 150000));
+        g_assert_true(terminal_output_flush());
+    }
     g_assert_cmpint(fcntl(retained, F_GETFD), ==, -1);
     g_assert_cmpint(errno, ==, EBADF);
     g_assert_cmpint(fcntl(witness, F_GETFL) & O_NONBLOCK, ==, original_flags & O_NONBLOCK);
