@@ -60,6 +60,15 @@ PKG_DEPS = chafa gdk-pixbuf-2.0 gio-2.0 libavformat libavcodec libswscale libavu
 ifeq ($(shell $(PKG_CONFIG_CMD) --atleast-version=2.0.4 sdl2 && echo yes),yes)
   PKG_DEPS += sdl2
   CFLAGS += -DHAVE_SDL2_AUDIO
+  ifeq ($(UNAME_S),Darwin)
+    # ASan intercepts dlopen() on macOS, breaking sdl2-compat's @loader_path lookup for libSDL3.
+    SDL2_LIBDIR := $(strip $(shell $(PKG_CONFIG_CMD) --variable=libdir sdl2))
+    ifneq ($(SDL2_LIBDIR),)
+      ifneq ($(SDL2_LIBDIR),/usr/local/lib)
+        LDFLAGS += -Wl,-rpath,$(SDL2_LIBDIR)
+      endif
+    endif
+  endif
 endif
 
 LIBS = $(shell $(PKG_CONFIG_CMD) --libs $(PKG_DEPS)) -lpthread -lm
