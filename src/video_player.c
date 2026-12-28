@@ -376,6 +376,7 @@ static void video_player_reset_media_state(VideoPlayer *player) {
     video_player_reset_timing_state(player);
     g_mutex_lock(&player->state_mutex);
     player->has_audio = FALSE;
+    player->at_media_origin = TRUE;
     player->media_end_ms = G_MININT64;
     g_mutex_unlock(&player->state_mutex);
 }
@@ -391,6 +392,7 @@ VideoPlayer *video_player_new(const RenderProfile *profile) {
 
     player->is_playing = FALSE;
     player->has_video = FALSE;
+    player->at_media_origin = TRUE;
     player->media_end_ms = G_MININT64;
     player->volume_percent = 100;
     player->draining = FALSE;
@@ -2105,6 +2107,10 @@ ErrorCode video_player_play(VideoPlayer *player) {
 
     /* Error paths may leave stopped thread handles; join before resetting state or reserving IDs. */
     video_player_stop_worker_internal(player, FALSE);
+    gint64 origin_ms =
+        player->format_context && player->format_context->start_time != AV_NOPTS_VALUE
+            ? player->format_context->start_time / 1000
+            : G_MININT64;
     gboolean replay = video_player_is_eof_ended(player);
     if (replay) {
         g_mutex_lock(&player->state_mutex);
@@ -2114,7 +2120,8 @@ ErrorCode video_player_play(VideoPlayer *player) {
         if (timer_id != 0) {
             g_source_remove(timer_id);
         }
-        ErrorCode seek_result = video_player_seek_to_ms(player, 0, 0);
+        gint64 replay_ms = origin_ms != G_MININT64 ? origin_ms : 0;
+        ErrorCode seek_result = video_player_seek_to_ms(player, replay_ms, replay_ms);
         if (seek_result != ERROR_NONE) {
             return seek_result == ERROR_INVALID_ARGS ? ERROR_INVALID_IMAGE : seek_result;
         }
@@ -2123,9 +2130,9 @@ ErrorCode video_player_play(VideoPlayer *player) {
     video_player_generation_bump(player);
     g_mutex_lock(&player->state_mutex);
     gint64 start_ms = G_MININT64;
-    if ((replay || (!player->clock_started && !player->rewind_needs_resync)) && player->has_audio &&
-        player->format_context && player->format_context->start_time != AV_NOPTS_VALUE)
-        start_ms = player->format_context->start_time / 1000;
+    if ((replay || player->at_media_origin) && player->has_audio && origin_ms != G_MININT64)
+        start_ms = origin_ms;
+    player->at_media_origin = FALSE;
     player->is_playing = TRUE;
     player->fixed_frame_valid = FALSE;
     video_player_clear_text_cache(player);
@@ -2249,6 +2256,7 @@ ErrorCode video_player_seek_relative_ms(VideoPlayer *player, gint64 delta_ms) {
 
     video_player_reset_timing_state(player);
     g_mutex_lock(&player->state_mutex);
+    player->at_media_origin = FALSE;
     player->fallback_pts_ms = target_ms;
     player->rewind_needs_resync = TRUE;
     player->fixed_frame_valid = FALSE;
