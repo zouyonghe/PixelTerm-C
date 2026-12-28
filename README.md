@@ -75,7 +75,7 @@ For paths starting with `-`, use `--` before the path: `pixelterm -- -photo.jpg`
 | Media | Common formats | Notes |
 | --- | --- | --- |
 | Images | JPEG, PNG, GIF, BMP, WebP, TIFF | Includes animated GIFs |
-| Video | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | Local audio with optional SDL3; BEL2 over SSH when supported |
+| Video | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | Local audio: SDL 3.2+ for source builds, SDL2 for v1.9.5 binaries; BEL2 over SSH when supported |
 | Books | PDF, EPUB, CBZ | Requires a build with MuPDF |
 
 PixelTerm-C selects a graphics protocol automatically. To try text rendering, run `pixelterm --protocol text photo.jpg`.

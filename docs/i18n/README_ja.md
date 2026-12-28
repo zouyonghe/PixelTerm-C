@@ -75,7 +75,7 @@ pixelterm --help
 | 種類 | 主な形式 | 備考 |
 | --- | --- | --- |
 | 画像 | JPEG, PNG, GIF, BMP, WebP, TIFF | GIF アニメーションにも対応 |
-| 動画 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | ローカル音声には SDL3 が必要。SSH では対応クライアントで BEL2 を使用 |
+| 動画 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | ローカル音声にはソースビルドで SDL 3.2 以降、v1.9.5 配布版で SDL2 が必要。SSH では対応クライアントで BEL2 を使用 |
 | 電子書籍 | PDF, EPUB, CBZ | MuPDF 対応ビルドが必要 |
 
 描画プロトコルは自動で選択されます。テキスト表示を試すには `pixelterm --protocol text photo.jpg` を実行してください。

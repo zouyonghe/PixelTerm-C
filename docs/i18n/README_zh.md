@@ -75,7 +75,7 @@ pixelterm --help
 | 媒体 | 常见格式 | 说明 |
 | --- | --- | --- |
 | 图片 | JPEG, PNG, GIF, BMP, WebP, TIFF | 支持 GIF 动画 |
-| 视频 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | 本机音频依赖可选的 SDL3；SSH 下按客户端能力启用 BEL2 |
+| 视频 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | 本机音频：源码构建使用 SDL 3.2+，v1.9.5 预编译包使用 SDL2；SSH 下按客户端能力启用 BEL2 |
 | 电子书 | PDF, EPUB, CBZ | 需在构建时启用 MuPDF |
 
 PixelTerm-C 会自动选择图形协议。如需使用文本渲染，可运行 `pixelterm --protocol text photo.jpg`。
