@@ -1031,7 +1031,6 @@ ErrorCode gif_player_load(GifPlayer *player, const gchar *filepath) {
     player->last_frame_top_row = 0;
     player->last_frame_height = 0;
     gif_player_clear_line_cache(player);
-    
     return ERROR_NONE;
 }
 
