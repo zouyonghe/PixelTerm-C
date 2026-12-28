@@ -1,5 +1,11 @@
 # Changelog
 
+- v1.9.6: Improve video audio, SSH playback, GIFs and progress reporting.
+    - **Video audio**: Use SDL3 for local playback, retain BEL2 audio for compatible SSH clients, and support Page Up/Page Down volume and `M` mute controls.
+    - **Animated GIFs**: Add indexed FFmpeg decoding with timing, transparency and disposal support, bounded input/frame sizes, and GdkPixbuf fallback.
+    - **Video output**: Adapt direct Kitty frame size to SSH throughput, keep the previous frame visible during slow writes, and preserve frame color range in playback and seek previews.
+    - **Progress and thumbnails**: Reach the end of the timeline at EOF and preserve full-range color in video thumbnails.
+
 - v1.9.5: Play videos with sound and improve high-resolution playback in Kitty.
     - **Video Audio**: Play sound locally through SDL2 without opening another player. Playback starts at the system's current volume. Use `Page Up` and `Page Down` to adjust playback volume in 5% steps and `M` to toggle mute.
     - **SSH**: Send audio to compatible BEL2 clients. If the client does not advertise support, video plays silently and the remote host's speakers stay unused.

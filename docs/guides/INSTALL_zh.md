@@ -6,16 +6,16 @@
 
 ## 安装前准备
 
-v1.9.5 预编译包依赖 SDL2。当前源码使用 SDL 3.2 及以上版本播放本机音频。
+v1.9.6 预编译程序使用 SDL 3.2+ 运行库播放本机视频音频。源码构建只有在提供 SDL 3.2+ 开发文件时才会启用本机音频。
 
-安装脚本只下载预编译程序。需要单独安装匹配的动态库，包括 Chafa、GLib、GDK Pixbuf、FFmpeg。支持电子书的版本还需要 MuPDF。如果本机库的路径或版本不匹配，请按 README 中的步骤从源码构建。
+安装脚本只下载预编译程序。本机视频音频需要 SDL 3.2+ 运行库；还需单独安装匹配的 Chafa、GLib、GDK Pixbuf 和 FFmpeg 动态库。支持电子书的版本还需要 MuPDF。如果本机库的路径或版本不匹配，请按 README 中的步骤从源码构建。
 
 | 平台 | 发布包构建环境 | 注意事项 |
 | --- | --- | --- |
 | macOS · Apple Silicon | Homebrew | 库路径为 `/opt/homebrew` |
 | macOS · Intel | 仅支持源码构建 | 自 v1.9.0 起不再提供预编译二进制 |
 | Linux · amd64 | Arch Linux | 其他发行版请核对库版本。 |
-| Linux · arm64 | Arch Linux ARM | v1.9.5 预编译版未启用 MuPDF，仍支持视频播放。 |
+| Linux · arm64 | Arch Linux ARM | Linux arm64 预编译版未启用 MuPDF，仍支持视频播放。 |
 
 ### Intel Mac 说明
 
@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 
 # 指定版本（示例）
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.5
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.6
 
 # 自定义目录
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"

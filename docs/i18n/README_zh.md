@@ -4,7 +4,7 @@
 
 **在终端里浏览图片、播放视频、阅读电子书。**
 
-![Version](https://img.shields.io/badge/Version-v1.9.5-blue)
+![Version](https://img.shields.io/badge/Version-v1.9.6-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![许可证](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](../../LICENSE)
 
@@ -20,7 +20,7 @@
 
 - **浏览目录。** 用键盘或鼠标在文件管理器、缩略图网格和单图视图之间切换。
 - **查看细节。** 在静态图片上滚动滚轮缩放，中键恢复原始大小，双击返回网格预览。
-- **播放与阅读。** 直接在终端中播放 GIF 动画、跳转视频进度或翻阅电子书。
+- **播放与阅读。** 可在终端中播放 GIF 动画和视频，使用本机音频或兼容 SSH 客户端的 BEL2 音频，跳转播放进度或翻阅电子书。
 - **调整显示效果。** 为不同终端分别设置预加载、抖动、伽马和色彩增强。
 
 ## 安装
@@ -75,7 +75,7 @@ pixelterm --help
 | 媒体 | 常见格式 | 说明 |
 | --- | --- | --- |
 | 图片 | JPEG, PNG, GIF, BMP, WebP, TIFF | 支持 GIF 动画 |
-| 视频 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | 本机音频：源码构建使用 SDL 3.2+，v1.9.5 预编译包使用 SDL2；SSH 下按客户端能力启用 BEL2 |
+| 视频 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | 本机音频：源码构建需要 SDL 3.2+，v1.9.6 预编译包需要 SDL3 运行库；SSH 音频需要客户端支持 BEL2 |
 | 电子书 | PDF, EPUB, CBZ | 需在构建时启用 MuPDF |
 
 PixelTerm-C 会自动选择图形协议。如需使用文本渲染，可运行 `pixelterm --protocol text photo.jpg`。

@@ -6,16 +6,16 @@
 
 ## インストールの前に
 
-v1.9.5 の配布バイナリには SDL2 が必要です。現在のソースではローカル音声の再生に SDL 3.2 以降を使用します。
+v1.9.6 の配布バイナリでローカル動画音声を再生するには SDL 3.2 以降のランタイムが必要です。ソースビルドでは SDL 3.2 以降の開発用ファイルがある場合にローカル音声が有効になります。
 
-インストーラが取得するのはビルド済みのバイナリのみです。Chafa、GLib、GDK Pixbuf、FFmpeg などの共有ライブラリを別途用意してください。電子書籍対応版には MuPDF も必要です。ライブラリのパスやバージョンが異なる場合は、README の手順でソースからビルドしてください。
+インストーラが取得するのはビルド済みのバイナリのみです。ローカル動画音声には SDL 3.2 以降のランタイムが必要です。Chafa、GLib、GDK Pixbuf、FFmpeg などの共有ライブラリも別途用意してください。電子書籍対応版には MuPDF も必要です。ライブラリのパスやバージョンが異なる場合は、README の手順でソースからビルドしてください。
 
 | 環境 | ビルド環境 | 確認事項 |
 | --- | --- | --- |
 | macOS · Apple Silicon | Homebrew | ライブラリの場所： `/opt/homebrew` |
 | macOS · Intel | ソースビルドのみ | v1.9.0 以降、ビルド済みバイナリの配布を終了 |
 | Linux · amd64 | Arch Linux | 他のディストリビューションではライブラリのバージョンを確認してください。 |
-| Linux · arm64 | Arch Linux ARM | v1.9.5 は MuPDF 非対応です。動画は再生できます。 |
+| Linux · arm64 | Arch Linux ARM | Linux arm64 版は MuPDF に対応していません。動画は再生できます。 |
 
 ### Intel Mac について
 
@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 
 # バージョン指定の例
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.5
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.6
 
 # インストール先の指定
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"

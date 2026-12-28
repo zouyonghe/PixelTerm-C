@@ -61,7 +61,7 @@ xattr -dr com.apple.quarantine /usr/local/bin/pixelterm
 
 ## There is no audio during video playback
 
-The v1.9.5 binaries require SDL2. Current source builds use SDL 3.2+ for local audio.
+The v1.9.6 release binary requires the SDL 3.2+ runtime for local audio. Source builds need SDL 3.2+ development files to enable local audio.
 
 Local playback from source needs an audio track, a build with SDL 3.2+ and a working output device. If you installed SDL3 after building, run `make clean` and `make`, then run `bin/pixelterm` directly or reinstall (`sudo make install`) if you invoke an installed `pixelterm`.
 

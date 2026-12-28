@@ -4,7 +4,7 @@
 
 **Browse images, play videos and read books in your terminal.**
 
-![Version](https://img.shields.io/badge/Version-v1.9.5-blue)
+![Version](https://img.shields.io/badge/Version-v1.9.6-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![License](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](LICENSE)
 
@@ -20,7 +20,7 @@
 
 - **Browse folders.** Switch between the file manager, thumbnail grid and single-image view with the keyboard or mouse.
 - **Inspect images.** Scroll over a still image to zoom, middle-click to reset, or double-click to return to the grid.
-- **Play and read.** Play animated GIFs, seek through a video or turn pages in a book without leaving the terminal.
+- **Play and read.** Play animated GIFs, watch videos with local or compatible SSH audio, seek through playback, and turn pages in a book without leaving the terminal.
 - **Tune rendering.** Set preloading, dithering, gamma and color enhancement per terminal.
 
 ## Installation
@@ -75,7 +75,7 @@ For paths starting with `-`, use `--` before the path: `pixelterm -- -photo.jpg`
 | Media | Common formats | Notes |
 | --- | --- | --- |
 | Images | JPEG, PNG, GIF, BMP, WebP, TIFF | Includes animated GIFs |
-| Video | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | Local audio: SDL 3.2+ for source builds, SDL2 for v1.9.5 binaries; BEL2 over SSH when supported |
+| Video | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | Local audio needs SDL 3.2+ in source builds or the SDL3 runtime in v1.9.6 binaries; compatible SSH clients can use BEL2 |
 | Books | PDF, EPUB, CBZ | Requires a build with MuPDF |
 
 PixelTerm-C selects a graphics protocol automatically. To try text rendering, run `pixelterm --protocol text photo.jpg`.

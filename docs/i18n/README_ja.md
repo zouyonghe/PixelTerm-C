@@ -4,7 +4,7 @@
 
 **ターミナルで画像を見て、動画を再生し、電子書籍を読む。**
 
-![Version](https://img.shields.io/badge/Version-v1.9.5-blue)
+![Version](https://img.shields.io/badge/Version-v1.9.6-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![ライセンス](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](../../LICENSE)
 
@@ -20,7 +20,7 @@
 
 - **フォルダの閲覧。** キーボードやマウスでファイルマネージャ、サムネイル一覧、画像の単独表示を切り替えられます。
 - **画像の拡大。** 静止画の上でホイールを回すと拡大・縮小でき、中クリックで元のサイズに戻し、ダブルクリックで一覧へ戻れます。
-- **動画と電子書籍。** ターミナルを開いたまま、GIF アニメーションの再生、動画のシーク、電子書籍のページ送りができます。
+- **動画と電子書籍。** GIF アニメーションと動画を再生できます。動画の音声はローカル、または BEL2 対応の SSH クライアントで聴けます。再生中のシークや電子書籍のページ送りもターミナル内で行えます。
 - **表示の調整。** 端末ごとに先読み、ディザリング、ガンマ、色の強調を設定できます。
 
 ## インストール
@@ -75,7 +75,7 @@ pixelterm --help
 | 種類 | 主な形式 | 備考 |
 | --- | --- | --- |
 | 画像 | JPEG, PNG, GIF, BMP, WebP, TIFF | GIF アニメーションにも対応 |
-| 動画 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | ローカル音声にはソースビルドで SDL 3.2 以降、v1.9.5 配布版で SDL2 が必要。SSH では対応クライアントで BEL2 を使用 |
+| 動画 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | ローカル音声にはソースビルドで SDL 3.2 以降、v1.9.6 配布版で SDL3 ランタイムが必要。SSH 音声には BEL2 対応クライアントが必要 |
 | 電子書籍 | PDF, EPUB, CBZ | MuPDF 対応ビルドが必要 |
 
 描画プロトコルは自動で選択されます。テキスト表示を試すには `pixelterm --protocol text photo.jpg` を実行してください。
