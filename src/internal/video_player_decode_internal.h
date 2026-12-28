@@ -45,6 +45,8 @@ gboolean video_player_dimensions_within_limits(gint width, gint height);
 gboolean video_player_io_should_interrupt(VideoPlayer *player);
 gboolean video_player_frame_layout_matches(const VideoPlayer *player, const struct AVFrame *frame);
 gboolean video_player_fit_pixels(gint *width, gint *height, gint64 max_width, gint64 max_height);
+gboolean video_player_set_frame_color_range(struct SwsContext *context,
+                                            const struct AVFrame *frame);
 
 /* Decode PTS rescaling (needs player->time_base from playback module) */
 gint64 video_player_rescale_pts_ms(VideoPlayer *player, int64_t pts);

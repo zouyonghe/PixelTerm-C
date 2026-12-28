@@ -103,6 +103,24 @@ struct SwsContext *video_player_create_output_context(const AVCodecContext *code
     return sws_context;
 }
 
+gboolean video_player_set_frame_color_range(struct SwsContext *context, const AVFrame *frame) {
+    if (!context || !frame || frame->color_range == AVCOL_RANGE_UNSPECIFIED)
+        return context != NULL;
+
+    int *inv_table = NULL, *table = NULL;
+    int src_range = 0, dst_range = 0;
+    int brightness = 0, contrast = 0, saturation = 0;
+    if (sws_getColorspaceDetails(context, &inv_table, &src_range, &table, &dst_range,
+                                 &brightness, &contrast, &saturation) < 0)
+        return FALSE;
+
+    int frame_src_range = frame->color_range == AVCOL_RANGE_JPEG;
+    if (src_range == frame_src_range)
+        return TRUE;
+    return sws_setColorspaceDetails(context, inv_table, frame_src_range, table, dst_range,
+                                    brightness, contrast, saturation) >= 0;
+}
+
 /* ───── RGBA buffer allocation ───── */
 
 gint video_player_alloc_rgba_buffer(AVFrame *rgba_frame,

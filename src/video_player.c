@@ -1499,8 +1499,10 @@ static gpointer video_player_worker_thread(gpointer user_data) {
         gint dst_stride[4] = {output_rowstride};
         AVFrame *src = player->decode_frame;
         gint64 convert_start_us = g_get_monotonic_time();
-        gint rows = sws_scale(conversion_context, (const guint8 *const *)src->data, src->linesize,
-                              0, src->height, dst, dst_stride);
+        gint rows = video_player_set_frame_color_range(conversion_context, src)
+                        ? sws_scale(conversion_context, (const guint8 *const *)src->data,
+                                    src->linesize, 0, src->height, dst, dst_stride)
+                        : -1;
         video_player_debug_log(player, "worker-convert-time", pts_ms,
                                g_get_monotonic_time() - convert_start_us, 0, 0);
         if (rows != output_height) {
@@ -1526,6 +1528,8 @@ static gboolean video_player_convert_kitty_source(DecodedFrame *frame, gboolean 
                              frame->height, frame->direct_rgb ? AV_PIX_FMT_RGB24 : AV_PIX_FMT_RGBA,
                              shm ? SWS_POINT : SWS_BILINEAR, NULL, NULL, NULL);
     if (!*context)
+        return FALSE;
+    if (!video_player_set_frame_color_range(*context, src))
         return FALSE;
     guint8 *dst[4] = {frame->pixels};
     gint stride[4] = {frame->rowstride};

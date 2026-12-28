@@ -4608,6 +4608,46 @@ static void test_first_frame_bounds(gconstpointer data) {
     }
 }
 
+static void test_decoded_frame_color_range_overrides_codec(void) {
+    AVCodecContext codec = {
+        .width = 2, .height = 2, .pix_fmt = AV_PIX_FMT_YUV420P, .color_range = AVCOL_RANGE_MPEG};
+    struct SwsContext *sws = video_player_create_sws_context(&codec, 2, 2);
+    AVFrame *frame = av_frame_alloc();
+    AVFrame *rgba = av_frame_alloc();
+    g_assert_nonnull(sws);
+    g_assert_nonnull(frame);
+    g_assert_nonnull(rgba);
+    frame->format = AV_PIX_FMT_YUV420P;
+    frame->width = 2;
+    frame->height = 2;
+    frame->color_range = AVCOL_RANGE_JPEG;
+    g_assert_cmpint(av_frame_get_buffer(frame, 32), ==, 0);
+    memset(frame->data[0], 16, frame->linesize[0] * 2);
+    memset(frame->data[1], 128, frame->linesize[1]);
+    memset(frame->data[2], 128, frame->linesize[2]);
+    rgba->format = AV_PIX_FMT_RGBA;
+    rgba->width = 2;
+    rgba->height = 2;
+    g_assert_cmpint(av_frame_get_buffer(rgba, 32), ==, 0);
+    g_assert_true(video_player_set_frame_color_range(sws, frame));
+    g_assert_cmpint(sws_scale(sws, (const guint8 *const *)frame->data, frame->linesize, 0, 2,
+                              rgba->data, rgba->linesize),
+                    ==, 2);
+    g_assert_cmpint(ABS((gint)rgba->data[0][0] - 16), <=, 1);
+    frame->color_range = AVCOL_RANGE_MPEG;
+    g_assert_true(video_player_set_frame_color_range(sws, frame));
+    g_assert_cmpint(sws_scale(sws, (const guint8 *const *)frame->data, frame->linesize, 0, 2,
+                              rgba->data, rgba->linesize),
+                    ==, 2);
+    g_assert_cmpuint(rgba->data[0][0], <=, 1);
+    frame->color_range = AVCOL_RANGE_UNSPECIFIED;
+    g_assert_true(video_player_set_frame_color_range(sws, frame));
+    g_assert_cmpuint(rgba->data[0][0], <=, 1);
+    sws_freeContext(sws);
+    av_frame_free(&rgba);
+    av_frame_free(&frame);
+}
+
 static void test_seek_preview_buffer(void) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_cmpint(video_player_load(player, write_decode_scale_video_fixture(3)), ==, ERROR_NONE);
@@ -4762,6 +4802,8 @@ void register_video_player_tests(void) {
     g_test_add_data_func("/video_player/first_frame/bounds", NULL, test_first_frame_bounds);
     g_test_add_data_func("/video_player/first_frame/full_range", GINT_TO_POINTER(1),
                          test_first_frame_bounds);
+    g_test_add_func("/video_player/decode_worker/frame_color_range",
+                    test_decoded_frame_color_range_overrides_codec);
     g_test_add_data_func("/video_player/idle_worker/detach", GINT_TO_POINTER(FALSE),
                          test_idle_worker_wakes_for_control);
     g_test_add_data_func("/video_player/idle_worker/eof_seek", GINT_TO_POINTER(TRUE),
