@@ -172,7 +172,8 @@ guint32 kitty_graphics_allocate_image_id_checked(gboolean *io_error) {
         /* Image numbers are shared across clients; without a confirmed i=, a
          * d=N delete could target another client's newer image. Only end the APC. */
         terminal_output_defer_recovery();
-        if (!terminal_output_flush()) *io_error = TRUE;
+        if (!terminal_output_flush())
+            *io_error = TRUE;
     }
     return 0;
 }

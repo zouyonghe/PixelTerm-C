@@ -92,8 +92,8 @@ static gboolean convert_scaled_preview(VideoPlayer *player, const RendererConfig
            convert_preview(player, player->preview_context, width, height);
 }
 
-static VideoFrame *video_player_build_rendered_frame(VideoPlayer *player, ImageRenderer *renderer, gint64 pts_ms,
-                                                     guint generation) {
+static VideoFrame *video_player_build_rendered_frame(VideoPlayer *player, ImageRenderer *renderer,
+                                                     gint64 pts_ms, guint generation) {
     AVFrame *rgba = player->rgba_frame;
     GString *rendered = renderer_render_scaled_image_data(
         renderer, rgba->data[0], rgba->width, rgba->height, rgba->linesize[0], 4,
@@ -270,7 +270,8 @@ VideoPreviewResult video_player_render_seek_preview(VideoPlayer *player, gint64 
     gboolean text = video_player_preview_text_config(player, &fallback);
     g_mutex_lock(&player->render_mutex);
     ImageRenderer *renderer = text ? renderer_create() : player->renderer;
-    ErrorCode status = text ? renderer_initialize(renderer, &fallback) : renderer_update_terminal_size(renderer);
+    ErrorCode status =
+        text ? renderer_initialize(renderer, &fallback) : renderer_update_terminal_size(renderer);
     if (status == ERROR_NONE) {
         gboolean layout_valid = FALSE;
         gint max_width = 0;
@@ -293,10 +294,12 @@ VideoPreviewResult video_player_render_seek_preview(VideoPlayer *player, gint64 
         }
         if (converted) {
             frame = video_player_build_rendered_frame(
-                player, renderer, preview_pts_ms, (guint)g_atomic_int_get(&player->playback_generation));
+                player, renderer, preview_pts_ms,
+                (guint)g_atomic_int_get(&player->playback_generation));
         }
     }
-    if (text && renderer) renderer_destroy(renderer);
+    if (text && renderer)
+        renderer_destroy(renderer);
     g_mutex_unlock(&player->render_mutex);
 
     if (!frame) {

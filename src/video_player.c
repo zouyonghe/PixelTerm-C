@@ -59,10 +59,12 @@ static gboolean video_player_clear_direct_kitty_image(VideoPlayer *player, gbool
     GString *command = g_string_new("\033\\");
     g_string_append_printf(command, "\033_Ga=d,d=i,i=%u,q=2\033\\", player->kitty_direct_image_id);
     if (player->kitty_back_image_id)
-        g_string_append_printf(command, "\033_Ga=d,d=i,i=%u,q=2\033\\", player->kitty_back_image_id);
+        g_string_append_printf(command, "\033_Ga=d,d=i,i=%u,q=2\033\\",
+                               player->kitty_back_image_id);
     gboolean deleted = terminal_output_write(command->str, command->len);
     g_string_free(command, TRUE);
-    if (deleted) player->kitty_direct_image_present = FALSE;
+    if (deleted)
+        player->kitty_direct_image_present = FALSE;
     return deleted;
 }
 
@@ -89,14 +91,16 @@ static gboolean video_player_prepare_direct_kitty_image(VideoPlayer *player) {
             gboolean io_error;
             for (int attempt = 0; attempt < 2 && !player->kitty_direct_image_id; attempt++) {
                 player->kitty_direct_image_id = kitty_graphics_allocate_image_id_checked(&io_error);
-                if (io_error || ferror(stdout)) return FALSE;
+                if (io_error || ferror(stdout))
+                    return FALSE;
             }
             if (!player->kitty_direct_image_id)
                 return TRUE;
             player->ssh_video_pixels = 96 * 54;
             player->ssh_fast_writes = 0;
             guint32 back = kitty_graphics_allocate_image_id_checked(&io_error);
-            if (io_error) return FALSE;
+            if (io_error)
+                return FALSE;
             if (back != player->kitty_direct_image_id)
                 player->kitty_back_image_id = back;
         } else {
@@ -1658,9 +1662,8 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
                     rendered_w, rendered_h, player->kitty_direct_image_id);
             } else {
                 kitty_frame = video_player_render_direct_kitty_frame(
-                    renderer, budget, decoded,
-                    player->kitty_direct_image_id, &direct_sws_context, &direct_rgb_buffer,
-                    &direct_rgb_buffer_capacity, &rendered_w, &rendered_h);
+                    renderer, budget, decoded, player->kitty_direct_image_id, &direct_sws_context,
+                    &direct_rgb_buffer, &direct_rgb_buffer_capacity, &rendered_w, &rendered_h);
             }
             if (kitty_frame) {
                 rendered = kitty_frame->command;

@@ -4241,8 +4241,9 @@ static void test_direct_kitty_ambiguous_back_release(void) {
     gboolean recovered = terminal_output_flush();
     terminal_output_set_sink(NULL);
     g_assert_true(recovered);
-    g_assert_cmpstr(output.output->str, ==, "\033\\\033_Ga=d,d=I,i=43,q=2\033\\"
-                                          "\033\\\033\\\033_Ga=d,d=I,i=42,q=2\033\\");
+    g_assert_cmpstr(output.output->str, ==,
+                    "\033\\\033_Ga=d,d=I,i=43,q=2\033\\"
+                    "\033\\\033\\\033_Ga=d,d=I,i=42,q=2\033\\");
     g_string_free(output.output, TRUE);
 }
 
@@ -4864,7 +4865,8 @@ void register_video_player_tests(void) {
     g_test_add_data_func("/gif_player/native_animation/root_failure_recovers", GINT_TO_POINTER(1), test_gif_frame_failure_recovers);
     g_test_add_data_func("/gif_player/native_animation/frame_failure_recovers", NULL, test_gif_frame_failure_recovers);
     g_test_add_func("/gif_player/native_animation/fallback_waits_for_recovery", test_gif_fallback_waits_for_recovery);
-    g_test_add_func("/video_player/direct_kitty/ambiguous_back_release", test_direct_kitty_ambiguous_back_release);
+    g_test_add_func("/video_player/direct_kitty/ambiguous_back_release",
+                    test_direct_kitty_ambiguous_back_release);
     g_test_add_data_func("/video_player/direct_kitty/destroy_retries_failed_flush", NULL,
                          test_direct_kitty_destroy_retries_failed_flush);
     g_test_add_data_func("/video_player/direct_kitty/destroy_retries_partial_delete",
