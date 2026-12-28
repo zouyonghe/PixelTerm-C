@@ -1735,112 +1735,26 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
     return NULL;
 }
 
-static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output_error) {
-    if (output_error) *output_error = ERROR_NONE;
-    if (!player || !video_player_has_renderer(player) || !player->format_context || !player->codec_context) {
-        return FALSE;
-    }
+typedef struct {
+    gboolean kitty_shm_written;
+    gint top_row;
+    gint height;
+    gint col;
+    gint width;
+} VideoFramePresentation;
 
-    /* Background ticks retain frames during recovery; checked actions report I/O errors. */
-    if (!output_error && !terminal_output_ready(g_get_monotonic_time()))
-        return !video_player_finalize_pending_eof_if_drained(player);
-
-    gint64 target_pts_ms = 0;
-    gboolean clock_started = video_player_get_target_pts_ms(player, &target_pts_ms);
-    VideoFrame *frame = NULL;
-    if (!clock_started) {
-        frame = video_player_queue_take_first(player);
-        video_player_debug_log(player, "render-first", frame ? frame->pts_ms : -1, 0, 0, 0);
-        if (!frame && video_player_finalize_pending_eof_if_drained(player)) {
-            return FALSE;
-        }
-    } else {
-        gint slow_level = video_player_get_slow_level(player);
-        gint64 max_late_ms = video_player_calc_late_window_ms(player, 2, 20);
-        frame = video_player_queue_take_for_playback(player, target_pts_ms, max_late_ms);
-        video_player_debug_log(player, "render-time", target_pts_ms, frame ? frame->pts_ms : -1, max_late_ms, slow_level);
-        if (!frame) {
-            gint64 next_pts_ms = 0;
-            gboolean have_next = video_player_queue_peek_pts_ms(player, &next_pts_ms);
-            video_player_debug_log(player,
-                                   "render-wait",
-                                   target_pts_ms,
-                                   have_next ? next_pts_ms : -1,
-                                   video_player_calc_delay_ms(player),
-                                   0);
-            if (video_player_finalize_pending_eof_if_drained(player)) {
-                return FALSE;
-            }
-            return TRUE;
-        }
-    }
-    /* Frames already encoded before a slow write can exceed the new limit. */
-    gint budget = g_atomic_int_get(&player->ssh_video_pixels);
-    if (!frame || !frame->rendered || (budget > 0 && frame->kitty_direct_pixels > budget)) {
-        video_frame_destroy(frame);
-        if (video_player_finalize_pending_eof_if_drained(player)) {
-            return FALSE;
-        }
-        return TRUE;
-    }
-
-    if (!clock_started) {
-        gint64 now_us = g_get_monotonic_time();
-        g_mutex_lock(&player->state_mutex);
-        player->clock_start_us = now_us;
-        player->clock_start_pts_ms = frame->pts_ms;
-        player->clock_started = TRUE;
-        player->rewind_needs_resync = FALSE;
-        player->last_presented_pts_ms = G_MININT64;
-        g_mutex_unlock(&player->state_mutex);
-    }
-
+/* Caller holds state_mutex while layout and retained text state are updated. */
+static VideoFramePresentation
+video_player_append_frame_content(VideoPlayer *player, VideoFrame *frame, GString *output) {
+    VideoFramePresentation presentation = {
+        .col = 1,
+        .width = frame->rendered_width,
+    };
     GString *result = frame->rendered;
     gint rendered_w = frame->rendered_width;
     gint rendered_h = frame->rendered_height;
     gboolean graphics_mode = (frame->pixel_mode != CHAFA_PIXEL_MODE_SYMBOLS);
-    gboolean kitty_shm_written = FALSE;
-    gint next_frame_top_row = 0;
-    gint next_frame_height = 0;
-    gint next_frame_col = 1, next_frame_width = rendered_w;
-    video_player_debug_log(player, "render-frame", frame->pts_ms, rendered_w, rendered_h, graphics_mode ? 1 : 0);
 
-    gint64 io_start_us = g_get_monotonic_time();
-    gboolean output_success = output_error ? terminal_output_flush() : TRUE;
-    if (!player->render_output) {
-        player->render_output = g_string_sized_new(result->len + 512);
-    } else {
-        g_string_truncate(player->render_output, 0);
-    }
-    GString *output = player->render_output;
-    /* Kitty releases the old placement on the first chunk of a replacement. */
-    gboolean sync = frame->kitty_direct_image_id && !frame->kitty_shm_name;
-    gboolean swap = sync && player->kitty_back_image_id;
-    g_string_append(output, "\033\\");
-    if (swap && !player->kitty_back_visible) {
-        /* Choose after late frames have been dropped, so uploads never replace the visible ID. */
-        gchar *field = strstr(result->str, ",i=");
-        gchar *end = field ? strchr(field + 3, ',') : NULL;
-        if (!end) {
-            output_success = FALSE;
-            goto output_finished;
-        }
-        gssize offset = field + 3 - result->str;
-        gchar number[16];
-        g_snprintf(number, sizeof number, "%u", player->kitty_back_image_id);
-        g_string_erase(result, offset, end - field - 3);
-        g_string_insert(result, offset, number);
-    }
-    if (sync && !swap)
-        g_string_append(output, "\033[?2026h");
-    if (!frame->kitty_direct_image_id) {
-        output_success = video_player_clear_direct_kitty_image(player, FALSE) && output_success;
-    } else {
-        /* Keep ownership even if a later write is partial, so stop can clean up. */
-        player->kitty_direct_image_present = TRUE;
-    }
-    if (!output_success) goto output_finished;
-    g_mutex_lock(&player->state_mutex);
     if (player->render_layout_valid && player->render_area_top_row > 0 && player->render_area_height > 0) {
         gint term_w = player->render_term_width > 0 ? player->render_term_width : player->render_max_width;
         gint term_h = player->render_term_height;
@@ -1856,8 +1770,8 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
         }
         gint left_pad = (term_w > effective_w) ? (term_w - effective_w) / 2 : 0;
         if (left_pad < 0) left_pad = 0;
-        next_frame_col = left_pad + 1;
-        next_frame_width = effective_w;
+        presentation.col = left_pad + 1;
+        presentation.width = effective_w;
 
         gint image_top_row = area_top;
         if (player->fixed_frame_valid) {
@@ -1886,11 +1800,11 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
             }
             g_string_append_printf(output, "\033[%d;%dH", row, col);
             g_string_append_len(output, result->str, result->len);
-            kitty_shm_written = frame->kitty_shm_name != NULL;
+            presentation.kitty_shm_written = frame->kitty_shm_name != NULL;
             lines_printed = rendered_h > 0 ? rendered_h : 1;
         } else if (!has_newline) {
             video_player_clear_text_cache(player);
-            g_string_append_printf(output, "\033[%d;%dH", row, next_frame_col);
+            g_string_append_printf(output, "\033[%d;%dH", row, presentation.col);
             if (left_pad) g_string_append(output, "\033[2K");
             g_string_append_len(output, result->str, result->len);
             lines_printed = rendered_h > 0 ? rendered_h : 1;
@@ -1910,7 +1824,7 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
                 guint index = lines_printed++;
                 const gchar *prev = index < lines->len ? g_ptr_array_index(lines, index) : NULL;
                 if (!same_position || !prev || strcmp(prev, line) != 0) {
-                    g_string_append_printf(output, "\033[%d;%dH\033[2K", row, next_frame_col);
+                    g_string_append_printf(output, "\033[%d;%dH\033[2K", row, presentation.col);
                     g_string_append_len(output, line, (newline ? newline : end) - line);
                 }
                 if (index < lines->len) g_ptr_array_index(lines, index) = line;
@@ -1939,8 +1853,8 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
             }
         }
 
-        next_frame_top_row = image_top_row;
-        next_frame_height = lines_printed > 0 ? lines_printed : 0;
+        presentation.top_row = image_top_row;
+        presentation.height = lines_printed > 0 ? lines_printed : 0;
 
         if (player->show_stats) {
             gint stats_row = VIDEO_PLAYER_STATS_ROW;
@@ -1978,13 +1892,126 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
         }
     } else {
         video_player_clear_text_cache(player);
-        next_frame_top_row = 1;
-        next_frame_height = rendered_h > 0 ? rendered_h : 1;
+        presentation.top_row = 1;
+        presentation.height = rendered_h > 0 ? rendered_h : 1;
         g_string_append_printf(output, "\033[H");
         g_string_append_len(output, result->str, result->len);
-        kitty_shm_written = frame->kitty_shm_name != NULL;
+        presentation.kitty_shm_written = frame->kitty_shm_name != NULL;
         g_string_append_printf(output, "\033[J");
     }
+
+    return presentation;
+}
+
+static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output_error) {
+    if (output_error)
+        *output_error = ERROR_NONE;
+    if (!player || !video_player_has_renderer(player) || !player->format_context ||
+        !player->codec_context) {
+        return FALSE;
+    }
+
+    /* Background ticks retain frames during recovery; checked actions report I/O errors. */
+    if (!output_error && !terminal_output_ready(g_get_monotonic_time()))
+        return !video_player_finalize_pending_eof_if_drained(player);
+
+    gint64 target_pts_ms = 0;
+    gboolean clock_started = video_player_get_target_pts_ms(player, &target_pts_ms);
+    VideoFrame *frame = NULL;
+    if (!clock_started) {
+        frame = video_player_queue_take_first(player);
+        video_player_debug_log(player, "render-first", frame ? frame->pts_ms : -1, 0, 0, 0);
+        if (!frame && video_player_finalize_pending_eof_if_drained(player)) {
+            return FALSE;
+        }
+    } else {
+        gint slow_level = video_player_get_slow_level(player);
+        gint64 max_late_ms = video_player_calc_late_window_ms(player, 2, 20);
+        frame = video_player_queue_take_for_playback(player, target_pts_ms, max_late_ms);
+        video_player_debug_log(player, "render-time", target_pts_ms, frame ? frame->pts_ms : -1,
+                               max_late_ms, slow_level);
+        if (!frame) {
+            gint64 next_pts_ms = 0;
+            gboolean have_next = video_player_queue_peek_pts_ms(player, &next_pts_ms);
+            video_player_debug_log(player, "render-wait", target_pts_ms,
+                                   have_next ? next_pts_ms : -1, video_player_calc_delay_ms(player),
+                                   0);
+            if (video_player_finalize_pending_eof_if_drained(player)) {
+                return FALSE;
+            }
+            return TRUE;
+        }
+    }
+    /* Frames already encoded before a slow write can exceed the new limit. */
+    gint budget = g_atomic_int_get(&player->ssh_video_pixels);
+    if (!frame || !frame->rendered || (budget > 0 && frame->kitty_direct_pixels > budget)) {
+        video_frame_destroy(frame);
+        if (video_player_finalize_pending_eof_if_drained(player)) {
+            return FALSE;
+        }
+        return TRUE;
+    }
+
+    if (!clock_started) {
+        gint64 now_us = g_get_monotonic_time();
+        g_mutex_lock(&player->state_mutex);
+        player->clock_start_us = now_us;
+        player->clock_start_pts_ms = frame->pts_ms;
+        player->clock_started = TRUE;
+        player->rewind_needs_resync = FALSE;
+        player->last_presented_pts_ms = G_MININT64;
+        g_mutex_unlock(&player->state_mutex);
+    }
+
+    GString *result = frame->rendered;
+    gint rendered_w = frame->rendered_width;
+    gint rendered_h = frame->rendered_height;
+    gboolean graphics_mode = (frame->pixel_mode != CHAFA_PIXEL_MODE_SYMBOLS);
+    VideoFramePresentation presentation = {
+        .col = 1,
+        .width = rendered_w,
+    };
+    video_player_debug_log(player, "render-frame", frame->pts_ms, rendered_w, rendered_h,
+                           graphics_mode ? 1 : 0);
+
+    gint64 io_start_us = g_get_monotonic_time();
+    gboolean output_success = output_error ? terminal_output_flush() : TRUE;
+    if (!player->render_output) {
+        player->render_output = g_string_sized_new(result->len + 512);
+    } else {
+        g_string_truncate(player->render_output, 0);
+    }
+    GString *output = player->render_output;
+    /* Kitty releases the old placement on the first chunk of a replacement. */
+    gboolean sync = frame->kitty_direct_image_id && !frame->kitty_shm_name;
+    gboolean swap = sync && player->kitty_back_image_id;
+    g_string_append(output, "\033\\");
+    if (swap && !player->kitty_back_visible) {
+        /* Choose after late frames have been dropped, so uploads never replace the visible ID. */
+        gchar *field = strstr(result->str, ",i=");
+        gchar *end = field ? strchr(field + 3, ',') : NULL;
+        if (!end) {
+            output_success = FALSE;
+            goto output_finished;
+        }
+        gssize offset = field + 3 - result->str;
+        gchar number[16];
+        g_snprintf(number, sizeof number, "%u", player->kitty_back_image_id);
+        g_string_erase(result, offset, end - field - 3);
+        g_string_insert(result, offset, number);
+    }
+    if (sync && !swap)
+        g_string_append(output, "\033[?2026h");
+    if (!frame->kitty_direct_image_id) {
+        output_success = video_player_clear_direct_kitty_image(player, FALSE) && output_success;
+    } else {
+        /* Keep ownership even if a later write is partial, so stop can clean up. */
+        player->kitty_direct_image_present = TRUE;
+    }
+    if (!output_success)
+        goto output_finished;
+    g_mutex_lock(&player->state_mutex);
+    presentation = video_player_append_frame_content(player, frame, output);
     g_mutex_unlock(&player->state_mutex);
 
 output_finished:;
@@ -2003,24 +2030,25 @@ output_finished:;
     }
     g_mutex_lock(&player->state_mutex);
     if (output_success) {
-        player->last_frame_top_row = next_frame_top_row;
-        player->last_frame_height = next_frame_height;
-        player->visible_frame_row = next_frame_top_row;
-        player->visible_frame_height = next_frame_height;
-        player->visible_frame_col = next_frame_col;
-        player->visible_frame_width = next_frame_width;
-    } else if (next_frame_top_row > 0 && next_frame_height > 0) {
+        player->last_frame_top_row = presentation.top_row;
+        player->last_frame_height = presentation.height;
+        player->visible_frame_row = presentation.top_row;
+        player->visible_frame_height = presentation.height;
+        player->visible_frame_col = presentation.col;
+        player->visible_frame_width = presentation.width;
+    } else if (presentation.top_row > 0 && presentation.height > 0) {
         /* Partial output can leave both the previous and attempted frame visible. */
         gboolean old_valid = player->last_frame_top_row > 0 && player->last_frame_height > 0;
-        gint bottom = next_frame_top_row + next_frame_height;
+        gint bottom = presentation.top_row + presentation.height;
         if (old_valid) bottom = MAX(bottom, player->last_frame_top_row + player->last_frame_height);
-        player->last_frame_top_row = old_valid ?
-            MIN(player->last_frame_top_row, next_frame_top_row) : next_frame_top_row;
+        player->last_frame_top_row = old_valid
+                                         ? MIN(player->last_frame_top_row, presentation.top_row)
+                                         : presentation.top_row;
         player->last_frame_height = bottom - player->last_frame_top_row;
     }
     if (!output_success) player->visible_frame_width = 0;
     g_mutex_unlock(&player->state_mutex);
-    if (output_success && kitty_shm_written) {
+    if (output_success && presentation.kitty_shm_written) {
         video_frame_mark_kitty_shm_submitted(frame);
     }
     gint64 io_end_us = g_get_monotonic_time();
