@@ -52,7 +52,7 @@ struct SwsContext *video_player_create_output_context(const AVCodecContext *code
     }
 
     enum AVPixelFormat src_pix_fmt = codec_context->pix_fmt;
-    gboolean src_range_extended = FALSE;
+    gboolean src_range_extended = codec_context->color_range == AVCOL_RANGE_JPEG;
     switch (src_pix_fmt) {
     case AV_PIX_FMT_YUVJ420P:
         src_pix_fmt = AV_PIX_FMT_YUV420P;
@@ -101,6 +101,27 @@ struct SwsContext *video_player_create_output_context(const AVCodecContext *code
     }
 
     return sws_context;
+}
+
+gboolean video_player_set_frame_color_range(struct SwsContext *context, const AVFrame *frame,
+                                            enum AVColorRange fallback_range) {
+    if (!context || !frame)
+        return context != NULL;
+    enum AVColorRange color_range =
+        frame->color_range == AVCOL_RANGE_UNSPECIFIED ? fallback_range : frame->color_range;
+
+    int *inv_table = NULL, *table = NULL;
+    int src_range = 0, dst_range = 0;
+    int brightness = 0, contrast = 0, saturation = 0;
+    if (sws_getColorspaceDetails(context, &inv_table, &src_range, &table, &dst_range, &brightness,
+                                 &contrast, &saturation) < 0)
+        return FALSE;
+
+    int frame_src_range = color_range == AVCOL_RANGE_JPEG;
+    if (src_range == frame_src_range)
+        return TRUE;
+    return sws_setColorspaceDetails(context, inv_table, frame_src_range, table, dst_range,
+                                    brightness, contrast, saturation) >= 0;
 }
 
 /* ───── RGBA buffer allocation ───── */

@@ -1538,8 +1538,11 @@ static gpointer video_player_worker_thread(gpointer user_data) {
         gint dst_stride[4] = {output_rowstride};
         AVFrame *src = player->decode_frame;
         gint64 convert_start_us = g_get_monotonic_time();
-        gint rows = sws_scale(conversion_context, (const guint8 *const *)src->data, src->linesize,
-                              0, src->height, dst, dst_stride);
+        gint rows = video_player_set_frame_color_range(conversion_context, src,
+                                                       player->codec_context->color_range)
+                        ? sws_scale(conversion_context, (const guint8 *const *)src->data,
+                                    src->linesize, 0, src->height, dst, dst_stride)
+                        : -1;
         video_player_debug_log(player, "worker-convert-time", pts_ms,
                                g_get_monotonic_time() - convert_start_us, 0, 0);
         if (rows != output_height) {
@@ -1558,13 +1561,16 @@ void video_player_start_decode_worker_for_test(VideoPlayer *player) {
 }
 
 static gboolean video_player_convert_kitty_source(DecodedFrame *frame, gboolean shm,
-                                                  struct SwsContext **context) {
+                                                  struct SwsContext **context,
+                                                  enum AVColorRange fallback_range) {
     AVFrame *src = frame->source;
     *context =
         sws_getCachedContext(*context, src->width, src->height, src->format, frame->width,
                              frame->height, frame->direct_rgb ? AV_PIX_FMT_RGB24 : AV_PIX_FMT_RGBA,
                              shm ? SWS_POINT : SWS_BILINEAR, NULL, NULL, NULL);
     if (!*context)
+        return FALSE;
+    if (!video_player_set_frame_color_range(*context, src, fallback_range))
         return FALSE;
     guint8 *dst[4] = {frame->pixels};
     gint stride[4] = {frame->rowstride};
@@ -1621,7 +1627,8 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
             }
         }
         if (decoded->source &&
-            !video_player_convert_kitty_source(decoded, try_kitty_shm, &direct_sws_context)) {
+            !video_player_convert_kitty_source(decoded, try_kitty_shm, &direct_sws_context,
+                                               player->codec_context->color_range)) {
             video_player_render_work_finished(player, decoded);
             continue;
         }
@@ -2622,10 +2629,18 @@ ErrorCode video_player_get_first_frame_at_scale(const gchar *filepath, gint max_
         goto cleanup;
     }
 
-    sws_context = video_player_create_sws_context(codec_context, out_w, out_h);
+#if LIBSWSCALE_VERSION_MAJOR >= 9
+    sws_context = sws_alloc_context();
+    if (sws_context)
+        sws_context->flags = SWS_BILINEAR;
+    rgba_frame->width = out_w;
+    rgba_frame->height = out_h;
+    rgba_frame->format = AV_PIX_FMT_RGBA;
+    rgba_frame->color_range = AVCOL_RANGE_JPEG;
     if (!sws_context) {
         goto cleanup;
     }
+#endif
 
     while (!frame_ready) {
         int read_result = av_read_frame(format_context, packet);
@@ -2646,11 +2661,28 @@ ErrorCode video_player_get_first_frame_at_scale(const gchar *filepath, gint max_
                     decode_frame->format != codec_context->pix_fmt) {
                     break;
                 }
+#if LIBSWSCALE_VERSION_MAJOR >= 9
+                if (sws_scale_frame(sws_context, rgba_frame, decode_frame) < 0)
+                    goto cleanup;
+#else
+                /* The first decoded frame may specify a range absent from the stream header. */
+                const AVCodecContext source = {
+                    .width = decode_frame->width,
+                    .height = decode_frame->height,
+                    .pix_fmt = decode_frame->format,
+                    .color_range = decode_frame->color_range == AVCOL_RANGE_UNSPECIFIED
+                                       ? codec_context->color_range
+                                       : decode_frame->color_range,
+                };
+                sws_context = video_player_create_sws_context(&source, out_w, out_h);
+                if (!sws_context)
+                    goto cleanup;
                 int rows = sws_scale(sws_context, (const uint8_t *const *)decode_frame->data,
                                      decode_frame->linesize, 0, codec_context->height,
                                      rgba_frame->data, rgba_frame->linesize);
                 if (rows != out_h)
                     goto cleanup;
+#endif
                 frame_ready = TRUE;
                 break;
             }
