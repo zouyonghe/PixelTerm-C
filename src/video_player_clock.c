@@ -57,6 +57,11 @@ gint64 video_player_current_position_ms(VideoPlayer *player) {
     gboolean is_playing = FALSE;
 
     g_mutex_lock(&player->state_mutex);
+    if (!player->is_playing && player->paused_pts_ms != G_MININT64) {
+        gint64 paused_ms = player->paused_pts_ms;
+        g_mutex_unlock(&player->state_mutex);
+        return MAX(paused_ms, 0);
+    }
     last_presented_pts_ms = player->last_presented_pts_ms;
     fallback_pts_ms = player->fallback_pts_ms;
     clock_started = player->clock_started;

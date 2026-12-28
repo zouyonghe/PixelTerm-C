@@ -25,6 +25,7 @@ def check(path, mode):
     output = bytearray()
     query = b'\x1b_Aa=q,i=1\x1b\\\x1b[c'
     replies = 0
+    resume = mode.startswith('resume-')
     opened_at = None
     actions = [(0.9, b' '), (1.2, b' '), (1.7, b'\x1b[C')] if mode == 'bel2' else []
     if mode == 'volume':
@@ -40,7 +41,7 @@ def check(path, mode):
                     output.extend(os.read(master, 16384))
                 if output.count(query) > replies:
                     replies += 1
-                    if mode in ('bel2', 'delayed', 'opus', 'volume', 'gap'):
+                    if resume or mode in ('bel2', 'delayed', 'opus', 'volume', 'gap'):
                         formats = b'opus' if mode == 'opus' else b'opus+s16le'
                         os.write(master, b'\x1b_Ai=1,v=1,d=play+capture,f=' + formats +
                                  b',r=48000,c=2,t=d+s;OK\x1b\\')
@@ -50,9 +51,12 @@ def check(path, mode):
                     opened_at = opened_at or time.monotonic()
                     if time.monotonic() - opened_at < 0.5:
                         assert b'\x1b_Aa=w,' not in output, 'audio played before its timestamp'
-                if actions and time.monotonic() - start > actions[0][0]:
+                if resume and opened_at is None and b'\x1b_Aa=w,' in output:
+                    opened_at = time.monotonic()
+                    actions = [(0.6, b' '), (0.9, b' ')]
+                if actions and time.monotonic() - (opened_at or start) > actions[0][0]:
                     os.write(master, actions.pop(0)[1])
-                if not exiting and time.monotonic() - start > 2.4:
+                if not exiting and time.monotonic() - start > (3.3 if resume else 2.4):
                     exiting = True
                     os.write(master, b'\x1b')
             while select.select([master], [], [], 0)[0]:
@@ -72,7 +76,15 @@ def check(path, mode):
             assert blocks >= 45, f'{mode} truncated: {blocks} audible blocks out of 60'
     else:
         assert not raw.exists(), 'opened server audio device'
-    if mode == 'gap':
+    if resume:
+        streams = output.split(b'\x1b_Aa=o,')[1:]
+        assert len(streams) == 2, mode
+        durations = []
+        for stream in streams:
+            chunks = re.findall(rb'\x1b_Aa=w,[^;]+;([^\x1b]+)\x1b\\', stream)
+            durations.append(sum(len(base64.b64decode(c)) for c in chunks) / 192000)
+        assert 1.1 < durations[1] < 1.75 and 1.8 < sum(durations) < 2.25, (mode, durations)
+    elif mode == 'gap':
         assert b'\x1b_Aa=w,' in output, 'video EOF cut off the delayed audio track'
     elif mode == 'delayed':
         assert b'\x1b_Aa=w,' in output
@@ -123,3 +135,9 @@ with tempfile.TemporaryDirectory() as tmp:
                         'sine=frequency=310:duration=0.6', '-fps_mode', 'vfr',
                         '-c:v', 'mpeg4', '-c:a', 'aac', source], check=True)
         check(directory, mode)
+    for fps in (1, 2, 30):
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i',
+                        f'color=size=96x64:rate={fps}:duration=2', '-f', 'lavfi', '-i',
+                        'sine=frequency=310:duration=2', '-c:v', 'mpeg4', '-c:a', 'aac', source],
+                       check=True)
+        check(directory, f'resume-{fps}')
