@@ -31,14 +31,14 @@ Before you begin, ensure you have the required dependencies installed:
 ```bash
 # Ubuntu/Debian
 sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev \
-    libavformat-dev libavcodec-dev libswscale-dev libavutil-dev \
+    libavformat-dev libavcodec-dev libswscale-dev libavutil-dev libswresample-dev libsdl2-dev \
     pkg-config build-essential
 
 # Optional (book support):
 sudo apt-get install libmupdf-dev
 
 # Arch Linux
-sudo pacman -S chafa glib2 gdk-pixbuf2 ffmpeg pkgconf base-devel
+sudo pacman -S chafa glib2 gdk-pixbuf2 ffmpeg sdl2-compat pkgconf base-devel
 
 # Optional (book support):
 sudo pacman -S mupdf

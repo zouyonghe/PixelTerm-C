@@ -171,12 +171,9 @@ guint32 kitty_graphics_allocate_image_id(void) {
     return 0;
 }
 
-GString *kitty_graphics_build_shm_command(const gchar *shm_name,
-                                          gint width,
-                                          gint height,
-                                          gint display_width_cells,
-                                          gint display_height_cells,
-                                          gsize payload_size) {
+static GString *build_video_shm_command(const gchar *shm_name, gint width, gint height,
+                                        gint display_width_cells, gint display_height_cells,
+                                        gsize payload_size, guint32 image_id) {
     if (!shm_name || shm_name[0] == '\0' || width <= 0 || height <= 0 ||
         display_width_cells <= 0 || display_height_cells <= 0 || payload_size == 0) {
         return NULL;
@@ -190,15 +187,18 @@ GString *kitty_graphics_build_shm_command(const gchar *shm_name,
     GString *command = g_string_new(NULL);
     g_string_printf(command,
                     // cppcheck-suppress unknownMacro
-                    "\033_Ga=T,f=32,s=%d,v=%d,t=s,S=%" G_GSIZE_FORMAT ",c=%d,r=%d,C=1,q=2;%s\033\\",
-                    width,
-                    height,
-                    payload_size,
-                    display_width_cells,
-                    display_height_cells,
-                    encoded_name);
+                    "\033_Ga=T,f=32,s=%d,v=%d,t=s,S=%" G_GSIZE_FORMAT ",c=%d,r=%d,C=1,", width,
+                    height, payload_size, display_width_cells, display_height_cells);
+    if (image_id)
+        g_string_append_printf(command, "i=%u,p=1,", image_id);
+    g_string_append_printf(command, "q=2;%s\033\\", encoded_name);
     g_free(encoded_name);
     return command;
+}
+
+GString *kitty_graphics_build_shm_command(const gchar *name, gint width, gint height, gint cols,
+                                          gint rows, gsize size) {
+    return build_video_shm_command(name, width, height, cols, rows, size, 0);
 }
 
 GString *kitty_graphics_build_animation_root_shm_command(const gchar *shm_name,
@@ -383,15 +383,9 @@ void kitty_graphics_shm_unlink(const gchar *shm_name) {
     }
 }
 
-static KittyGraphicsFrame *kitty_graphics_frame_new_shm_rgba_internal(const guint8 *pixels,
-                                                                      gint width,
-                                                                      gint height,
-                                                                      gint rowstride,
-                                                                      gint display_width_cells,
-                                                                      gint display_height_cells,
-                                                                      guint32 image_id,
-                                                                      gint delay_ms,
-                                                                      gboolean animation_frame) {
+static KittyGraphicsFrame *kitty_graphics_frame_new_shm_rgba_internal(
+    const guint8 *pixels, gint width, gint height, gint rowstride, gint display_width_cells,
+    gint display_height_cells, guint32 image_id, gint delay_ms, gboolean animation) {
     gsize required_rowstride = 0;
     if (!pixels || width <= 0 || height <= 0 || rowstride <= 0 ||
         !g_size_checked_mul(&required_rowstride, (gsize)width, (gsize)4) ||
@@ -476,14 +470,14 @@ static KittyGraphicsFrame *kitty_graphics_frame_new_shm_rgba_internal(const guin
     close(fd);
 
     GString *command = NULL;
-    if (animation_frame) {
+    if (animation && delay_ms > 0) {
         command = kitty_graphics_build_animation_frame_shm_command(shm_name,
                                                                    transfer_width,
                                                                    transfer_height,
                                                                    payload_size,
                                                                    image_id,
                                                                    delay_ms);
-    } else if (image_id != 0) {
+    } else if (animation) {
         command = kitty_graphics_build_animation_root_shm_command(shm_name,
                                                                   transfer_width,
                                                                   transfer_height,
@@ -492,12 +486,9 @@ static KittyGraphicsFrame *kitty_graphics_frame_new_shm_rgba_internal(const guin
                                                                   payload_size,
                                                                   image_id);
     } else {
-        command = kitty_graphics_build_shm_command(shm_name,
-                                                   transfer_width,
-                                                   transfer_height,
-                                                   display_width_cells,
-                                                   display_height_cells,
-                                                   payload_size);
+        command =
+            build_video_shm_command(shm_name, transfer_width, transfer_height, display_width_cells,
+                                    display_height_cells, payload_size, image_id);
     }
     if (!command) {
         kitty_graphics_shm_unlink(shm_name);
@@ -519,25 +510,16 @@ static KittyGraphicsFrame *kitty_graphics_frame_new_shm_rgba_internal(const guin
     return frame;
 }
 
-KittyGraphicsFrame *kitty_graphics_frame_new_shm_rgba(const guint8 *pixels,
-                                                       gint width,
-                                                       gint height,
-                                                       gint rowstride,
-                                                       gint display_width_cells,
-                                                       gint display_height_cells) {
-    return kitty_graphics_frame_new_shm_rgba_internal(pixels,
-                                                      width,
-                                                      height,
-                                                      rowstride,
-                                                      display_width_cells,
-                                                      display_height_cells,
-                                                      0,
-                                                      0,
-                                                      FALSE);
+KittyGraphicsFrame *kitty_graphics_frame_new_shm_rgba(const guint8 *pixels, gint width, gint height,
+                                                      gint rowstride, gint display_width_cells,
+                                                      gint display_height_cells, guint32 image_id) {
+    return kitty_graphics_frame_new_shm_rgba_internal(pixels, width, height, rowstride,
+                                                      display_width_cells, display_height_cells,
+                                                      image_id, 0, FALSE);
 }
 
-void kitty_graphics_get_direct_size(gint width, gint height, gint64 bound_width,
-                                    gint64 bound_height, gint *width_out, gint *height_out) {
+static void fit_video_pixels(gint width, gint height, gint64 bound_width, gint64 bound_height,
+                             gint max_pixels, gint *width_out, gint *height_out) {
     gdouble scale = 1.0;
     if (width <= 0 || height <= 0) {
         *width_out = *height_out = 0;
@@ -545,11 +527,23 @@ void kitty_graphics_get_direct_size(gint width, gint height, gint64 bound_width,
     }
     if (bound_width > 0) scale = MIN(scale, (gdouble)bound_width / width);
     if (bound_height > 0) scale = MIN(scale, (gdouble)bound_height / height);
-    scale = MIN(scale, sqrt((gdouble)KITTY_GRAPHICS_DIRECT_MAX_BYTES / (3.0 * width * height)));
+    scale = MIN(scale, sqrt(max_pixels / ((gdouble)width * height)));
     /* Dimensionless scale bound for extreme aspect ratios rounding up to one pixel. */
-    scale = MIN(scale, (KITTY_GRAPHICS_DIRECT_MAX_BYTES / 3.0) / MAX(width, height));
+    scale = MIN(scale, (gdouble)max_pixels / MAX(width, height));
     *width_out = MAX(1, (gint)(width * scale));
     *height_out = MAX(1, (gint)(height * scale));
+}
+
+void kitty_graphics_get_direct_size(gint width, gint height, gint64 bound_width,
+                                    gint64 bound_height, gint *width_out, gint *height_out) {
+    fit_video_pixels(width, height, bound_width, bound_height, KITTY_GRAPHICS_DIRECT_MAX_BYTES / 3,
+                     width_out, height_out);
+}
+
+void kitty_graphics_get_shm_size(gint width, gint height, gint64 bound_width, gint64 bound_height,
+                                 gint *width_out, gint *height_out) {
+    fit_video_pixels(width, height, bound_width, bound_height,
+                     KITTY_GRAPHICS_SHM_MAX_PAYLOAD_BYTES / 4, width_out, height_out);
 }
 
 static KittyGraphicsFrame *kitty_graphics_frame_new_direct(const guint8 *pixels,
@@ -663,15 +657,9 @@ KittyGraphicsFrame *kitty_graphics_animation_root_new_shm_rgba(const guint8 *pix
     if (image_id == 0) {
         return NULL;
     }
-    return kitty_graphics_frame_new_shm_rgba_internal(pixels,
-                                                      width,
-                                                      height,
-                                                      rowstride,
-                                                      display_width_cells,
-                                                      display_height_cells,
-                                                      image_id,
-                                                      0,
-                                                      FALSE);
+    return kitty_graphics_frame_new_shm_rgba_internal(pixels, width, height, rowstride,
+                                                      display_width_cells, display_height_cells,
+                                                      image_id, 0, TRUE);
 }
 
 KittyGraphicsFrame *kitty_graphics_animation_frame_new_shm_rgba(const guint8 *pixels,

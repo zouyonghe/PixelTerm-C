@@ -80,6 +80,8 @@ jobs:
             libavcodec-dev \
             libswscale-dev \
             libavutil-dev \
+            libswresample-dev \
+            libsdl2-dev \
             libmupdf-dev
 
       - name: Validate MuPDF pkg-config metadata
@@ -94,6 +96,9 @@ jobs:
       - name: Run tests
         run: |
           make EXTRA_CFLAGS=-Werror test
+
+      - name: Check local audio and SSH fallback in a pseudo-terminal
+        run: python3 tests/audio_smoke.py
 
       - name: Compare benchmarks against PR base
         if: github.event_name == 'pull_request'
@@ -133,6 +138,7 @@ jobs:
             libavcodec-dev \
             libswscale-dev \
             libavutil-dev \
+            libswresample-dev \
             libmupdf-dev
 
       - name: Run ${{ matrix.target }}
@@ -163,6 +169,7 @@ jobs:
             libavcodec-dev \
             libswscale-dev \
             libavutil-dev \
+            libswresample-dev \
             libmupdf-dev
 
       - name: Run coverage tests

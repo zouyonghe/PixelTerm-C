@@ -220,7 +220,8 @@ GString *output = chafa_canvas_print(canvas, term_info);
 - Python 3.9+ for repository maintenance and script-backed test checks
 - GDK-Pixbuf development libraries
 - GIO development libraries (glib)
-- FFmpeg development libraries (`libavformat`, `libavcodec`, `libswscale`, `libavutil`)
+- FFmpeg 5.1+ development libraries (`libavformat`, `libavcodec`, `libswscale`, `libavutil`, `libswresample`)
+- Optional SDL2 for local video audio. Run `python3 tests/audio_smoke.py` after building with SDL2 (Python 3.11+, `ffmpeg`, SDL disk driver). This exercises local output and emulates BEL2 clients without using speakers.
 - MuPDF development libraries for book support (optional)
 - `pkg-config`
 - Make or compatible build system

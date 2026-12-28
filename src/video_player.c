@@ -1,4 +1,24 @@
 #include "video_player.h"
+
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/avutil.h>
+#include <libavutil/frame.h>
+#include <libavutil/imgutils.h>
+#include <libavutil/log.h>
+#include <libavutil/pixdesc.h>
+#include <libavutil/pixfmt.h>
+#include <libavutil/time.h>
+#include <libswscale/swscale.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "kitty_graphics.h"
+#include "media_buffer.h"
+#include "process_env.h"
+#include "terminal_output.h"
+#include "video_audio.h"
 #include "video_player_clock_internal.h"
 #include "video_player_debug_internal.h"
 #include "video_player_decode_internal.h"
@@ -6,25 +26,6 @@
 #include "video_player_playback_internal.h"
 #include "video_player_queue_internal.h"
 #include "video_player_seek_internal.h"
-#include "kitty_graphics.h"
-#include "terminal_output.h"
-#include "media_buffer.h"
-#include "process_env.h"
-
-#include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
-#include <libavutil/imgutils.h>
-#include <libavutil/log.h>
-#include <libavutil/avutil.h>
-#include <libavutil/frame.h>
-#include <libavutil/pixfmt.h>
-#include <libavutil/pixdesc.h>
-#include <libavutil/time.h>
-#include <libswscale/swscale.h>
-
-#include <stdarg.h>
-#include <stdlib.h>
-#include <string.h>
 
 static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output_error);
 static gint video_player_live_instances = 0;
@@ -81,11 +82,12 @@ static gboolean video_player_can_use_direct_kitty(const RendererConfig *config) 
 
 static gboolean video_player_prepare_direct_kitty_image(VideoPlayer *player) {
     if (!terminal_output_flush()) return FALSE;
-    if (player->kitty_direct_image_id || player->kitty_shm_enabled ||
-        player->kitty_transfer == KITTY_TRANSFER_SHM)
+    if (player->kitty_direct_image_id)
         return TRUE;
     RendererConfig config = video_player_render_worker_config(player);
-    if (video_player_can_use_direct_kitty(&config)) {
+    if (player->kitty_shm_enabled ? video_player_unadjusted_kitty(&config)
+                                  : player->kitty_transfer != KITTY_TRANSFER_SHM &&
+                                        video_player_can_use_direct_kitty(&config)) {
         clearerr(stdout);
         player->kitty_direct_image_id = kitty_graphics_allocate_image_id();
     }
@@ -376,6 +378,7 @@ VideoPlayer *video_player_new(const RenderProfile *profile) {
 
     player->is_playing = FALSE;
     player->has_video = FALSE;
+    player->volume_percent = 100;
     player->draining = FALSE;
     player->eof_ended = FALSE;
     player->frame_delay_ms = 33;
@@ -1072,6 +1075,7 @@ static void video_player_stop_worker_internal(VideoPlayer *player, gboolean clea
     if (!player) {
         return;
     }
+    video_audio_stop(player);
     video_player_request_worker_stop(player);
     if (player->worker_thread) {
         g_thread_join(player->worker_thread);
@@ -1112,6 +1116,7 @@ static ErrorCode video_player_resume_playback_loop(VideoPlayer *player) {
         return video_player_report_output_failure();
     }
     video_player_start_worker(player);
+    video_audio_start(player);
     ErrorCode output_error = ERROR_NONE;
     video_player_render_frame(player, &output_error);
     if (output_error != ERROR_NONE) {
@@ -1203,7 +1208,8 @@ static gboolean video_player_target_size(VideoPlayer *player, gint *width, gint 
     /* Keep compressed decode and Kitty scaling on separate workers. */
     gboolean shm = player->kitty_shm_enabled && video_player_unadjusted_kitty(&config);
     gboolean raw = player->codec_context->codec_id == AV_CODEC_ID_RAWVIDEO;
-    gboolean parallel = !raw && player->source_pixel_format == AV_PIX_FMT_YUV420P;
+    gboolean parallel = !raw && (player->source_pixel_format == AV_PIX_FMT_YUV420P ||
+                                 player->source_pixel_format == AV_PIX_FMT_YUVJ420P);
     if (!layout.valid || (shm && !parallel))
         return FALSE;
 
@@ -1218,8 +1224,7 @@ static gboolean video_player_target_size(VideoPlayer *player, gint *width, gint 
     gint64 max_width = (gint64)cols * cw, max_height = (gint64)rows * ch;
     if (shm) {
         *defer = TRUE;
-        *width = MIN(*width, max_width);
-        *height = MIN(*height, max_height);
+        kitty_graphics_get_shm_size(*width, *height, max_width, max_height, width, height);
         return TRUE;
     }
     if (player->kitty_direct_image_id && player->kitty_transfer != KITTY_TRANSFER_SHM &&
@@ -1541,13 +1546,11 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
         if (try_kitty_shm && renderer_setup_canvas(renderer, player->video_width,
                                                    player->video_height) == ERROR_NONE) {
             renderer_get_rendered_dimensions(renderer, &rendered_w, &rendered_h);
-            KittyGraphicsFrame *kitty_frame = kitty_graphics_frame_new_shm_rgba(decoded->pixels,
-                                                                               decoded->width,
-                                                                               decoded->height,
-                                                                               decoded->rowstride,
-                                                                               rendered_w,
-                                                                               rendered_h);
+            KittyGraphicsFrame *kitty_frame = kitty_graphics_frame_new_shm_rgba(
+                decoded->pixels, decoded->width, decoded->height, decoded->rowstride, rendered_w,
+                rendered_h, player->kitty_direct_image_id);
             if (kitty_frame) {
+                kitty_direct_image_id = player->kitty_direct_image_id;
                 rendered = kitty_frame->command;
                 kitty_shm_name = kitty_frame->shm_name;
                 kitty_frame->command = NULL;
@@ -1710,6 +1713,10 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
     }
     GString *output = player->render_output;
     g_string_append(output, "\033\\");
+    /* Kitty releases the old placement on the first chunk of a replacement. */
+    gboolean sync = frame->kitty_direct_image_id && !frame->kitty_shm_name;
+    if (sync)
+        g_string_append(output, "\033[?2026h");
     if (!frame->kitty_direct_image_id) {
         output_success = video_player_clear_direct_kitty_image(player, FALSE) && output_success;
     } else {
@@ -1866,7 +1873,11 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
 
 output_finished:;
     if (output_success) {
+        if (sync)
+            g_string_append(output, "\033[?2026l");
         output_success = terminal_output_write(output->str, output->len);
+        if (!output_success && sync)
+            terminal_output_defer("\033\\\033[?2026l", TERMINAL_OUTPUT_RESTORE);
     }
     g_mutex_lock(&player->state_mutex);
     if (output_success) {
@@ -2044,6 +2055,8 @@ ErrorCode video_player_load(VideoPlayer *player, const gchar *filepath) {
     gchar *loaded_filepath = g_strdup(filepath);
     g_mutex_lock(&player->state_mutex);
     player->filepath = loaded_filepath;
+    player->has_audio =
+        av_find_best_stream(format_context, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0) >= 0;
     player->has_video = TRUE;
     player->draining = FALSE;
     g_mutex_unlock(&player->state_mutex);

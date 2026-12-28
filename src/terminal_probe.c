@@ -145,9 +145,8 @@ static void terminal_probe_keep_input(const char *bytes, gsize length) {
 }
 
 static gboolean terminal_probe_is_reply_prefix(const char *sequence) {
-    return g_str_has_prefix(sequence, "\033[?") ||
-           g_str_has_prefix(sequence, "\033P>|") ||
-           g_str_has_prefix(sequence, "\033_G");
+    return g_str_has_prefix(sequence, "\033[?") || g_str_has_prefix(sequence, "\033P>|") ||
+           g_str_has_prefix(sequence, "\033_A") || g_str_has_prefix(sequence, "\033_G");
 }
 
 static gboolean terminal_probe_sequence_complete(const char *sequence, gsize length) {

@@ -191,8 +191,8 @@ static void test_non_tty_cleanup_preserves_original_mode(void) {
     g_assert_cmpint(terminal.state.c_cc[VMIN], ==, 1);
 }
 
-static void test_kitty_shm_playback_skips_direct_allocation(void) {
-    AllocationTerminal terminal = {.next_id = 123};
+static void test_kitty_shm_playback_without_reservation(void) {
+    AllocationTerminal terminal = {.next_id = 123, .mode = 7};
     terminal_probe_set_transport_hooks_for_test(&allocation_hooks, &terminal);
     pixelterm_env_unset_for_test("TMUX");
     pixelterm_env_unset_for_test("STY");
@@ -207,6 +207,7 @@ static void test_kitty_shm_playback_skips_direct_allocation(void) {
     g_assert_cmpint(saved, >=, 0);
     g_assert_cmpint(dup2(fileno(capture), STDOUT_FILENO), >=, 0);
     g_assert_cmpint(video_player_play(player), ==, ERROR_NONE);
+    guint32 image_id = player->kitty_direct_image_id;
     video_player_stop(player);
     video_player_destroy(player);
     fflush(stdout);
@@ -215,7 +216,8 @@ static void test_kitty_shm_playback_skips_direct_allocation(void) {
     fclose(capture);
     terminal_probe_reset_transport_hooks_for_test();
     pixelterm_env_reset_for_test();
-    g_assert_cmpuint(terminal.request_number, ==, 0);
+    g_assert_cmpuint(terminal.request_number, !=, 0);
+    g_assert_cmpuint(image_id, ==, 0);
 }
 
 static void test_kitty_failed_allocation_cleanup_recovers(void) {
@@ -263,11 +265,13 @@ static void test_kitty_player_uses_and_releases_terminal_reservation(gconstpoint
     terminal_probe_set_transport_hooks_for_test(&allocation_hooks, &terminal);
     pixelterm_env_unset_for_test("TMUX");
     pixelterm_env_unset_for_test("STY");
-    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_KITTY, 4, KITTY_TRANSFER_DIRECT);
+    gboolean shm = GPOINTER_TO_INT(data) == 2;
+    VideoPlayer *player = fixture_video_player_new(
+        RENDER_PROTOCOL_KITTY, 4, shm ? KITTY_TRANSFER_SHM : KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
     g_assert_cmpuint(player->kitty_direct_image_id, ==, 0);
     g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
-    if (GPOINTER_TO_INT(data)) {
+    if (GPOINTER_TO_INT(data) == 1) {
         player->renderer->config.profile.protocol = RENDER_PROTOCOL_AUTO;
         ChafaCanvasConfig *canvas_config = chafa_canvas_config_copy(player->renderer->canvas_config);
         chafa_canvas_config_set_pixel_mode(canvas_config, CHAFA_PIXEL_MODE_KITTY);
@@ -334,10 +338,10 @@ static void test_kitty_player_uses_and_releases_terminal_reservation(gconstpoint
     g_assert_cmpuint(stopped_id, ==, 0);
     g_assert_cmpuint(padding_written, ==, sizeof(padding));
     g_assert_true(presented);
-    const gchar *frame = strstr(output, "\033_Ga=T,f=24,");
+    const gchar *frame = strstr(output, shm ? "\033_Ga=T,f=32," : "\033_Ga=T,f=24,");
     g_assert_nonnull(frame);
     const gchar *control_end = strchr(frame, ';');
-    const gchar *frame_id = strstr(frame, ",i=123,");
+    const gchar *frame_id = strstr(frame, shm ? ",i=123,p=1," : ",i=123,");
     g_assert_nonnull(control_end);
     g_assert_nonnull(frame_id);
     g_assert_true(frame_id < control_end);
@@ -509,6 +513,10 @@ static void test_kitty_animation_direct_padding_and_validation(void) {
 
 static void test_kitty_direct_size_preserves_aspect_and_budget(void) {
     gint width = 0, height = 0;
+    kitty_graphics_get_shm_size(3840, 2160, 2940, 1680, &width, &height);
+    g_assert_cmpint(width, >=, 1920);
+    g_assert_cmpint(ABS(width * 9 - height * 16), <=, 16);
+    g_assert_cmpint(width * height * 4, <=, 8 * 1024 * 1024);
     kitty_graphics_get_direct_size(120, 1000, 100, 100, &width, &height);
     g_assert_cmpint(width, ==, 12);
     g_assert_cmpint(height, ==, 100);
@@ -627,7 +635,8 @@ static void test_kitty_graphics_scaled_shm_pixels(void) {
     guint8 *storage = g_malloc((gsize)stride * height + 1);
     guint8 *pixels = storage + 1;
     for (gint j = 0; j < stride * height - 1; j++) pixels[j] = (guint8)(j * 17);
-    KittyGraphicsFrame *frame = kitty_graphics_frame_new_shm_rgba(pixels, width, height, stride, 1, 1);
+    KittyGraphicsFrame *frame =
+        kitty_graphics_frame_new_shm_rgba(pixels, width, height, stride, 1, 1, 0);
     if (!frame) {
         g_free(storage);
         g_test_skip("native Kitty SHM unavailable");
@@ -690,23 +699,13 @@ static void test_kitty_graphics_shm_is_disabled_on_android(void) {
 static void test_kitty_graphics_frame_rejects_rowstride_overflow(void) {
     guint8 pixel = 0;
 
-    g_assert_null(kitty_graphics_frame_new_shm_rgba(&pixel,
-                                                    G_MAXINT,
-                                                    1,
-                                                    G_MAXINT,
-                                                    1,
-                                                    1));
+    g_assert_null(kitty_graphics_frame_new_shm_rgba(&pixel, G_MAXINT, 1, G_MAXINT, 1, 1, 0));
 }
 
 static void test_kitty_graphics_frame_rejects_large_payload(void) {
     guint8 pixel[4] = {0, 0, 0, 255};
 
-    g_assert_null(kitty_graphics_frame_new_shm_rgba(pixel,
-                                                    4097,
-                                                    512,
-                                                    4097 * 4,
-                                                    4097,
-                                                    512));
+    g_assert_null(kitty_graphics_frame_new_shm_rgba(pixel, 4097, 512, 4097 * 4, 4097, 512, 0));
 }
 
 void register_kitty_graphics_tests(void) {
@@ -719,8 +718,13 @@ void register_kitty_graphics_tests(void) {
     g_test_add_func("/kitty_graphics/allocation/outer_restore_replaces_raw_snapshot", test_outer_restore_replaces_pending_raw_snapshot);
     g_test_add_func("/kitty_graphics/allocation/non_tty_cleanup_preserves_original", test_non_tty_cleanup_preserves_original_mode);
     g_test_add_func("/kitty_graphics/allocation/failed_cleanup_recovers", test_kitty_failed_allocation_cleanup_recovers);
-    g_test_add_func("/kitty_graphics/allocation/shm_skips_direct", test_kitty_shm_playback_skips_direct_allocation);
+    g_test_add_func("/kitty_graphics/allocation/shm_without_reservation",
+                    test_kitty_shm_playback_without_reservation);
     g_test_add_data_func("/kitty_graphics/allocation/player_lifecycle", NULL, test_kitty_player_uses_and_releases_terminal_reservation);
+#ifndef __ANDROID__
+    g_test_add_data_func("/kitty_graphics/allocation/shm_lifecycle", GINT_TO_POINTER(2),
+                         test_kitty_player_uses_and_releases_terminal_reservation);
+#endif
     g_test_add_data_func("/kitty_graphics/allocation/effective_kitty_lifecycle", GINT_TO_POINTER(1), test_kitty_player_uses_and_releases_terminal_reservation);
     g_test_add_func("/kitty_graphics/direct_rgb/aspect_and_budget",
                     test_kitty_direct_size_preserves_aspect_and_budget);

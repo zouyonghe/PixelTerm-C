@@ -75,7 +75,7 @@ pixelterm --help
 | 種類 | 主な形式 | 備考 |
 | --- | --- | --- |
 | 画像 | JPEG, PNG, GIF, BMP, WebP, TIFF | GIF アニメーションにも対応 |
-| 動画 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | 映像のみ、音声なし |
+| 動画 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | ローカル音声には SDL2 が必要。SSH では対応クライアントで BEL2 を使用 |
 | 電子書籍 | PDF, EPUB, CBZ | MuPDF 対応ビルドが必要 |
 
 描画プロトコルは自動で選択されます。テキスト表示を試すには `pixelterm --protocol text photo.jpg` を実行してください。
@@ -100,7 +100,7 @@ cp -n config.example.ini "$config_dir/config.ini"
 <summary>Ubuntu / Debian</summary>
 
 ```bash
-sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev pkg-config build-essential
+sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev libswresample-dev libsdl2-dev pkg-config build-essential
 # 電子書籍を読む場合
 sudo apt-get install libmupdf-dev
 ```
@@ -111,7 +111,7 @@ sudo apt-get install libmupdf-dev
 <summary>Arch Linux</summary>
 
 ```bash
-sudo pacman -S chafa glib2 gdk-pixbuf2 ffmpeg pkgconf base-devel
+sudo pacman -S chafa glib2 gdk-pixbuf2 ffmpeg sdl2-compat pkgconf base-devel
 # 電子書籍を読む場合
 sudo pacman -S mupdf
 ```
@@ -122,7 +122,7 @@ sudo pacman -S mupdf
 <summary>macOS · Homebrew</summary>
 
 ```bash
-brew install chafa glib gdk-pixbuf ffmpeg pkg-config
+brew install chafa glib gdk-pixbuf ffmpeg sdl2 pkg-config
 # 電子書籍を読む場合
 brew install mupdf
 ```

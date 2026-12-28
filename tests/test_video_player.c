@@ -1977,6 +1977,12 @@ static void test_kitty_queues_compressed_source(gconstpointer data) {
     pixelterm_env_unset_for_test("STY");
     player->kitty_shm_enabled = shm;
     player->kitty_direct_image_id = shm ? 0 : 42;
+    if (shm) {
+        gint format = player->source_pixel_format;
+        player->source_pixel_format = AV_PIX_FMT_YUVJ420P;
+        g_assert_true(video_player_defers_conversion_for_test(player, 3840, 2160));
+        player->source_pixel_format = format;
+    }
     video_player_start_decode_worker_for_test(player);
     DecodedFrame *frame = NULL;
     gint64 deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
@@ -2005,7 +2011,7 @@ static void test_kitty_renders_compressed_source(gconstpointer data) {
     pixelterm_env_unset_for_test("TMUX");
     pixelterm_env_unset_for_test("STY");
     player->kitty_shm_enabled = shm;
-    player->kitty_direct_image_id = shm ? 0 : 42;
+    player->kitty_direct_image_id = 42;
     video_player_start_worker_for_test(player);
     VideoFrame *frame = NULL;
     gint64 deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
@@ -2020,10 +2026,11 @@ static void test_kitty_renders_compressed_source(gconstpointer data) {
     g_assert_nonnull(frame);
     g_assert_nonnull(frame->rendered);
     g_assert_cmpint(frame->pixel_mode, ==, CHAFA_PIXEL_MODE_KITTY);
-    g_assert_cmpuint(frame->kitty_direct_image_id, ==, shm ? 0 : 42);
-    if (shm)
+    g_assert_cmpuint(frame->kitty_direct_image_id, ==, 42);
+    if (shm) {
         g_assert_nonnull(frame->kitty_shm_name);
-    else
+        g_assert_nonnull(strstr(frame->rendered->str, ",i=42,p=1,"));
+    } else
         g_assert_null(frame->kitty_shm_name);
     video_frame_destroy(frame);
     video_player_destroy(player);
@@ -3523,6 +3530,14 @@ static void test_direct_kitty_image_is_replaced_and_cleaned_up(void) {
     g_assert_cmpuint(g_strv_length(parts) - 1, ==, 3);
     g_strfreev(parts);
     g_free(image_header);
+    parts = g_strsplit(output, "\033[?2026h", -1);
+    g_assert_cmpuint(g_strv_length(parts), ==, 4);
+    for (gint i = 1; i <= 3; i++) {
+        const gchar *image = strstr(parts[i], "\033_Ga=T,");
+        g_assert_nonnull(image);
+        g_assert_nonnull(strstr(image, "\033[?2026l"));
+    }
+    g_strfreev(parts);
 }
 
 static void test_direct_kitty_worker_respects_transfer_mode(gconstpointer data) {

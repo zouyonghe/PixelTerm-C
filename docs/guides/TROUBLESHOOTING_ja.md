@@ -61,7 +61,9 @@ xattr -dr com.apple.quarantine /usr/local/bin/pixelterm
 
 ## 動画再生で音が出ない
 
-現在の動画再生は映像のみで、音声出力はサポートしていません。
+ローカル再生には音声トラック、SDL2 対応ビルド、利用可能な出力デバイスが必要です。ビルド後に SDL2 を導入した場合は `make clean`、`make` の順に実行してください。
+
+`SSH_CONNECTION`、`SSH_CLIENT`、`SSH_TTY` のいずれかが設定されている場合、サーバーの音声出力は使いません。クライアントが [BEL2](https://github.com/visionik/bel2) の問い合わせに応答し、48 kHz ステレオ `s16le` のインライン転送に対応している場合のみ音声を再生します。
 
 ## パスの扱いが想定と違う
 

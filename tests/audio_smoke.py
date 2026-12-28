@@ -1,0 +1,101 @@
+"""After make: python3 tests/audio_smoke.py (Python 3.11+, SDL2, ffmpeg)."""
+import base64
+import os
+from pathlib import Path
+import pty
+import re
+import select
+import subprocess
+import tempfile
+import termios
+import time
+
+
+def check(path, mode):
+    raw = path / (mode + '.raw')
+    env = dict(os.environ, TERM='xterm-256color', SDL_AUDIODRIVER='disk',
+               SDL_DISKAUDIOFILE=str(raw))
+    for key in ('SSH_CLIENT', 'SSH_CONNECTION', 'SSH_TTY'):
+        env.pop(key, None)
+    if mode != 'local':
+        env['SSH_TTY'] = '/dev/pts/1'
+    master, slave = pty.openpty()
+    termios.tcsetwinsize(slave, (24, 80))
+    output = bytearray()
+    query = b'\x1b_Aa=q,i=1\x1b\\\x1b[c'
+    replies = 0
+    opened_at = None
+    actions = [(0.9, b' '), (1.2, b' '), (1.7, b'\x1b[C')] if mode == 'bel2' else []
+    if mode == 'volume':
+        actions = [(0.6, b'\x1b[6~' * 21), (1.0, b'\x1b[5~' * 21),
+                   (1.4, b'm'), (1.9, b'M')]
+    with subprocess.Popen(['bin/pixelterm', '--protocol', 'text', path / 'test.mp4'],
+                          stdin=slave, stdout=slave, stderr=slave, env=env) as proc:
+        try:
+            start = time.monotonic()
+            exiting = False
+            while time.monotonic() - start < 5 and proc.poll() is None:
+                if select.select([master], [], [], 0.05)[0]:
+                    output.extend(os.read(master, 16384))
+                if output.count(query) > replies:
+                    replies += 1
+                    if mode in ('bel2', 'delayed', 'opus', 'volume'):
+                        formats = b'opus' if mode == 'opus' else b'opus+s16le'
+                        os.write(master, b'\x1b_Ai=1,v=1,d=play+capture,f=' + formats +
+                                 b',r=48000,c=2,t=d+s;OK\x1b\\')
+                    if mode != 'timeout':
+                        os.write(master, b'\x1b[?1;2c')
+                if mode == 'delayed' and b'\x1b_Aa=o,' in output:
+                    opened_at = opened_at or time.monotonic()
+                    if time.monotonic() - opened_at < 0.5:
+                        assert b'\x1b_Aa=w,' not in output, 'audio played before its timestamp'
+                if actions and time.monotonic() - start > actions[0][0]:
+                    os.write(master, actions.pop(0)[1])
+                if not exiting and time.monotonic() - start > 2.4:
+                    exiting = True
+                    os.write(master, b'\x1b')
+            while select.select([master], [], [], 0)[0]:
+                output.extend(os.read(master, 16384))
+            assert proc.poll() == 0, output[-150:]
+        finally:
+            proc.kill()
+            os.close(slave)
+            os.close(master)
+    assert bool(replies) == (mode != 'local'), mode
+    if mode == 'local':
+        assert raw.exists() and any(raw.read_bytes()), 'missing local PCM'
+    else:
+        assert not raw.exists(), 'opened server audio device'
+    if mode == 'delayed':
+        assert b'\x1b_Aa=w,' in output
+    elif mode == 'volume':
+        chunks = re.findall(rb'\x1b_Aa=w,[^;]+;([^\x1b]+)\x1b\\', output)
+        audible = [any(base64.b64decode(chunk)) for chunk in chunks]
+        assert audible and audible[0] and audible[-1] and audible.count(False) > 10, 'volume keys'
+        assert sum(a and not b for a, b in zip(audible, audible[1:])) == 2, 'mute toggle'
+    elif mode == 'bel2':
+        assert output.count(b'\x1b_Aa=o,') == output.count(b'\x1b_Aa=x,') == 3
+        for stream in output.split(b'\x1b_Aa=o,')[1:]:
+            before_close, after_close = stream.split(b'\x1b_Aa=x,')
+            assert b'\x1b_Aa=w,' in before_close and b'\x1b_Aa=w,' not in after_close
+        chunks = re.findall(rb'\x1b_Aa=w,[^;]+;([^\x1b]+)\x1b\\', output)
+        assert chunks and max(map(len, chunks)) <= 4096
+        pcm = b''.join(base64.b64decode(chunk, validate=True) for chunk in chunks)
+        assert len(pcm) > 48000 and any(pcm)
+    else:
+        assert b'\x1b_Aa=o,' not in output and b'\x1b_Aa=w,' not in output
+    print(mode, 'OK')
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    directory = Path(tmp)
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=size=96x64',
+                    '-f', 'lavfi', '-i', 'sine=frequency=310', '-t', '10', '-c:v', 'mpeg4',
+                    '-c:a', 'aac', directory / 'test.mp4'], check=True)
+    for case in ('volume', 'local', 'unsupported', 'timeout', 'opus', 'bel2'):
+        check(directory, case)
+    source = directory / 'test.mp4'
+    original = source.rename(directory / 'original.mp4')
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', original, '-itsoffset', '1',
+                    '-i', original, '-map', '0:v', '-map', '1:a', '-c', 'copy', source], check=True)
+    check(directory, 'delayed')

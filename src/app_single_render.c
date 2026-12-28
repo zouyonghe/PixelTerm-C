@@ -63,11 +63,11 @@ GdkPixbuf *app_get_zoom_source(PixelTermApp *app, const char *filepath) {
 }
 
 static void app_print_video_footer(PixelTermApp *app) {
-    const HelpSegment segments[] = {
-        {"←/→", "Seek"}, {"Space", "Pause/Play"}, {"F", "FPS"}, {"P", "Protocol"},
-        {"+/-", "Scale"}, {"Enter", "Preview"}, {"TAB", "Toggle"},
-        {"?", "Help"}, {"r", "Delete"}, {"~", "Zen"}, {"ESC", "Exit"}
-    };
+    const HelpSegment segments[] = {{"←/→", "Seek"},   {"Space", "Pause/Play"}, {"F", "FPS"},
+                                    {"P", "Protocol"}, {"PgUp/PgDn", "Volume"}, {"M", "Mute"},
+                                    {"+/-", "Scale"},  {"Enter", "Preview"},    {"TAB", "Toggle"},
+                                    {"?", "Help"},     {"r", "Delete"},         {"~", "Zen"},
+                                    {"ESC", "Exit"}};
     terminal_output_printf("\033[%d;1H\033[2K", app->term_height);
     ui_print_centered_help_line(app->term_height, app->term_width, segments, G_N_ELEMENTS(segments));
 }
@@ -117,6 +117,12 @@ ErrorCode app_update_video_progress(PixelTermApp *app) {
                     terminal_output_putc('-');
                 terminal_output_printf("\033[0m]");
             }
+        }
+        if (app->video_player->has_audio && line->len + 10 < (gsize)app->term_width) {
+            if (app->video_player->muted)
+                g_string_append(line, "  Muted");
+            else
+                g_string_append_printf(line, "  Vol %d%%", app->video_player->volume_percent);
         }
         g_string_truncate(line, MIN(line->len, (gsize)app->term_width - 1));
         gint time_column = (app->term_width - (gint)line->len) / 2 + 1;

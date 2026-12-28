@@ -62,6 +62,10 @@ typedef struct {
     gboolean smooth_valid;
     guint timer_id;
     gchar *filepath;
+    struct VideoAudio *audio; /* Owned by the main context. */
+    gboolean has_audio;
+    gint volume_percent; /* Main context; survives pause and seek. */
+    gboolean muted;
     gint max_queue_size;
     gint playback_generation;
     guint render_layout_generation;
