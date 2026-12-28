@@ -2058,6 +2058,10 @@ ErrorCode video_player_load(VideoPlayer *player, const gchar *filepath) {
     player->filepath = loaded_filepath;
     player->has_audio =
         av_find_best_stream(format_context, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0) >= 0;
+    gint64 start_us = format_context->start_time == AV_NOPTS_VALUE ? 0 : format_context->start_time;
+    player->media_end_ms = format_context->duration > 0
+                               ? av_sat_add64(start_us, format_context->duration) / 1000
+                               : G_MININT64;
     player->has_video = TRUE;
     player->draining = FALSE;
     g_mutex_unlock(&player->state_mutex);

@@ -15,7 +15,7 @@ def check(path, mode):
     raw = path / (mode + '.raw')
     env = dict(os.environ, TERM='xterm-256color', SDL_AUDIODRIVER='disk',
                SDL_DISKAUDIOFILE=str(raw))
-    for key in ('SSH_CLIENT', 'SSH_CONNECTION', 'SSH_TTY'):
+    for key in ('SSH_CLIENT', 'SSH_CONNECTION', 'SSH_TTY', 'TMUX', 'STY'):
         env.pop(key, None)
     if mode != 'local':
         env['SSH_TTY'] = '/dev/pts/1'
@@ -39,7 +39,7 @@ def check(path, mode):
                     output.extend(os.read(master, 16384))
                 if output.count(query) > replies:
                     replies += 1
-                    if mode in ('bel2', 'delayed', 'opus', 'volume'):
+                    if mode in ('bel2', 'delayed', 'opus', 'volume', 'gap'):
                         formats = b'opus' if mode == 'opus' else b'opus+s16le'
                         os.write(master, b'\x1b_Ai=1,v=1,d=play+capture,f=' + formats +
                                  b',r=48000,c=2,t=d+s;OK\x1b\\')
@@ -66,7 +66,9 @@ def check(path, mode):
         assert raw.exists() and any(raw.read_bytes()), 'missing local PCM'
     else:
         assert not raw.exists(), 'opened server audio device'
-    if mode == 'delayed':
+    if mode == 'gap':
+        assert b'\x1b_Aa=w,' in output, 'video EOF cut off the delayed audio track'
+    elif mode == 'delayed':
         assert b'\x1b_Aa=w,' in output
     elif mode == 'volume':
         chunks = re.findall(rb'\x1b_Aa=w,[^;]+;([^\x1b]+)\x1b\\', output)
@@ -101,3 +103,9 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', original, '-itsoffset', '1',
                     '-i', original, '-map', '0:v', '-map', '1:a', '-c', 'copy', source], check=True)
     check(directory, 'delayed')
+    # One second of video frames spans two seconds. Audio starts inside the last half second.
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i',
+                    'color=size=96x64:rate=30:duration=1', '-itsoffset', '1.5', '-f', 'lavfi',
+                    '-i', 'sine=frequency=310:duration=0.5', '-vf', r'setpts=PTS+gte(N\,15)/TB',
+                    '-fps_mode', 'vfr', '-c:v', 'mpeg4', '-c:a', 'aac', source], check=True)
+    check(directory, 'gap')

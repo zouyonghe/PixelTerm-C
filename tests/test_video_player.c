@@ -958,6 +958,21 @@ static void test_frame_delay_from_rate_bounds(void) {
     g_assert_cmpint(video_player_frame_delay_from_rate(1, G_MAXINT), ==, G_MAXINT);
 }
 
+static void test_audio_clock_preserves_variable_frame_intervals(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
+    player->has_audio = TRUE;
+    player->media_end_ms = 20000;
+    g_assert_cmpint(video_player_smooth_pts_ms(player, 467, 33), ==, 467);
+    g_assert_cmpint(video_player_smooth_pts_ms(player, 1500, 33), ==, 1500);
+    g_assert_cmpint(video_player_smooth_pts_ms(player, 1505, 33), ==, 1505);
+    g_assert_cmpint(video_player_smooth_pts_ms(player, G_MAXINT64, 33), ==, 1571);
+    g_assert_cmpint(video_player_smooth_pts_ms(player, 19000, 33), ==, 19000);
+    player->media_end_ms = G_MININT64;
+    g_assert_cmpint(video_player_smooth_pts_ms(player, 20500, 33), ==, 20500);
+    g_assert_cmpint(video_player_smooth_pts_ms(player, G_MAXINT64, 33), ==, 20566);
+    video_player_destroy(player);
+}
+
 static void test_timing_arithmetic_boundaries(void) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
@@ -4701,6 +4716,8 @@ void register_video_player_tests(void) {
     g_test_add_func("/video_player/eof_handling/drained_ignores_output_backoff", test_drained_eof_ignores_output_backoff);
     g_test_add_func("/video_player/clock/frame_delay_from_rate_bounds", test_frame_delay_from_rate_bounds);
     g_test_add_func("/video_player/clock/timing_arithmetic_boundaries", test_timing_arithmetic_boundaries);
+    g_test_add_func("/video_player/clock/audio_variable_intervals",
+                    test_audio_clock_preserves_variable_frame_intervals);
     g_test_add_func("/video_player/generation/crosses_signed_boundary", test_generation_crosses_signed_boundary);
     g_test_add_func("/video_player/clock/saturates_elapsed_pts", test_clock_saturates_elapsed_pts);
     g_test_add_func("/video_player/clock/saturates_fallback_pts", test_clock_saturates_fallback_pts);

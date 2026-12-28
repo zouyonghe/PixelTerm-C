@@ -154,7 +154,15 @@ gint64 video_player_smooth_pts_ms(VideoPlayer *player, gint64 raw_pts_ms, gint f
         guint64 max_step = 2 * (guint64)MAX(frame_delay, 1);
         guint64 delta = raw_pts_ms > player->smooth_last_pts_ms
             ? (guint64)raw_pts_ms - (guint64)player->smooth_last_pts_ms : 0;
-        pts_ms = add_pts_ms(player->smooth_pts_ms, (gint64)CLAMP(delta, min_step, max_step));
+        /* Keep video on the audio timeline, including short VFR frames and intentional gaps. */
+        gint64 end_ms = player->media_end_ms;
+        if (end_ms == G_MININT64) {
+            /* Bound jumps when the container has no duration. */
+            end_ms = add_pts_ms(player->smooth_pts_ms, 10000);
+        }
+        if (!player->has_audio || raw_pts_ms <= player->smooth_pts_ms || raw_pts_ms > end_ms) {
+            pts_ms = add_pts_ms(player->smooth_pts_ms, (gint64)CLAMP(delta, min_step, max_step));
+        }
     } else {
         player->smooth_valid = TRUE;
     }
