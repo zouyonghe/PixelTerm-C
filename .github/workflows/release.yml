@@ -52,7 +52,7 @@ jobs:
     - name: Install Arch Linux build dependencies
       run: |
         set -euo pipefail
-        deps=(base-devel pkgconf glib2 gdk-pixbuf2 chafa ffmpeg sdl2-compat)
+        deps=(base-devel pkgconf glib2 gdk-pixbuf2 chafa ffmpeg sdl3)
         if [ "${WITH_MUPDF}" = 1 ]; then
           deps+=(mupdf mujs gumbo-parser)
           if pacman -Si libmupdf >/dev/null 2>&1; then
@@ -74,6 +74,7 @@ jobs:
 
         make clean
         make VERSION="${RELEASE_VERSION}" EXTRA_CFLAGS=-Werror
+        ldd bin/pixelterm | grep -F 'libSDL3.so'
         make VERSION="${RELEASE_VERSION}" EXTRA_CFLAGS=-Werror test
         if command -v strip >/dev/null; then
           strip bin/pixelterm || true
@@ -136,7 +137,7 @@ jobs:
         bash scripts/validate_release_version.sh "${RELEASE_VERSION}"
         mkdir -p release-${{ matrix.arch }}
 
-        for dep in pkgconf glib gdk-pixbuf chafa ffmpeg sdl2 mupdf; do
+        for dep in pkgconf glib gdk-pixbuf chafa ffmpeg sdl3 mupdf; do
           if ! brew list --formula --versions "${dep}" >/dev/null 2>&1; then
             brew install "${dep}"
           fi
@@ -149,6 +150,7 @@ jobs:
         make VERSION="${RELEASE_VERSION}"
         # The macOS package must include book support.
         otool -L bin/pixelterm | grep -F 'libmupdf'
+        otool -L bin/pixelterm | grep -F 'libSDL3'
         make VERSION="${RELEASE_VERSION}" EXTRA_CFLAGS=-Werror test
         if command -v strip >/dev/null; then
           strip bin/pixelterm || true
@@ -212,7 +214,7 @@ jobs:
           pacman-key --populate archlinux
           pacman -Syu --noconfirm --needed --disable-sandbox archlinux-keyring
         fi
-        deps=(glib2 gdk-pixbuf2 chafa ffmpeg sdl2-compat)
+        deps=(glib2 gdk-pixbuf2 chafa ffmpeg sdl3)
         if [ "${WITH_MUPDF}" = 1 ]; then
           deps+=(mupdf mujs gumbo-parser)
           if pacman -Si libmupdf >/dev/null 2>&1; then

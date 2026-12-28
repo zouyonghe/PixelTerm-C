@@ -6,7 +6,9 @@
 
 ## Before installing
 
-The installer downloads a prebuilt binary. Install compatible shared libraries separately, including Chafa, GLib, GDK Pixbuf, FFmpeg, SDL2 (for audio-enabled builds) and, for book-enabled builds, MuPDF. If your system has different library paths or versions, follow the source build instructions in the README.
+The v1.9.5 binaries require SDL2. Current source builds use SDL 3.2+ for local audio.
+
+The installer downloads a prebuilt binary. Install compatible shared libraries separately, including SDL2 for the v1.9.5 binaries, Chafa, GLib, GDK Pixbuf, FFmpeg and, for book-enabled builds, MuPDF. If your system has different library paths or versions, follow the source build instructions in the README.
 
 | Platform | Release build | What to check |
 | --- | --- | --- |

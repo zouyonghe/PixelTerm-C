@@ -16,9 +16,6 @@
 #include "renderer_test_internal.h"
 #include "terminal_output.h"
 #include "video_audio.h"
-#ifdef HAVE_SDL2_AUDIO
-#include <SDL_audio.h>
-#endif
 #include "video_player_clock_internal.h"
 #include "video_player_decode_internal.h"
 #include "video_player_playback_internal.h"
@@ -4536,19 +4533,17 @@ static GString *render_fixture_blue_frame(const gchar *path, ImageRenderer *rend
     return rendered;
 }
 
-#ifdef HAVE_SDL2_AUDIO
+#ifdef HAVE_SDL3_AUDIO
 static void test_stalled_audio_queue(void) {
-    g_assert_cmpint(SDL_AudioInit("dummy"), ==, 0);
-    SDL_AudioSpec spec = {.freq = 48000, .format = AUDIO_S16SYS, .channels = 2, .samples = 512};
-    SDL_AudioDeviceID device = SDL_OpenAudioDevice(NULL, 0, &spec, NULL, 0);
-    g_assert_cmpuint(device, !=, 0);
-    /* Leave playback paused so the device never consumes the queued PCM. */
+    SDL_AudioSpec spec = {.freq = 48000, .format = SDL_AUDIO_S16, .channels = 2};
+    SDL_AudioStream *stream = SDL_CreateAudioStream(&spec, &spec);
+    g_assert_nonnull(stream);
     guint8 block[1920] = {0};
     for (int i = 0; i < 21; i++)
-        g_assert_true(video_audio_queue_pcm(device, block, sizeof block));
-    g_assert_cmpuint(SDL_GetQueuedAudioSize(device), ==, sizeof block);
-    SDL_CloseAudioDevice(device);
-    SDL_AudioQuit();
+        g_assert_true(video_audio_queue_pcm(stream, block, sizeof block));
+    g_assert_cmpint(SDL_GetAudioStreamQueued(stream), ==, sizeof block);
+    g_assert_false(video_audio_queue_pcm(stream, block, G_MAXUINT));
+    SDL_DestroyAudioStream(stream);
 }
 #endif
 
@@ -4896,7 +4891,7 @@ void register_video_player_tests(void) {
     g_test_add_data_func("/video_player/output_bounds/success_shrunken_layout", GINT_TO_POINTER(1), test_layout_replacement_clears_old_coverage);
     g_test_add_data_func("/video_player/output_bounds/failed_seek_preview", GINT_TO_POINTER(2), test_layout_replacement_clears_old_coverage);
     g_test_add_data_func("/video_player/output_bounds/failed_play_restart", GINT_TO_POINTER(3), test_layout_replacement_clears_old_coverage);
-#ifdef HAVE_SDL2_AUDIO
+#ifdef HAVE_SDL3_AUDIO
     g_test_add_func("/video_player/audio/stalled", test_stalled_audio_queue);
 #endif
     g_test_add_func("/video_player/paused_refresh/timeout", test_refresh_paused_frame_timeout);

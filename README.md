@@ -75,7 +75,7 @@ For paths starting with `-`, use `--` before the path: `pixelterm -- -photo.jpg`
 | Media | Common formats | Notes |
 | --- | --- | --- |
 | Images | JPEG, PNG, GIF, BMP, WebP, TIFF | Includes animated GIFs |
-| Video | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | Local audio with optional SDL2; BEL2 over SSH when supported |
+| Video | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | Local audio: SDL 3.2+ for source builds, SDL2 for v1.9.5 binaries; BEL2 over SSH when supported |
 | Books | PDF, EPUB, CBZ | Requires a build with MuPDF |
 
 PixelTerm-C selects a graphics protocol automatically. To try text rendering, run `pixelterm --protocol text photo.jpg`.
@@ -101,9 +101,9 @@ Install the dependencies for your system. The build enables book support when it
 
 ```bash
 # Requires FFmpeg 5.1+ (Ubuntu 24.04+ / Debian 12+; Ubuntu 22.04 needs a newer FFmpeg)
-sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev libswresample-dev pkg-config build-essential
+sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf-2.0-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev libswresample-dev pkg-config build-essential
 # Optional: local video audio
-sudo apt-get install libsdl2-dev
+sudo apt-get install libsdl3-dev  # SDL >= 3.2 (Ubuntu 26.04+ / Debian 13+)
 # Optional: book support
 sudo apt-get install libmupdf-dev
 ```
@@ -116,7 +116,7 @@ sudo apt-get install libmupdf-dev
 ```bash
 sudo pacman -S chafa glib2 gdk-pixbuf2 ffmpeg pkgconf base-devel
 # Optional: local video audio
-sudo pacman -S sdl2-compat
+sudo pacman -S sdl3
 # Optional: book support
 sudo pacman -S mupdf
 ```
@@ -129,7 +129,7 @@ sudo pacman -S mupdf
 ```bash
 brew install chafa glib gdk-pixbuf ffmpeg pkg-config
 # Optional: local video audio
-brew install sdl2
+brew install sdl3
 # Optional: book support
 brew install mupdf
 ```

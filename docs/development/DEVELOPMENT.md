@@ -221,10 +221,16 @@ GString *output = chafa_canvas_print(canvas, term_info);
 - GDK-Pixbuf development libraries
 - GIO development libraries (glib)
 - FFmpeg 5.1+ development libraries (`libavformat`, `libavcodec`, `libswscale`, `libavutil`, `libswresample`)
-- Optional SDL2 for local video audio. Run `python3 tests/audio_smoke.py` after building with SDL2 (Python 3.11+, `ffmpeg`, SDL disk driver). This exercises local output and emulates BEL2 clients without using speakers.
+- Optional SDL 3.2+ (`sdl3` in pkg-config) for local video audio. After changing SDL versions, run `make clean && make` and `python3 tests/audio_smoke.py` (Python 3.11+, `ffmpeg`, SDL disk driver). This exercises local output and emulates BEL2 clients without using speakers.
 - MuPDF development libraries for book support (optional)
 - `pkg-config`
 - Make or compatible build system
+
+### Media API migration notes
+
+- Local playback uses [SDL3 audio streams](https://wiki.libsdl.org/SDL3/SDL_OpenAudioDeviceStream). Apply gain once per volume change. BEL2 bypasses SDL and applies gain to PCM before transmission. A build without SDL still supports BEL2.
+- GdkPixbuf 2.44 deprecated [animation iterators](https://docs.gtk.org/gdk-pixbuf/method.PixbufAnimation.get_iter.html). The GIF player still uses them. Evaluate FFmpeg's GIF decoder against frame delays, transparency, disposal, loop counts and Kitty animation playback before replacing the iterator.
+- For video scaling, benchmark [FFmpeg's dynamic `sws_scale_frame`](https://ffmpeg.org/doxygen/8.0/group__libsws.html) against the existing parallel paths. Check full-range camera footage, mid-stream resolution changes and seek previews. Keep the current path until the replacement matches color and throughput.
 
 ### Build System
 The project ships a Makefile using pkg-config. Typical commands:
