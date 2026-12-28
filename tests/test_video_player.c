@@ -4629,19 +4629,28 @@ static void test_decoded_frame_color_range_overrides_codec(void) {
     rgba->width = 2;
     rgba->height = 2;
     g_assert_cmpint(av_frame_get_buffer(rgba, 32), ==, 0);
-    g_assert_true(video_player_set_frame_color_range(sws, frame));
+    g_assert_true(video_player_set_frame_color_range(sws, frame, codec.color_range));
     g_assert_cmpint(sws_scale(sws, (const guint8 *const *)frame->data, frame->linesize, 0, 2,
                               rgba->data, rgba->linesize),
                     ==, 2);
     g_assert_cmpint(ABS((gint)rgba->data[0][0] - 16), <=, 1);
     frame->color_range = AVCOL_RANGE_MPEG;
-    g_assert_true(video_player_set_frame_color_range(sws, frame));
+    g_assert_true(video_player_set_frame_color_range(sws, frame, codec.color_range));
     g_assert_cmpint(sws_scale(sws, (const guint8 *const *)frame->data, frame->linesize, 0, 2,
                               rgba->data, rgba->linesize),
                     ==, 2);
     g_assert_cmpuint(rgba->data[0][0], <=, 1);
+    frame->color_range = AVCOL_RANGE_JPEG;
+    g_assert_true(video_player_set_frame_color_range(sws, frame, codec.color_range));
+    g_assert_cmpint(sws_scale(sws, (const guint8 *const *)frame->data, frame->linesize, 0, 2,
+                              rgba->data, rgba->linesize),
+                    ==, 2);
+    g_assert_cmpint(ABS((gint)rgba->data[0][0] - 16), <=, 1);
     frame->color_range = AVCOL_RANGE_UNSPECIFIED;
-    g_assert_true(video_player_set_frame_color_range(sws, frame));
+    g_assert_true(video_player_set_frame_color_range(sws, frame, codec.color_range));
+    g_assert_cmpint(sws_scale(sws, (const guint8 *const *)frame->data, frame->linesize, 0, 2,
+                              rgba->data, rgba->linesize),
+                    ==, 2);
     g_assert_cmpuint(rgba->data[0][0], <=, 1);
     sws_freeContext(sws);
     av_frame_free(&rgba);

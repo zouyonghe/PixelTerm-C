@@ -1499,7 +1499,8 @@ static gpointer video_player_worker_thread(gpointer user_data) {
         gint dst_stride[4] = {output_rowstride};
         AVFrame *src = player->decode_frame;
         gint64 convert_start_us = g_get_monotonic_time();
-        gint rows = video_player_set_frame_color_range(conversion_context, src)
+        gint rows = video_player_set_frame_color_range(conversion_context, src,
+                                                                   player->codec_context->color_range)
                         ? sws_scale(conversion_context, (const guint8 *const *)src->data,
                                     src->linesize, 0, src->height, dst, dst_stride)
                         : -1;
@@ -1521,7 +1522,8 @@ void video_player_start_decode_worker_for_test(VideoPlayer *player) {
 }
 
 static gboolean video_player_convert_kitty_source(DecodedFrame *frame, gboolean shm,
-                                                  struct SwsContext **context) {
+                                                  struct SwsContext **context,
+                                                  enum AVColorRange fallback_range) {
     AVFrame *src = frame->source;
     *context =
         sws_getCachedContext(*context, src->width, src->height, src->format, frame->width,
@@ -1529,7 +1531,7 @@ static gboolean video_player_convert_kitty_source(DecodedFrame *frame, gboolean 
                              shm ? SWS_POINT : SWS_BILINEAR, NULL, NULL, NULL);
     if (!*context)
         return FALSE;
-    if (!video_player_set_frame_color_range(*context, src))
+    if (!video_player_set_frame_color_range(*context, src, fallback_range))
         return FALSE;
     guint8 *dst[4] = {frame->pixels};
     gint stride[4] = {frame->rowstride};
@@ -1575,7 +1577,8 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
         gboolean try_kitty_shm = player->kitty_shm_enabled && !decoded->direct_rgb &&
                                  video_player_unadjusted_kitty(&renderer->config);
         if (decoded->source &&
-            !video_player_convert_kitty_source(decoded, try_kitty_shm, &direct_sws_context)) {
+            !video_player_convert_kitty_source(decoded, try_kitty_shm, &direct_sws_context,
+                                               player->codec_context->color_range)) {
             video_player_render_work_finished(player, decoded);
             continue;
         }

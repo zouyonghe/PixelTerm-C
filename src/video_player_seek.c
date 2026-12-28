@@ -61,7 +61,7 @@ static gboolean convert_preview(VideoPlayer *player, struct SwsContext *context,
         dst->height = height;
     }
     AVFrame *src = player->decode_frame;
-    return video_player_set_frame_color_range(context, src) &&
+    return video_player_set_frame_color_range(context, src, player->codec_context->color_range) &&
            sws_scale(context, (const guint8 *const *)src->data, src->linesize, 0, src->height,
                      dst->data, dst->linesize) == height;
 }

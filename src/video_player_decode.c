@@ -103,9 +103,13 @@ struct SwsContext *video_player_create_output_context(const AVCodecContext *code
     return sws_context;
 }
 
-gboolean video_player_set_frame_color_range(struct SwsContext *context, const AVFrame *frame) {
-    if (!context || !frame || frame->color_range == AVCOL_RANGE_UNSPECIFIED)
+gboolean video_player_set_frame_color_range(struct SwsContext *context, const AVFrame *frame,
+                                              enum AVColorRange fallback_range) {
+    if (!context || !frame)
         return context != NULL;
+    enum AVColorRange color_range = frame->color_range == AVCOL_RANGE_UNSPECIFIED
+                                        ? fallback_range
+                                        : frame->color_range;
 
     int *inv_table = NULL, *table = NULL;
     int src_range = 0, dst_range = 0;
@@ -114,7 +118,7 @@ gboolean video_player_set_frame_color_range(struct SwsContext *context, const AV
                                  &contrast, &saturation) < 0)
         return FALSE;
 
-    int frame_src_range = frame->color_range == AVCOL_RANGE_JPEG;
+    int frame_src_range = color_range == AVCOL_RANGE_JPEG;
     if (src_range == frame_src_range)
         return TRUE;
     return sws_setColorspaceDetails(context, inv_table, frame_src_range, table, dst_range,
