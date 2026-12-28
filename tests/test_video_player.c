@@ -2609,6 +2609,8 @@ static void test_eof_waits_for_final_frame_output(void) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
     g_assert_true(init_minimal_seek_context(player));
+    player->format_context->duration = 16666000;
+    player->media_end_ms = 16666;
     player->is_playing = TRUE;
     video_player_queue_push(player, make_test_frame(16566));
 
@@ -2629,6 +2631,10 @@ static void test_eof_waits_for_final_frame_output(void) {
     g_assert_false(video_player_render_frame_for_test(player));
     g_assert_true(player->eof_ended);
     g_assert_cmpint(player->fallback_pts_ms, ==, 16566);
+    gint64 position_ms = 0, duration_ms = 0;
+    video_player_get_progress(player, &position_ms, &duration_ms);
+    g_assert_cmpint(position_ms, ==, duration_ms);
+    g_assert_cmpint(duration_ms, ==, 16666);
     teardown_minimal_seek_context(player);
     video_player_destroy(player);
 }

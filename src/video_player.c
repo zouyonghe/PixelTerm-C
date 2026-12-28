@@ -2359,6 +2359,8 @@ ErrorCode video_player_seek_relative_ms(VideoPlayer *player, gint64 delta_ms) {
 
     gint64 current_ms, duration_ms;
     video_player_get_progress(player, &current_ms, &duration_ms);
+    if (restart_from_eof)
+        current_ms = video_player_current_position_ms(player);
     gint64 target_ms = video_player_seek_target_ms(current_ms, delta_ms, duration_ms);
     if (target_ms == current_ms) {
         if (was_playing) {
@@ -2430,12 +2432,20 @@ gboolean video_player_has_video(const VideoPlayer *player) {
 }
 
 void video_player_get_progress(VideoPlayer *player, gint64 *position_ms, gint64 *duration_ms) {
-    if (position_ms) *position_ms = video_player_current_position_ms(player);
-    if (!duration_ms) return;
-    *duration_ms = 0;
+    gint64 duration = 0;
     if (player && player->format_context && player->format_context->duration > 0) {
-        *duration_ms = av_rescale_q(player->format_context->duration, AV_TIME_BASE_Q, (AVRational){1, 1000});
+        duration =
+            av_rescale_q(player->format_context->duration, AV_TIME_BASE_Q, (AVRational){1, 1000});
     }
+
+    if (position_ms) {
+        gint64 position = video_player_current_position_ms(player);
+        if (duration > 0 && video_player_is_eof_ended(player))
+            position = duration;
+        *position_ms = position;
+    }
+    if (duration_ms)
+        *duration_ms = duration;
 }
 
 gboolean video_player_contains_frame_cell(VideoPlayer *player, gint col, gint row) {
