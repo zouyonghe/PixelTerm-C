@@ -6,7 +6,7 @@
 # 查看单张图片（直接进入单图视图）
 pixelterm /path/to/image.jpg
 
-# 播放视频（仅播放画面，无声音）
+# 播放视频（音频可用时自动播放）
 pixelterm /path/to/video.mp4
 
 # 阅读电子书（PDF/EPUB/CBZ）
@@ -78,7 +78,7 @@ pixelterm -- --config=gallery.txt
 - `--preload` 和 `--alt-screen` 支持 `true/false`、`yes/no`、`on/off`、`1/0` 等布尔写法。
 - `--text-symbols` 仅作用于文本渲染，无论是显式指定 `--protocol text`，还是 `auto` 自动回退到文本模式都会生效。
 - `--kitty-transfer` 仅影响通过 Kitty 协议播放的视频帧：
-  - `auto` 为默认模式，会保守地检测共享内存是否可用；未选用共享内存时，符合条件的帧会走与 `direct` 相同的内联 RGB24 路径。若选用共享内存但在某帧初始化失败，会直接回退到 Chafa 内联输出，不会白白预留无用的 RGB24 图像 ID。
+  - `auto` 为默认模式，会保守地检测共享内存是否可用。符合条件的 YUV420P 和 YUVJ420P 视频帧会按终端尺寸和 8 MiB 共享内存上限等比缩放。共享内存不可用时，`auto` 可改用 `direct`，强制指定 `shm` 则回退到 Chafa。
   - `direct` 会将符合条件的不透明视频帧按终端区域和 8 MiB 像素数据上限等比缩放后，以双线性采样（bilinear）输出内联 RGB24。若遇到缺失图像 ID 回复、带透明通道、非默认伽马、开启色彩增强、处于 tmux/screen 环境或转换失败，则回退到 Chafa 内联输出。由于采样算法不同，RGB24 的像素结果不必与 Chafa 完全一致。
   - `shm` 强制走 Kitty 共享内存路径；初始化失败时同样回退到 Chafa 内联输出。
 - `--color-enhance vivid` 默认关闭，在渲染前对像素做轻度色彩分离增强，能以很小的 CPU 开销让偏灰的图片在文本终端里层次更清楚。

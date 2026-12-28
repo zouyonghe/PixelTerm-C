@@ -75,7 +75,7 @@ pixelterm --help
 | 媒体 | 常见格式 | 说明 |
 | --- | --- | --- |
 | 图片 | JPEG, PNG, GIF, BMP, WebP, TIFF | 支持 GIF 动画 |
-| 视频 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | 仅播放画面，无声音 |
+| 视频 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | 本机音频依赖可选的 SDL2；SSH 下按客户端能力启用 BEL2 |
 | 电子书 | PDF, EPUB, CBZ | 需在构建时启用 MuPDF |
 
 PixelTerm-C 会自动选择图形协议。如需使用文本渲染，可运行 `pixelterm --protocol text photo.jpg`。
@@ -100,7 +100,10 @@ cp -n config.example.ini "$config_dir/config.ini"
 <summary>Ubuntu / Debian</summary>
 
 ```bash
-sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev pkg-config build-essential
+# 需要 FFmpeg 5.1+（Ubuntu 24.04+ / Debian 12+；Ubuntu 22.04 需使用更新版本的 FFmpeg）
+sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev libswresample-dev pkg-config build-essential
+# 可选：本机视频音频
+sudo apt-get install libsdl2-dev
 # 可选：电子书支持
 sudo apt-get install libmupdf-dev
 ```
@@ -112,6 +115,8 @@ sudo apt-get install libmupdf-dev
 
 ```bash
 sudo pacman -S chafa glib2 gdk-pixbuf2 ffmpeg pkgconf base-devel
+# 可选：本机视频音频
+sudo pacman -S sdl2-compat
 # 可选：电子书支持
 sudo pacman -S mupdf
 ```
@@ -123,6 +128,8 @@ sudo pacman -S mupdf
 
 ```bash
 brew install chafa glib gdk-pixbuf ffmpeg pkg-config
+# 可选：本机视频音频
+brew install sdl2
 # 可选：电子书支持
 brew install mupdf
 ```

@@ -26,13 +26,12 @@ void kitty_graphics_defer_image_delete(guint32 image_id);
  * A nonpositive source width or height produces 0x0 output. */
 void kitty_graphics_get_direct_size(gint width, gint height, gint64 bound_width,
                                     gint64 bound_height, gint *width_out, gint *height_out);
+void kitty_graphics_get_shm_size(gint width, gint height, gint64 bound_width, gint64 bound_height,
+                                 gint *width_out, gint *height_out);
 
-KittyGraphicsFrame *kitty_graphics_frame_new_shm_rgba(const guint8 *pixels,
-                                                       gint width,
-                                                       gint height,
-                                                       gint rowstride,
-                                                       gint display_width_cells,
-                                                       gint display_height_cells);
+KittyGraphicsFrame *kitty_graphics_frame_new_shm_rgba(const guint8 *pixels, gint width, gint height,
+                                                      gint rowstride, gint display_width_cells,
+                                                      gint display_height_cells, guint32 image_id);
 /* image_id must be nonzero; a=T replaces that image and displays its new data. */
 KittyGraphicsFrame *kitty_graphics_frame_new_direct_rgb(const guint8 *pixels,
                                                         gint width,

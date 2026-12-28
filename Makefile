@@ -56,7 +56,20 @@ else
   endif
 endif
 PKG_CONFIG_CMD = PKG_CONFIG_PATH="$(PKG_CONFIG_EFFECTIVE_PATH)" $(PKG_CONFIG)
-PKG_DEPS = chafa gdk-pixbuf-2.0 gio-2.0 libavformat libavcodec libswscale libavutil
+PKG_DEPS = chafa gdk-pixbuf-2.0 gio-2.0 libavformat libavcodec libswscale libavutil libswresample
+ifeq ($(shell $(PKG_CONFIG_CMD) --atleast-version=2.0.4 sdl2 && echo yes),yes)
+  PKG_DEPS += sdl2
+  CFLAGS += -DHAVE_SDL2_AUDIO
+  ifeq ($(UNAME_S),Darwin)
+    # ASan intercepts dlopen() on macOS, breaking sdl2-compat's @loader_path lookup for libSDL3.
+    SDL2_LIBDIR := $(strip $(shell $(PKG_CONFIG_CMD) --variable=libdir sdl2 | sed 's|/Cellar/[^/]*/[^/]*/lib$$|/lib|'))
+    ifneq ($(SDL2_LIBDIR),)
+      ifneq ($(SDL2_LIBDIR),/usr/local/lib)
+        LDFLAGS += -Wl,-rpath,$(SDL2_LIBDIR)
+      endif
+    endif
+  endif
+endif
 
 LIBS = $(shell $(PKG_CONFIG_CMD) --libs $(PKG_DEPS)) -lpthread -lm
 INCLUDES = -Iinclude -Isrc/internal $(shell $(PKG_CONFIG_CMD) --cflags glib-2.0 $(PKG_DEPS))
@@ -208,7 +221,7 @@ TEST_MEDIA_LINK_OBJECTS = $(OBJDIR)/gif_player.o $(OBJDIR)/media_buffer.o $(OBJD
 		$(OBJDIR)/app_media_session.o $(OBJDIR)/media_playback.o $(OBJDIR)/media_utils.o \
 		$(OBJDIR)/video_player_clock.o $(OBJDIR)/video_player_debug.o $(OBJDIR)/video_player_decode.o \
 		$(OBJDIR)/video_player_layout.o $(OBJDIR)/video_player_playback.o \
-		$(OBJDIR)/video_player_seek.o $(OBJDIR)/video_player.o
+		$(OBJDIR)/video_player_seek.o $(OBJDIR)/video_audio.o $(OBJDIR)/video_player.o
 TEST_INPUT_LINK_OBJECTS = $(OBJDIR)/input.o $(OBJDIR)/input_dispatch_pending_clicks.o \
 		$(OBJDIR)/input_dispatch_helpers.o \
 		$(OBJDIR)/input_dispatch_delete.o $(OBJDIR)/input_dispatch_core.o \
@@ -364,6 +377,7 @@ check-deps:
 	@pkg-config --exists libavcodec || (echo "FFmpeg libavcodec not found" && exit 1)
 	@pkg-config --exists libswscale || (echo "FFmpeg libswscale not found" && exit 1)
 	@pkg-config --exists libavutil || (echo "FFmpeg libavutil not found" && exit 1)
+	@$(PKG_CONFIG_CMD) --exists libswresample || (echo "FFmpeg libswresample not found" && exit 1)
 	@echo "All dependencies found"
 
 # Help

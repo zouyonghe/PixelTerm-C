@@ -87,6 +87,8 @@ The application main thread owns user-visible control flow:
 `kitty_direct_image_id` is reserved through a validated terminal allocation reply
 before workers start and remains immutable while they run. Main-context probes
 reuse terminal-probe key replay and bounded deadlines; workers never read stdin.
+Direct and SHM video share this reservation. SHM reuses placement `p=1` for
+each frame and falls back to anonymous uploads if allocation fails.
 Pause retains the reservation; full release happens only after joining workers.
 The play entry point joins stale worker handles before resetting playback state
 or allocating an image ID. If query bytes were written but no ID was confirmed,

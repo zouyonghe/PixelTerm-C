@@ -57,6 +57,11 @@ gint64 video_player_current_position_ms(VideoPlayer *player) {
     gboolean is_playing = FALSE;
 
     g_mutex_lock(&player->state_mutex);
+    if (!player->is_playing && player->paused_pts_ms != G_MININT64) {
+        gint64 paused_ms = player->paused_pts_ms;
+        g_mutex_unlock(&player->state_mutex);
+        return MAX(paused_ms, 0);
+    }
     last_presented_pts_ms = player->last_presented_pts_ms;
     fallback_pts_ms = player->fallback_pts_ms;
     clock_started = player->clock_started;
@@ -154,7 +159,15 @@ gint64 video_player_smooth_pts_ms(VideoPlayer *player, gint64 raw_pts_ms, gint f
         guint64 max_step = 2 * (guint64)MAX(frame_delay, 1);
         guint64 delta = raw_pts_ms > player->smooth_last_pts_ms
             ? (guint64)raw_pts_ms - (guint64)player->smooth_last_pts_ms : 0;
-        pts_ms = add_pts_ms(player->smooth_pts_ms, (gint64)CLAMP(delta, min_step, max_step));
+        /* Keep video on the audio timeline, including short VFR frames and intentional gaps. */
+        gint64 end_ms = player->media_end_ms;
+        if (end_ms == G_MININT64) {
+            /* Bound jumps when the container has no duration. */
+            end_ms = add_pts_ms(player->smooth_pts_ms, 10000);
+        }
+        if (!player->has_audio || raw_pts_ms <= player->smooth_pts_ms || raw_pts_ms > end_ms) {
+            pts_ms = add_pts_ms(player->smooth_pts_ms, (gint64)CLAMP(delta, min_step, max_step));
+        }
     } else {
         player->smooth_valid = TRUE;
     }

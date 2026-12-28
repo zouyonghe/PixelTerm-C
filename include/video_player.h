@@ -1,6 +1,8 @@
 #ifndef VIDEO_PLAYER_H
 #define VIDEO_PLAYER_H
 
+#include <stdatomic.h>
+
 #include "common.h"
 #include "kitty_transfer.h"
 #include "render_profile.h"
@@ -62,6 +64,15 @@ typedef struct {
     gboolean smooth_valid;
     guint timer_id;
     gchar *filepath;
+    struct VideoAudio *audio; /* Owned by the main context. */
+    gboolean has_audio;
+    gboolean at_media_origin;
+    gint64 paused_pts_ms;
+    gint64 preroll_until_ms;
+    gint64 media_end_ms;
+    gint bel2_support;   /* Main context: 0 unknown, >0 supported, <0 unsupported. */
+    gint volume_percent; /* Main context; survives pause and seek. */
+    gboolean muted;
     gint max_queue_size;
     gint playback_generation;
     guint render_layout_generation;
@@ -132,6 +143,7 @@ typedef struct {
     DecodedFrame *spare_frames[2]; /* Protected by queue_mutex; drained after worker joins. */
     /* Atomic stop flag read by decode/render workers. */
     gint worker_stop;
+    _Atomic gint64 preview_deadline_us;
     gint decode_idle_waits; /* Atomic count of idle waits over the player's lifetime. */
     gboolean render_workers_started;
 } VideoPlayer;

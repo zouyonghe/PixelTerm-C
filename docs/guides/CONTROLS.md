@@ -63,6 +63,8 @@ These shortcuts apply when the current item in Image View is a video.
 | Mouse Scroll Up/Down | Seek backward/forward 5 seconds (cursor over video) |
 | Space | Toggle play/pause |
 | ←/→ | Seek backward/forward 5 seconds |
+| Page Up / Page Down | Raise/lower video volume by 5 percentage points (0–100%) |
+| M | Mute or restore the previous volume. Adjusting volume also unmutes. |
 | ↑/↓ | Switch to previous/next media item |
 | F | Toggle FPS overlay |
 | + / - | Adjust video scale (`+` to increase, `-` to decrease) |

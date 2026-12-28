@@ -246,6 +246,25 @@ ErrorCode input_dispatch_handle_key_press_single(PixelTermApp *app, InputHandler
                 g_last_protocol_toggle_us = now_us;
                 return handle_video_protocol_toggle(app);
         }
+        case 'm':
+        case 'M':
+            if (app->video_player && input_dispatch_current_is_video(app)) {
+                app->video_player->muted = !app->video_player->muted;
+                app->video_progress_dirty = TRUE;
+                return ERROR_NONE;
+            }
+            break;
+        case KEY_PAGE_UP:
+        case KEY_PAGE_DOWN:
+            if (app->video_player && input_dispatch_current_is_video(app)) {
+                gint delta = event->key_code == KEY_PAGE_UP ? 5 : -5;
+                VideoPlayer *player = app->video_player;
+                player->volume_percent = CLAMP(player->volume_percent + delta, 0, 100);
+                player->muted = FALSE;
+                app->video_progress_dirty = TRUE;
+                return ERROR_NONE;
+            }
+            break;
         case KEY_LEFT: {
             ErrorCode result;
             if (handle_video_seek(app, -k_video_seek_step_ms, &result)) {

@@ -6,7 +6,7 @@
 # View single image (opens image viewer directly)
 pixelterm /path/to/image.jpg
 
-# Play a video (video-only; no audio)
+# Play a video with audio when available
 pixelterm /path/to/video.mp4
 
 # Read a book (PDF/EPUB/CBZ)
@@ -77,7 +77,8 @@ pixelterm -- --config=gallery.txt
 - CLI flags override config file values because config loading happens before argument parsing.
 - `--preload` and `--alt-screen` accept `true/false`, `yes/no`, `on/off`, and `1/0`.
 - `--text-symbols` only affects text rendering, whether selected explicitly with `--protocol text` or chosen by the automatic fallback.
-- `--kitty-transfer` only affects video frames rendered through the kitty protocol. `auto` is the normal choice: it selects shared memory conservatively, otherwise uses the same RGB24 path as `direct`. `direct` sends eligible opaque frames as inline RGB24, scaled proportionally to terminal bounds and an 8 MiB pixel-data budget. Missing image-ID replies, transparency, non-default gamma, color enhancement, tmux/screen, or conversion failure falls back to Chafa inline output. When shared memory is selected, both `auto` and `shm` use Chafa fallback if setup fails; they do not reserve a direct RGB24 image ID. RGB24 uses bilinear scaling, so its output need not be pixel-identical to Chafa.
+- `--kitty-transfer` only affects video frames rendered through the kitty protocol. `auto` selects shared memory conservatively. Eligible YUV420P and YUVJ420P frames are scaled before conversion to fit the terminal and the 8 MiB shared memory limit. If shared memory fails, `auto` can use `direct`, while `shm` falls back to Chafa.
+  - `direct` sends eligible opaque frames as inline RGB24, scaled proportionally to terminal bounds and an 8 MiB pixel-data budget. Missing image-ID replies, transparency, non-default gamma, color enhancement, tmux/screen, or conversion failure falls back to Chafa inline output. RGB24 uses bilinear scaling, so its output need not be pixel-identical to Chafa.
 - `--color-enhance vivid` is a default-off pre-rendering color adjustment. It can make muted images look clearer in terminal text output, at a small CPU cost.
 - A missing default config file is ignored, but a missing file passed with `--config` is treated as an error.
 - Config groups are applied in this order: `[default]`, then the first matching terminal-specific group from `TERM_PROGRAM`, `LC_TERMINAL`, `TERMINAL_NAME`, or `TERM`.
