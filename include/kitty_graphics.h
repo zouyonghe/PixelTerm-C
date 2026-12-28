@@ -9,6 +9,7 @@ typedef struct {
     gchar *shm_name;
     gint display_width_cells;
     gint display_height_cells;
+    gint direct_pixels;
 } KittyGraphicsFrame;
 
 gboolean kitty_graphics_shm_auto_enabled(void);
@@ -16,12 +17,14 @@ gboolean kitty_graphics_should_use_shm(KittyTransferMode mode);
 /* Main context only; reserves an invisible pixel using a terminal-assigned ID.
  * Returns 0 on unsupported transport, malformed reply or timeout. */
 guint32 kitty_graphics_allocate_image_id(void);
+guint32 kitty_graphics_allocate_image_id_checked(gboolean *io_error);
 /* Main context only. Queue one terminal-owned image release;
  * uncertain delivery is never replayed. */
 void kitty_graphics_defer_image_delete(guint32 image_id);
 
 /* Bound direct pixel data before base64/command allocations in each worker. */
 #define KITTY_GRAPHICS_DIRECT_MAX_BYTES (8 * 1024 * 1024)
+void kitty_graphics_limit_pixels(gint *width, gint *height, gint max_pixels);
 /* Fits without upscaling, preserving aspect to pixel rounding; nonpositive bounds are unknown.
  * A nonpositive source width or height produces 0x0 output. */
 void kitty_graphics_get_direct_size(gint width, gint height, gint64 bound_width,

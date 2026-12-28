@@ -7,6 +7,9 @@
 #include "render_profile.h"
 #include "renderer.h"
 
+typedef struct GifAnimation GifAnimation;
+typedef struct GifCursor GifCursor;
+
 // GIF animation player structure
 typedef struct {
     gboolean is_playing;
@@ -21,8 +24,8 @@ typedef struct {
     gchar *filepath;
     
     // Animation state
-    GdkPixbufAnimation *animation;
-    GdkPixbufAnimationIter *iter;
+    GifAnimation *animation;
+    GifCursor *iter;
     gboolean resume_from_current_frame;
 
     // Native Kitty animation state
@@ -32,7 +35,7 @@ typedef struct {
     gboolean kitty_animation_disabled;
     guint kitty_animation_frame_count;
     /* Native preload and displayed playback have independent clocks. */
-    GdkPixbufAnimationIter *kitty_animation_iter;
+    GifCursor *kitty_animation_iter;
     GArray *kitty_animation_delays;
     guint kitty_animation_resume_frame;
     gint64 kitty_animation_play_started_us;
@@ -88,10 +91,10 @@ typedef struct {
 GifPlayer *gif_player_new(const RenderProfile *profile);
 /**
  * @brief Destroys a `GifPlayer` instance and frees all associated resources.
- * 
+ *
  * This function stops any active GIF playback and cleans up all allocated
- * memory, including the GdkPixbufAnimation and ImageRenderer.
- * 
+ * memory, including the GifAnimation and ImageRenderer.
+ *
  * @param player A pointer to the `GifPlayer` instance to destroy.
  */
 void gif_player_destroy(GifPlayer *player);

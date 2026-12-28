@@ -6,7 +6,7 @@
 gboolean gif_player_submit_kitty_frame_for_test(GifPlayer *player, KittyGraphicsFrame *frame,
                                                 gboolean root);
 
-typedef gboolean (*GifPlayerAdvanceHook)(GdkPixbufAnimationIter *iter, gconstpointer current_time);
+typedef gboolean (*GifPlayerAdvanceHook)(GifCursor *iter, gconstpointer current_time);
 
 void gif_player_present_rendered_frame_for_test(GifPlayer *player, const GString *rendered,
                                                 gint rendered_width, gint rendered_height,

@@ -65,7 +65,11 @@ v1.9.5 预编译包依赖 SDL2。当前源码使用 SDL 3.2 及以上版本播�
 
 从源码构建时，本机播放需要视频带有音轨、编译时检测到 SDL 3.2 及以上版本，并且系统有可用的音频输出设备。如果编译后才安装 SDL3，请依次运行 `make clean` 和 `make`，然后直接运行 `bin/pixelterm`，或执行 `sudo make install` 重新安装后再调用系统中的 `pixelterm`。
 
-检测到 `SSH_CONNECTION`、`SSH_CLIENT` 或 `SSH_TTY` 时，PixelTerm 不会使用服务器音频设备。客户端需响应 [BEL2](https://github.com/visionik/bel2) 探测并支持直接传输 48 kHz 双声道 `s16le`，否则继续静音播放。
+`SSH_CONNECTION`、`SSH_CLIENT` 或 `SSH_TTY` 中任一变量非空时，PixelTerm 不会使用服务器音频设备。客户端需响应 [BEL2](https://github.com/visionik/bel2) 探测并支持直接传输 48 kHz 双声道 `s16le`，否则继续静音播放。
+
+进度栏显示 `No BEL2` 表示本次探测已完成，但未检测到兼容的音频输出。探测超时可能只是暂时的，此时支持状态未知，即使显示音量也可能无声。Kitty 图形支持和音频支持相互独立。若本地已安装 `bel2-run`，可用 `bel2-run ssh arch` 连接（将 `arch` 换成你的主机名），并在 tmux/screen 外播放。仅音频就需要约 2 Mbit/s。
+
+通过 SSH 直连 Kitty 播放时，默认会根据写入速度调整传输分辨率，窗口内的显示尺寸不变。链路慢时画面会变模糊。两次申请均未获得有效图像 ID 且没有终端 I/O 错误时，播放会退回字符画。发生终端 I/O 错误时，播放会停止并返回 `ERROR_OUTPUT_IO`。
 
 ## 路径行为和预期不一致
 

@@ -120,28 +120,21 @@ static gboolean video_player_debug_should_log(const gchar *event) {
     if (!event) {
         return FALSE;
     }
-    return g_strcmp0(event, "play-start") == 0 ||
-           g_strcmp0(event, "tick-stop") == 0 ||
-           g_strcmp0(event, "tick-reschedule") == 0 ||
+    return g_strcmp0(event, "play-start") == 0 || g_strcmp0(event, "bel2-probe") == 0 ||
+           g_strcmp0(event, "tick-stop") == 0 || g_strcmp0(event, "tick-reschedule") == 0 ||
            g_strcmp0(event, "worker-eof-stop") == 0 ||
            g_strcmp0(event, "worker-frame-ready") == 0 ||
            g_strcmp0(event, "worker-decode-time") == 0 ||
            g_strcmp0(event, "worker-convert-time") == 0 ||
            g_strcmp0(event, "worker-copy-time") == 0 ||
-           g_strcmp0(event, "worker-render-time") == 0 ||
-           g_strcmp0(event, "worker-push") == 0 ||
+           g_strcmp0(event, "worker-render-time") == 0 || g_strcmp0(event, "worker-push") == 0 ||
            g_strcmp0(event, "worker-drop-stale") == 0 ||
-           g_strcmp0(event, "worker-skip-full") == 0 ||
-           g_strcmp0(event, "worker-drop-late") == 0 ||
+           g_strcmp0(event, "worker-skip-full") == 0 || g_strcmp0(event, "worker-drop-late") == 0 ||
            g_strcmp0(event, "worker-drop-bad-layout") == 0 ||
-           g_strcmp0(event, "worker-render-null") == 0 ||
-           g_strcmp0(event, "render-first") == 0 ||
-           g_strcmp0(event, "render-time") == 0 ||
-           g_strcmp0(event, "render-frame") == 0 ||
-           g_strcmp0(event, "render-draw-time") == 0 ||
-           g_strcmp0(event, "render-submit") == 0 ||
-           g_strcmp0(event, "render-output-error") == 0 ||
-           g_strcmp0(event, "render-wait") == 0;
+           g_strcmp0(event, "worker-render-null") == 0 || g_strcmp0(event, "render-first") == 0 ||
+           g_strcmp0(event, "render-time") == 0 || g_strcmp0(event, "render-frame") == 0 ||
+           g_strcmp0(event, "render-draw-time") == 0 || g_strcmp0(event, "render-submit") == 0 ||
+           g_strcmp0(event, "render-output-error") == 0 || g_strcmp0(event, "render-wait") == 0;
 }
 
 gboolean video_player_debug_should_log_for_test(const gchar *event) {

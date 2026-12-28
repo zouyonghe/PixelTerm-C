@@ -12,7 +12,7 @@ The job now also performs a full repository checkout before generation so the sc
 
 - `create-release` keeps `permissions.contents: write` so the final `softprops/action-gh-release` step can publish the GitHub Release.
 - The generator reads local git history and tags from the checked-out repository, and CI enables GitHub API lookup so release notes can prefer merged PR metadata over raw commit titles.
-- `actions/checkout@v4` must use `fetch-depth: 0` in `create-release` so previous-tag resolution can inspect full tag ancestry instead of a shallow clone.
+- `actions/checkout` must use `fetch-depth: 0` in `create-release` so previous-tag resolution can inspect full tag ancestry instead of a shallow clone.
 
 ## Workflow inputs passed to the generator
 

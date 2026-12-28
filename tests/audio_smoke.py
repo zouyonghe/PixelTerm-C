@@ -24,14 +24,21 @@ def check(path, mode):
         env.update(PIXELTERM_DEBUG_VIDEO='1', PIXELTERM_DEBUG_VIDEO_LOG=str(log))
     if not local:
         env['SSH_TTY'] = '/dev/pts/1'
+    kitty = mode.startswith('ssh-kitty')
+    if kitty:
+        env.update(TERM='xterm-kitty', TERM_PROGRAM='kitty')
+        env.pop('PIXELTERM_KITTY_SHM', None)
+    reservations = 0
     master, slave = pty.openpty()
-    termios.tcsetwinsize(slave, (24, 80))
+    termios.tcsetwinsize(slave, (60, 180) if kitty else (24, 80))
     output = bytearray()
     query = b'\x1b_Aa=q,i=1\x1b\\\x1b[c'
     replies = 0
     resume = mode.startswith('resume-')
     opened_at = None
     actions = [(0.9, b' '), (1.2, b' '), (1.7, b'\x1b[C')] if mode == 'bel2' else []
+    if mode == 'ssh-kitty-timeout':
+        actions = [(1.3, b' '), (1.6, b'\x1b[D')]
     if trace:
         actions = [(1.6, b' '), (2.0, b' ')]
     if mode == 'frames-seek':
@@ -39,7 +46,8 @@ def check(path, mode):
     if mode in ('local', 'volume'):
         actions = [(0.6, b'\x1b[6~' * 21), (1.0, b'\x1b[5~' * 21),
                    (1.4, b'm'), (1.9, b'M')]
-    with subprocess.Popen(['bin/pixelterm', '--protocol', 'text', path / 'test.mp4'],
+    protocol = 'kitty' if kitty else 'text'
+    with subprocess.Popen(['bin/pixelterm', '--protocol', protocol, path / 'test.mp4'],
                           stdin=slave, stdout=slave, stderr=slave, env=env) as proc:
         try:
             start = time.monotonic()
@@ -47,6 +55,12 @@ def check(path, mode):
             while time.monotonic() - start < 5 and proc.poll() is None:
                 if select.select([master], [], [], 0.05)[0]:
                     output.extend(os.read(master, 16384))
+                if mode == 'ssh-kitty' and reservations < 2:
+                    ids = re.findall(rb',I=(\d+);AAAAAA==', output)
+                    if len(ids) > reservations:
+                        os.write(master, b'\x1b_Gi=%d,I=%s;OK\x1b\\\x1b[0n' %
+                                 (42 + reservations, ids[reservations]))
+                        reservations += 1
                 if output.count(query) > replies:
                     replies += 1
                     if resume or mode in ('bel2', 'delayed', 'opus', 'volume', 'gap'):
@@ -75,6 +89,22 @@ def check(path, mode):
             os.close(slave)
             os.close(master)
     assert bool(replies) == (not local), mode
+    if mode == 'timeout':
+        assert b'No BEL2' not in output
+    if mode == 'ssh-kitty-timeout':
+        assert len(re.findall(rb',I=\d+;AAAAAA==', output)) == 2
+        # Chafa block glyphs above the footer prove the fallback painted video.
+        rows = re.split(rb'\x1b\[(\d+);\d+H', output)
+        assert any(int(row) < 60 and re.search(rb'\xe2[\x96\x97][\x80-\xbf]', content)
+                   for row, content in zip(rows[1::2], rows[2::2])), 'missing text video'
+        assert b'No BEL2' in output and b'\x1b_Ga=T' not in output and len(output) < 1_000_000, len(output)
+    elif kitty:
+        frames = re.findall(rb'a=T,f=24,s=(\d+),v=(\d+),c=\d+,r=\d+,i=(\d+),', output)
+        assert len(frames) >= 3 and max(int(w)*int(h) for w, h, _ in frames) <= 320*180, frames[:3]
+        assert all(a[2] != b[2] for a, b in zip(frames, frames[1:]))
+        for image in (42, 43):
+            assert output.count(b'a=d,d=I,i=%d,' % image) == 1
+        assert b'No BEL2' in output and b't=s,' not in output
     if trace:
         _, before, after = log.read_text().split('play-start')
         def submitted(text):
@@ -148,6 +178,12 @@ with tempfile.TemporaryDirectory() as tmp:
         check(directory, case)
     source = directory / 'test.mp4'
     original = source.rename(directory / 'original.mp4')
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=960x540',
+                    '-i', original, '-map', '0:v', '-map', '1:a', '-t', '4', '-c:v', 'mpeg4',
+                    '-c:a', 'copy', source], check=True)
+    check(directory, 'ssh-kitty')
+    check(directory, 'ssh-kitty-timeout')
+    source.unlink()
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', original, '-itsoffset', '1',
                     '-i', original, '-map', '0:v', '-map', '1:a', '-c', 'copy', source], check=True)
     check(directory, 'delayed')

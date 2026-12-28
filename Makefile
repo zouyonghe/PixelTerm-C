@@ -207,7 +207,7 @@ TEST_COMMON_LINK_OBJECTS = $(OBJDIR)/common.o $(OBJDIR)/text_utils.o $(OBJDIR)/p
 		$(OBJDIR)/ui_render_utils.o $(OBJDIR)/terminal_output.o
 TEST_RENDER_LINK_OBJECTS = $(OBJDIR)/browser.o $(OBJDIR)/renderer.o $(OBJDIR)/pixbuf_utils.o \
 		$(OBJDIR)/kitty_graphics.o
-TEST_MEDIA_LINK_OBJECTS = $(OBJDIR)/gif_player.o $(OBJDIR)/media_buffer.o $(OBJDIR)/preloader.o \
+TEST_MEDIA_LINK_OBJECTS = $(OBJDIR)/gif_player.o $(OBJDIR)/gif_decoder.o $(OBJDIR)/media_buffer.o $(OBJDIR)/preloader.o \
                          $(OBJDIR)/preloader_cache.o $(OBJDIR)/video_player_queue.o \
 		$(OBJDIR)/app_media_session.o $(OBJDIR)/media_playback.o $(OBJDIR)/media_utils.o \
 		$(OBJDIR)/video_player_clock.o $(OBJDIR)/video_player_debug.o $(OBJDIR)/video_player_decode.o \
