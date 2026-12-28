@@ -2541,12 +2541,10 @@ ErrorCode video_player_get_first_frame_at_scale(const gchar *filepath, gint max_
     rgba_frame->height = out_h;
     rgba_frame->format = AV_PIX_FMT_RGBA;
     rgba_frame->color_range = AVCOL_RANGE_JPEG;
-#else
-    sws_context = video_player_create_sws_context(codec_context, out_w, out_h);
-#endif
     if (!sws_context) {
         goto cleanup;
     }
+#endif
 
     while (!frame_ready) {
         int read_result = av_read_frame(format_context, packet);
@@ -2571,6 +2569,18 @@ ErrorCode video_player_get_first_frame_at_scale(const gchar *filepath, gint max_
                 if (sws_scale_frame(sws_context, rgba_frame, decode_frame) < 0)
                     goto cleanup;
 #else
+                /* The first decoded frame may specify a range absent from the stream header. */
+                const AVCodecContext source = {
+                    .width = decode_frame->width,
+                    .height = decode_frame->height,
+                    .pix_fmt = decode_frame->format,
+                    .color_range = decode_frame->color_range == AVCOL_RANGE_UNSPECIFIED
+                                       ? codec_context->color_range
+                                       : decode_frame->color_range,
+                };
+                sws_context = video_player_create_sws_context(&source, out_w, out_h);
+                if (!sws_context)
+                    goto cleanup;
                 int rows = sws_scale(sws_context, (const uint8_t *const *)decode_frame->data,
                                      decode_frame->linesize, 0, codec_context->height,
                                      rgba_frame->data, rgba_frame->linesize);
