@@ -243,26 +243,28 @@ static gboolean video_player_decode_seek_preview_frame(VideoPlayer *player,
     return have_previous;
 }
 
-gboolean video_player_render_seek_preview(VideoPlayer *player, gint64 target_ms) {
+VideoPreviewResult video_player_render_seek_preview(VideoPlayer *player, gint64 target_ms) {
     if (!player) {
-        return FALSE;
+        return PREVIEW_FAILED;
     }
     if (video_player_seek_preview_hook) {
-        return video_player_seek_preview_hook(player, target_ms);
+        return video_player_seek_preview_hook(player, target_ms) ? PREVIEW_READY : PREVIEW_FAILED;
     }
     if (!player->renderer || !player->format_context || !player->codec_context || !player->packet ||
         !player->decode_frame || !player->rgba_frame || !player->sws_context) {
-        return FALSE;
+        return PREVIEW_FAILED;
     }
 
     gint64 preview_pts_ms = target_ms;
     /* Workers are joined during preview. Share the UI budget with blocking demux reads. */
-    player->preview_deadline_us = g_get_monotonic_time() + k_preview_budget_us;
+    gint64 deadline = g_get_monotonic_time() + k_preview_budget_us;
+    atomic_store_explicit(&player->preview_deadline_us, deadline, memory_order_release);
     gboolean decoded = video_player_decode_seek_preview_frame(player, target_ms, &preview_pts_ms);
-    gboolean interrupted = video_player_io_should_interrupt(player);
-    player->preview_deadline_us = 0;
-    if (!decoded || interrupted) {
-        return FALSE;
+    atomic_store_explicit(&player->preview_deadline_us, 0, memory_order_release);
+    if (g_get_monotonic_time() >= deadline)
+        return PREVIEW_TIMEOUT;
+    if (!decoded || g_atomic_int_get(&player->worker_stop)) {
+        return PREVIEW_FAILED;
     }
 
     VideoFrame *frame = NULL;
@@ -295,8 +297,8 @@ gboolean video_player_render_seek_preview(VideoPlayer *player, gint64 target_ms)
     g_mutex_unlock(&player->render_mutex);
 
     if (!frame) {
-        return FALSE;
+        return PREVIEW_FAILED;
     }
     video_player_queue_push(player, frame);
-    return TRUE;
+    return PREVIEW_READY;
 }

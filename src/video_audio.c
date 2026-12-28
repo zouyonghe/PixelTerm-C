@@ -157,6 +157,16 @@ void video_audio_stop(VideoPlayer *player) {
     g_free(audio);
 }
 
+#ifdef HAVE_SDL2_AUDIO
+gboolean video_audio_queue_pcm(guint32 device, const guint8 *pcm, guint bytes) {
+    /* Drop stale audio if the device falls behind. Keep a single large decoder frame intact. */
+    const guint limit = RATE * FRAME_BYTES / 5; /* 200 ms */
+    if (SDL_GetQueuedAudioSize(device) > limit - MIN(bytes, limit))
+        SDL_ClearQueuedAudio(device);
+    return SDL_QueueAudio(device, pcm, bytes) == 0;
+}
+#endif
+
 static gboolean send_pcm(VideoAudio *audio, guint8 *pcm, guint bytes) {
     if (audio->bel2) {
 #if G_BYTE_ORDER == G_BIG_ENDIAN
@@ -179,7 +189,7 @@ static gboolean send_pcm(VideoAudio *audio, guint8 *pcm, guint bytes) {
         return TRUE;
     }
 #ifdef HAVE_SDL2_AUDIO
-    return SDL_QueueAudio(audio->device, pcm, bytes) == 0;
+    return video_audio_queue_pcm(audio->device, pcm, bytes);
 #else
     return FALSE;
 #endif

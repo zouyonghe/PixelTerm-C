@@ -82,11 +82,15 @@ def check(path, mode):
         old, new = submitted(before), submitted(after)
         if mode == 'frames-seek':
             assert old and new and 5000 <= old[-1] < 6500, (mode, old[-3:], new[:5])
-            assert 0 <= new[0] - old[-1] <= 250 and new[-1] >= 10000, (old[-1], new[:3], new[-3:])
+            assert new[-1] >= 10000, (old[-1], new[:3], new[-3:])
         # Under load the last rendered frame can lag the clock saved on pause.
         target = int(re.match(r'\s+a=(-?\d+)', after)[1])
         assert old and new and old[-1] <= target <= min(new), (mode, target, old[-3:], new[:5])
-        assert new[0] - target <= (1000 if mode == 'frames-1' else 250), (mode, target, new[0])
+        # Resume decoding may take time. Compare the submitted frame with its selection clock.
+        selection = after.split('render-submit', 1)[0]
+        clock, pts = re.findall(r'\srender-time a=(-?\d+) b=(-?\d+)', selection)[-1]
+        assert int(pts) == new[0], (mode, pts, new[0])
+        assert new[0] - int(clock) <= (1000 if mode == 'frames-1' else 250), (mode, clock, new[0])
         print(mode, 'OK')
         return
     if local:

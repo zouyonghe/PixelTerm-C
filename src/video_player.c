@@ -390,6 +390,7 @@ VideoPlayer *video_player_new(const RenderProfile *profile) {
         return NULL;
     }
 
+    atomic_init(&player->preview_deadline_us, 0);
     player->is_playing = FALSE;
     player->has_video = FALSE;
     player->at_media_origin = TRUE;
@@ -2218,9 +2219,10 @@ ErrorCode video_player_refresh_paused_frame(VideoPlayer *player) {
     ErrorCode result = video_player_seek_to_ms(player, target_ms);
     if (result != ERROR_NONE) return result;
     video_player_reset_timing_state(player);
-    if (!video_player_render_seek_preview(player, target_ms)) {
+    VideoPreviewResult preview = video_player_render_seek_preview(player, target_ms);
+    if (preview != PREVIEW_READY) {
         video_player_restore_paused_seek_target(player, target_ms);
-        return ERROR_INVALID_IMAGE;
+        return preview == PREVIEW_TIMEOUT ? ERROR_NONE : ERROR_INVALID_IMAGE;
     }
     ErrorCode output_error = ERROR_NONE;
     video_player_render_frame(player, &output_error);
@@ -2294,7 +2296,7 @@ ErrorCode video_player_seek_relative_ms(VideoPlayer *player, gint64 delta_ms) {
     if (was_playing) {
         return video_player_resume_at(player, target_ms);
     } else {
-        if (video_player_render_seek_preview(player, target_ms)) {
+        if (video_player_render_seek_preview(player, target_ms) == PREVIEW_READY) {
             ErrorCode output_error = ERROR_NONE;
             video_player_render_frame(player, &output_error);
             video_player_restore_paused_seek_target(player, target_ms);

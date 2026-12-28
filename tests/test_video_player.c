@@ -15,6 +15,10 @@
 #include "render_profile_fixture.h"
 #include "renderer_test_internal.h"
 #include "terminal_output.h"
+#include "video_audio.h"
+#ifdef HAVE_SDL2_AUDIO
+#include <SDL_audio.h>
+#endif
 #include "video_player_clock_internal.h"
 #include "video_player_decode_internal.h"
 #include "video_player_playback_internal.h"
@@ -1291,7 +1295,7 @@ static void test_seek_preview_rejects_changed_frame_layout(void) {
     g_assert_cmpint(video_player_load(player, fixture_path), ==, ERROR_NONE);
 
     /* Prove this fixture and decoder produce a preview before testing rejection. */
-    g_assert_true(video_player_render_seek_preview(player, 0));
+    g_assert_cmpint(video_player_render_seek_preview(player, 0), ==, PREVIEW_READY);
     g_assert_cmpint(player->preview_deadline_us, ==, 0);
     g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 1);
     video_player_queue_clear(player);
@@ -1309,7 +1313,7 @@ static void test_seek_preview_rejects_changed_frame_layout(void) {
     /* Simulate a mismatch with the layout negotiated when opening the video. */
     player->source_pixel_format = AV_PIX_FMT_NONE;
     g_assert_false(video_player_frame_layout_matches(player, frame));
-    g_assert_false(video_player_render_seek_preview(player, 0));
+    g_assert_cmpint(video_player_render_seek_preview(player, 0), ==, PREVIEW_FAILED);
     g_assert_cmpint(player->preview_deadline_us, ==, 0);
     g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 0);
     av_frame_free(&frame);
@@ -1338,7 +1342,7 @@ static void test_render_seek_preview_uses_hook_before_decoder_setup(void) {
     seek_preview_hook_return_value = TRUE;
     video_player_set_seek_preview_hook_for_test(test_seek_preview_hook);
 
-    g_assert_true(video_player_render_seek_preview(player, 4321));
+    g_assert_cmpint(video_player_render_seek_preview(player, 4321), ==, PREVIEW_READY);
     g_assert_cmpint(seek_preview_hook_call_count, ==, 1);
     g_assert_cmpint(seek_preview_hook_target_ms, ==, 4321);
     g_assert_cmpint(seek_preview_hook_return_count, ==, 1);
@@ -4491,6 +4495,39 @@ static GString *render_fixture_blue_frame(const gchar *path, ImageRenderer *rend
     return rendered;
 }
 
+#ifdef HAVE_SDL2_AUDIO
+static void test_stalled_audio_queue(void) {
+    g_assert_cmpint(SDL_AudioInit("dummy"), ==, 0);
+    SDL_AudioSpec spec = {.freq = 48000, .format = AUDIO_S16SYS, .channels = 2, .samples = 512};
+    SDL_AudioDeviceID device = SDL_OpenAudioDevice(NULL, 0, &spec, NULL, 0);
+    g_assert_cmpuint(device, !=, 0);
+    /* Leave playback paused so the device never consumes the queued PCM. */
+    guint8 block[1920] = {0};
+    for (int i = 0; i < 21; i++)
+        g_assert_true(video_audio_queue_pcm(device, block, sizeof block));
+    g_assert_cmpuint(SDL_GetQueuedAudioSize(device), ==, sizeof block);
+    SDL_CloseAudioDevice(device);
+    SDL_AudioQuit();
+}
+#endif
+
+static int slow_preview_buffer(AVCodecContext *ctx, AVFrame *frame, int flags) {
+    g_usleep(100 * G_TIME_SPAN_MILLISECOND);
+    return avcodec_default_get_buffer2(ctx, frame, flags);
+}
+
+static void test_refresh_paused_frame_timeout(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
+    g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
+    player->paused_pts_ms = 2100;
+    player->codec_context->get_buffer2 = slow_preview_buffer;
+    ErrorCode result = video_player_refresh_paused_frame(player);
+    g_assert_cmpint(result, ==, ERROR_NONE);
+    g_assert_false(video_player_is_playing(player));
+    g_assert_cmpint(video_player_current_position_ms_for_test(player), ==, 2100);
+    video_player_destroy(player);
+}
+
 static void test_refresh_paused_frame_submits_without_playing(void) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 1, KITTY_TRANSFER_DIRECT);
     g_assert_nonnull(player);
@@ -4572,7 +4609,7 @@ static void test_seek_preview_buffer(void) {
     g_assert_cmpint(video_player_load(player, write_decode_scale_video_fixture(3)), ==, ERROR_NONE);
     g_assert_null(player->rgba_buffer);
     video_player_set_render_area(player, 80, 24, 1, 24, 2, 1);
-    g_assert_true(video_player_render_seek_preview(player, 0));
+    g_assert_cmpint(video_player_render_seek_preview(player, 0), ==, PREVIEW_READY);
     g_assert_cmpint(player->rgba_buffer_size, >, 0);
     g_assert_cmpint(player->rgba_buffer_size, <, 256 * 128 * 4);
     VideoFrame *frame = video_player_queue_take_first(player);
@@ -4586,12 +4623,12 @@ static void test_seek_preview_buffer(void) {
     guint8 *buffer = player->rgba_buffer;
     struct SwsContext *context = player->preview_context;
     g_assert_nonnull(context);
-    g_assert_true(video_player_render_seek_preview(player, 40));
+    g_assert_cmpint(video_player_render_seek_preview(player, 40), ==, PREVIEW_READY);
     g_assert_true(buffer == player->rgba_buffer);
     g_assert_true(context == player->preview_context);
     video_player_queue_clear(player);
     video_player_set_render_area(player, 256, 128, 1, 128, 256, 128);
-    g_assert_true(video_player_render_seek_preview(player, 80));
+    g_assert_cmpint(video_player_render_seek_preview(player, 80), ==, PREVIEW_READY);
     g_assert_cmpint(player->rgba_buffer_size, ==, 256 * 128 * 4);
     g_assert_null(player->preview_context);
     video_player_destroy(player);
@@ -4612,7 +4649,7 @@ static void test_seek_preview_alpha(void) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_cmpint(video_player_load(player, path), ==, ERROR_NONE);
     video_player_set_render_area(player, 80, 24, 1, 24, 2, 1);
-    g_assert_true(video_player_render_seek_preview(player, 0));
+    g_assert_cmpint(video_player_render_seek_preview(player, 0), ==, PREVIEW_READY);
     g_assert_cmpint(player->rgba_buffer_size, ==, 128 * 64 * 4);
     g_assert_cmpuint(player->rgba_buffer[3], ==, 0);
     video_player_destroy(player);
@@ -4625,7 +4662,7 @@ static void bench_seek_preview(void) {
     gint initial = player->rgba_buffer_size;
     gint64 start = g_get_monotonic_time();
     for (int i = 0; i < 16; ++i) {
-        g_assert_true(video_player_render_seek_preview(player, 0));
+        g_assert_cmpint(video_player_render_seek_preview(player, 0), ==, PREVIEW_READY);
         video_player_queue_clear(player);
     }
     g_test_message("load=%d preview=%d us/frame=%.1f", initial, player->rgba_buffer_size,
@@ -4761,6 +4798,10 @@ void register_video_player_tests(void) {
     g_test_add_data_func("/video_player/output_bounds/success_shrunken_layout", GINT_TO_POINTER(1), test_layout_replacement_clears_old_coverage);
     g_test_add_data_func("/video_player/output_bounds/failed_seek_preview", GINT_TO_POINTER(2), test_layout_replacement_clears_old_coverage);
     g_test_add_data_func("/video_player/output_bounds/failed_play_restart", GINT_TO_POINTER(3), test_layout_replacement_clears_old_coverage);
+#ifdef HAVE_SDL2_AUDIO
+    g_test_add_func("/video_player/audio/stalled", test_stalled_audio_queue);
+#endif
+    g_test_add_func("/video_player/paused_refresh/timeout", test_refresh_paused_frame_timeout);
     g_test_add_func("/video_player/paused_refresh/submits_without_playing", test_refresh_paused_frame_submits_without_playing);
     g_test_add_func("/video_player/seek_relative/paused_output_failure",
                     test_paused_seek_reports_output_failure);
