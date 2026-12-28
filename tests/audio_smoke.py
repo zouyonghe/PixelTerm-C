@@ -1,4 +1,4 @@
-"""After make: python3 tests/audio_smoke.py (Python 3.11+, SDL2, ffmpeg)."""
+"""After make: python3 tests/audio_smoke.py (Python 3.11+, SDL3, ffmpeg)."""
 import base64
 import os
 from pathlib import Path
@@ -13,8 +13,8 @@ import time
 
 def check(path, mode):
     raw = path / (mode + '.raw')
-    env = dict(os.environ, TERM='xterm-256color', SDL_AUDIODRIVER='disk',
-               SDL_DISKAUDIOFILE=str(raw))
+    env = dict(os.environ, TERM='xterm-256color', SDL_AUDIO_DRIVER='disk',
+               SDL_AUDIO_DISK_OUTPUT_FILE=str(raw))
     for key in ('SSH_CLIENT', 'SSH_CONNECTION', 'SSH_TTY', 'TMUX', 'STY'):
         env.pop(key, None)
     trace = mode.startswith('frames-')
@@ -36,7 +36,7 @@ def check(path, mode):
         actions = [(1.6, b' '), (2.0, b' ')]
     if mode == 'frames-seek':
         actions = [(0.8, b' '), (1.1, b'\x1b[C'), (1.8, b' '), (2.4, b'\x1b[C')]
-    if mode == 'volume':
+    if mode in ('local', 'volume'):
         actions = [(0.6, b'\x1b[6~' * 21), (1.0, b'\x1b[5~' * 21),
                    (1.4, b'm'), (1.9, b'M')]
     with subprocess.Popen(['bin/pixelterm', '--protocol', 'text', path / 'test.mp4'],
@@ -95,6 +95,10 @@ def check(path, mode):
         return
     if local:
         assert raw.exists() and any(raw.read_bytes()), f'missing {mode} PCM'
+        if mode == 'local':
+            pcm = raw.read_bytes().strip(b'\0')
+            # Both volume zero and mute must produce sustained silence between audible sections.
+            assert len(re.findall(rb'\x00{38400,}', pcm)) == 2, 'local volume and mute'
         if mode in ('intro', 'tail'):
             # Count non-silent 10 ms blocks, excluding padding from the SDL disk driver.
             pcm = raw.read_bytes()

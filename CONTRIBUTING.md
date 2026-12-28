@@ -30,12 +30,12 @@ Before you begin, ensure you have the required dependencies installed:
 
 ```bash
 # Ubuntu/Debian (requires FFmpeg 5.1+, e.g., Ubuntu 24.04+ / Debian 12+; Ubuntu 22.04 needs a newer FFmpeg)
-sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf2.0-dev \
+sudo apt-get install libchafa-dev libglib2.0-dev libgdk-pixbuf-2.0-dev \
     libavformat-dev libavcodec-dev libswscale-dev libavutil-dev libswresample-dev \
     pkg-config build-essential
 
 # Optional (local video audio):
-sudo apt-get install libsdl2-dev
+sudo apt-get install libsdl3-dev  # SDL >= 3.2 (Ubuntu 26.04+ / Debian 13+)
 
 # Optional (book support):
 sudo apt-get install libmupdf-dev
@@ -44,7 +44,7 @@ sudo apt-get install libmupdf-dev
 sudo pacman -S chafa glib2 gdk-pixbuf2 ffmpeg pkgconf base-devel
 
 # Optional (local video audio):
-sudo pacman -S sdl2-compat
+sudo pacman -S sdl3
 
 # Optional (book support):
 sudo pacman -S mupdf

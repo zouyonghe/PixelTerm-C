@@ -9,8 +9,8 @@
 #include "terminal_output.h"
 #include "terminal_probe.h"
 #include "video_player_clock_internal.h"
-#ifdef HAVE_SDL2_AUDIO
-#include <SDL.h>
+#ifdef HAVE_SDL3_AUDIO
+#include <SDL3/SDL_init.h>
 #endif
 
 enum { RATE = 48000, FRAME_BYTES = 4, LEAD_MS = 60 };
@@ -27,8 +27,9 @@ typedef struct VideoAudio {
     gboolean bel2;
     guint32 sequence;
     gint64 next_ms;
-#ifdef HAVE_SDL2_AUDIO
-    SDL_AudioDeviceID device;
+#ifdef HAVE_SDL3_AUDIO
+    SDL_AudioStream *output;
+    gint gain_percent;
 #endif
 } VideoAudio;
 
@@ -113,17 +114,17 @@ static gboolean open_output(VideoPlayer *player, VideoAudio *audio) {
         }
         return TRUE;
     }
-#ifdef HAVE_SDL2_AUDIO
-    SDL_AudioSpec spec = {.freq = RATE, .format = AUDIO_S16SYS, .channels = 2, .samples = 512};
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0)
+#ifdef HAVE_SDL3_AUDIO
+    SDL_AudioSpec spec = {.freq = RATE, .format = SDL_AUDIO_S16, .channels = 2};
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
         return FALSE;
-    audio->device = SDL_OpenAudioDevice(NULL, 0, &spec, NULL, 0);
-    if (!audio->device) {
+    audio->output = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+    if (!audio->output) {
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return FALSE;
     }
-    SDL_PauseAudioDevice(audio->device, 0);
-    return TRUE;
+    audio->gain_percent = 100;
+    return SDL_ResumeAudioStreamDevice(audio->output);
 #else
     return FALSE;
 #endif
@@ -142,9 +143,9 @@ void video_audio_stop(VideoPlayer *player) {
                                   TERMINAL_OUTPUT_RESTORE);
         }
     }
-#ifdef HAVE_SDL2_AUDIO
-    if (audio->device) {
-        SDL_CloseAudioDevice(audio->device);
+#ifdef HAVE_SDL3_AUDIO
+    if (audio->output) {
+        SDL_DestroyAudioStream(audio->output);
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
     }
 #endif
@@ -157,13 +158,16 @@ void video_audio_stop(VideoPlayer *player) {
     g_free(audio);
 }
 
-#ifdef HAVE_SDL2_AUDIO
-gboolean video_audio_queue_pcm(guint32 device, const guint8 *pcm, guint bytes) {
+#ifdef HAVE_SDL3_AUDIO
+gboolean video_audio_queue_pcm(SDL_AudioStream *stream, const guint8 *pcm, guint bytes) {
     /* Drop stale audio if the device falls behind. Keep a single large decoder frame intact. */
     const guint limit = RATE * FRAME_BYTES / 5; /* 200 ms */
-    if (SDL_GetQueuedAudioSize(device) > limit - MIN(bytes, limit))
-        SDL_ClearQueuedAudio(device);
-    return SDL_QueueAudio(device, pcm, bytes) == 0;
+    int queued = SDL_GetAudioStreamQueued(stream);
+    if (queued < 0 || bytes > G_MAXINT)
+        return FALSE;
+    if ((guint)queued > limit - MIN(bytes, limit) && !SDL_ClearAudioStream(stream))
+        return FALSE;
+    return SDL_PutAudioStreamData(stream, pcm, (int)bytes);
 }
 #endif
 
@@ -188,8 +192,8 @@ static gboolean send_pcm(VideoAudio *audio, guint8 *pcm, guint bytes) {
         }
         return TRUE;
     }
-#ifdef HAVE_SDL2_AUDIO
-    return video_audio_queue_pcm(audio->device, pcm, bytes);
+#ifdef HAVE_SDL3_AUDIO
+    return video_audio_queue_pcm(audio->output, pcm, bytes);
 #else
     return FALSE;
 #endif
@@ -207,7 +211,7 @@ static gboolean convert_frame(VideoAudio *audio, gint64 now, gint volume_percent
         return FALSE;
     av_frame_unref(frame);
     int count = pcm->nb_samples;
-    if (volume_percent < 100) {
+    if (audio->bel2 && volume_percent < 100) {
         gint16 *samples = (gint16 *)pcm->data[0];
         for (int i = 0; i < count * 2; i++)
             samples[i] = samples[i] * volume_percent / 100;
@@ -230,6 +234,14 @@ static gboolean audio_tick(gpointer data) {
         goto stop;
     if (!video_player_get_target_pts_ms(player, &now))
         return G_SOURCE_CONTINUE;
+    gint volume = player->muted ? 0 : player->volume_percent;
+#ifdef HAVE_SDL3_AUDIO
+    if (audio->output && audio->gain_percent != volume) {
+        if (!SDL_SetAudioStreamGain(audio->output, volume / 100.0f))
+            goto stop;
+        audio->gain_percent = volume;
+    }
+#endif
     if (!audio->started) {
         audio->started = TRUE;
         audio->next_ms = now;
@@ -250,7 +262,7 @@ static gboolean audio_tick(gpointer data) {
                 if (audio->next_ms >= av_sat_add64(now, LEAD_MS))
                     break;
             }
-            if (!convert_frame(audio, now, player->muted ? 0 : player->volume_percent))
+            if (!convert_frame(audio, now, volume))
                 goto stop;
             continue;
         }
