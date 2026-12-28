@@ -12,6 +12,7 @@ void video_player_queue_push(VideoPlayer *player, RenderedFrame *frame);
 static VideoPlayerSeekPreviewHook video_player_seek_preview_hook = NULL;
 /* Include interleaved audio packets while walking a long GOP. */
 static const gint k_video_player_default_preview_decode_attempts = 2048;
+static const gint64 k_preview_budget_us = 75 * G_TIME_SPAN_MILLISECOND;
 static const gint k_video_player_max_preview_receive_invaliddata_attempts = 8;
 static gint video_player_max_preview_decode_attempts = -1;
 
@@ -134,6 +135,8 @@ static gboolean video_player_seek_preview_read_and_send_packet(VideoPlayer *play
     }
 
     int read_result = av_read_frame(player->format_context, player->packet);
+    if (read_result == AVERROR_EXIT)
+        return FALSE;
     if (read_result < 0) {
         player->draining = TRUE;
         return avcodec_send_packet(player->codec_context, NULL) >= 0;
@@ -201,6 +204,8 @@ static gboolean video_player_decode_seek_preview_frame(VideoPlayer *player,
     gint max_attempts = video_player_get_max_preview_decode_attempts_for_test();
     *preview_pts_ms = target_ms;
     for (gint attempts = 0; attempts < max_attempts; attempts++) {
+        if (video_player_io_should_interrupt(player))
+            break;
         if (!video_player_seek_preview_read_and_send_packet(player)) {
             if (!player->draining) {
                 continue;
@@ -251,7 +256,12 @@ gboolean video_player_render_seek_preview(VideoPlayer *player, gint64 target_ms)
     }
 
     gint64 preview_pts_ms = target_ms;
-    if (!video_player_decode_seek_preview_frame(player, target_ms, &preview_pts_ms)) {
+    /* Workers are joined during preview. Share the UI budget with blocking demux reads. */
+    player->preview_deadline_us = g_get_monotonic_time() + k_preview_budget_us;
+    gboolean decoded = video_player_decode_seek_preview_frame(player, target_ms, &preview_pts_ms);
+    gboolean interrupted = video_player_io_should_interrupt(player);
+    player->preview_deadline_us = 0;
+    if (!decoded || interrupted) {
         return FALSE;
     }
 

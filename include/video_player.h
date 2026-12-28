@@ -141,6 +141,7 @@ typedef struct {
     DecodedFrame *spare_frames[2]; /* Protected by queue_mutex; drained after worker joins. */
     /* Atomic stop flag read by decode/render workers. */
     gint worker_stop;
+    gint64 preview_deadline_us;
     gint decode_idle_waits; /* Atomic count of idle waits over the player's lifetime. */
     gboolean render_workers_started;
 } VideoPlayer;

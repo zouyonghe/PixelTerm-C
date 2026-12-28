@@ -137,7 +137,9 @@ gboolean video_player_dimensions_within_limits(gint width, gint height) {
 }
 
 gboolean video_player_io_should_interrupt(VideoPlayer *player) {
-    return player && g_atomic_int_get(&player->worker_stop) != 0;
+    return player &&
+           (g_atomic_int_get(&player->worker_stop) != 0 ||
+            (player->preview_deadline_us && g_get_monotonic_time() >= player->preview_deadline_us));
 }
 
 gboolean video_player_frame_layout_matches(const VideoPlayer *player,

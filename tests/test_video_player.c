@@ -1292,6 +1292,7 @@ static void test_seek_preview_rejects_changed_frame_layout(void) {
 
     /* Prove this fixture and decoder produce a preview before testing rejection. */
     g_assert_true(video_player_render_seek_preview(player, 0));
+    g_assert_cmpint(player->preview_deadline_us, ==, 0);
     g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 1);
     video_player_queue_clear(player);
 
@@ -1309,6 +1310,7 @@ static void test_seek_preview_rejects_changed_frame_layout(void) {
     player->source_pixel_format = AV_PIX_FMT_NONE;
     g_assert_false(video_player_frame_layout_matches(player, frame));
     g_assert_false(video_player_render_seek_preview(player, 0));
+    g_assert_cmpint(player->preview_deadline_us, ==, 0);
     g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 0);
     av_frame_free(&frame);
     video_player_destroy(player);
@@ -3343,6 +3345,18 @@ static void test_create_sws_context_accepts_supported_pixel_formats(void) {
     }
 }
 
+static void test_preview_io_deadline(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
+    g_assert_nonnull(player);
+    player->preview_deadline_us = g_get_monotonic_time() + G_TIME_SPAN_SECOND;
+    g_assert_false(video_player_io_should_interrupt(player));
+    player->preview_deadline_us = g_get_monotonic_time() - 1;
+    g_assert_true(video_player_io_should_interrupt(player));
+    player->preview_deadline_us = 0;
+    g_assert_false(video_player_io_should_interrupt(player));
+    video_player_destroy(player);
+}
+
 static void test_io_interrupt_follows_worker_stop_flag(void) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
@@ -4895,6 +4909,7 @@ void register_video_player_tests(void) {
                     test_create_sws_context_rejects_invalid_pixel_formats);
     g_test_add_func("/video_player/create_sws_context/accepts_supported_pixel_formats",
                     test_create_sws_context_accepts_supported_pixel_formats);
+    g_test_add_func("/video_player/io_interrupt/preview_deadline", test_preview_io_deadline);
     g_test_add_func("/video_player/io_interrupt/follows_worker_stop_flag",
                     test_io_interrupt_follows_worker_stop_flag);
     g_test_add_func("/video_player/frame_layout/seek_preview_rejects_changed_layout",
