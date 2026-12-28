@@ -1,18 +1,18 @@
 #include "gif_player.h"
-#include "common.h"
-#include "kitty_graphics.h"
-#include "terminal_output.h"
-#include "process_env.h"
-#include "gif_player_test_internal.h"
-#include <gdk-pixbuf/gdk-pixbuf.h>
-#include <glib/gstdio.h>
-#include <chafa.h>
-#include <unistd.h>
-#include <sys/ioctl.h>
-#include <gio/gio.h>
 
-// Suppress deprecation warnings for GdkPixbufAnimation and GTimeVal
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#include <chafa.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
+#include <gio/gio.h>
+#include <glib/gstdio.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+#include "common.h"
+#include "gif_decoder.h"
+#include "gif_player_test_internal.h"
+#include "kitty_graphics.h"
+#include "process_env.h"
+#include "terminal_output.h"
 
 static gboolean render_next_frame(gpointer user_data);
 static ErrorCode render_current_frame_internal(GifPlayer *player);
@@ -26,13 +26,10 @@ static void gif_player_snapshot_native(GifPlayer *player) {
             g_get_monotonic_time() - player->kitty_animation_play_started_us;
         player->kitty_animation_play_started_us = 0;
     }
-    GTimeVal origin = {0, 0};
-    gint64 position = player->kitty_animation_play_position_us;
-    GTimeVal time = {position / G_USEC_PER_SEC, position % G_USEC_PER_SEC};
-    GdkPixbufAnimationIter *snapshot = gdk_pixbuf_animation_get_iter(player->animation, &origin);
+    GifCursor *snapshot = gif_cursor_new(player->animation, TRUE);
     if (snapshot) {
-        gdk_pixbuf_animation_iter_advance(snapshot, &time);
-        g_clear_object(&player->iter);
+        gif_cursor_advance(snapshot, player->kitty_animation_play_position_us);
+        g_clear_pointer(&player->iter, gif_cursor_free);
         player->iter = snapshot;
         player->synthetic_timeline = TRUE;
         player->resume_from_current_frame = TRUE;
@@ -45,12 +42,11 @@ void gif_player_set_advance_hook_for_test(GifPlayerAdvanceHook hook) {
     gif_player_advance_hook = hook;
 }
 
-static gboolean gif_player_advance_iter(GdkPixbufAnimationIter *iter,
-                                        const GTimeVal *current_time) {
+static gboolean gif_player_advance_iter(GifCursor *iter, gint64 current_time) {
     if (gif_player_advance_hook) {
-        return gif_player_advance_hook(iter, current_time);
+        return gif_player_advance_hook(iter, &current_time);
     }
-    return gdk_pixbuf_animation_iter_advance(iter, current_time);
+    return gif_cursor_advance(iter, current_time);
 }
 
 static void gif_player_clear_line_cache(GifPlayer *player) {
@@ -107,7 +103,7 @@ static gboolean gif_player_reset_kitty_animation(GifPlayer *player, gboolean del
         kitty_graphics_defer_image_delete(player->kitty_animation_id);
         success = terminal_output_ready(g_get_monotonic_time());
     }
-    g_clear_object(&player->kitty_animation_iter);
+    g_clear_pointer(&player->kitty_animation_iter, gif_cursor_free);
     g_clear_pointer(&player->kitty_animation_delays, g_array_unref);
     player->kitty_animation_hidden = FALSE;
     player->kitty_animation_resume_frame = 0;
@@ -137,79 +133,6 @@ static ErrorCode gif_player_output_failure(GifPlayer *player) {
     gif_player_reset_kitty_animation(player, TRUE);
     fprintf(stderr, "GIF playback failed: %s\n", error_code_to_string(ERROR_OUTPUT_IO));
     return ERROR_OUTPUT_IO;
-}
-
-static gboolean gif_player_skip_gif_sub_blocks(const guint8 *data,
-                                               gsize length,
-                                               gsize *offset) {
-    while (*offset < length) {
-        guint8 block_size = data[(*offset)++];
-        if (block_size == 0) {
-            return TRUE;
-        }
-        if ((gsize)block_size > length - *offset) {
-            return FALSE;
-        }
-        *offset += block_size;
-    }
-    return FALSE;
-}
-
-static guint gif_player_count_gif_frames(const guint8 *data, gsize length) {
-    if (!data || length < 13 ||
-        (memcmp(data, "GIF87a", 6) != 0 && memcmp(data, "GIF89a", 6) != 0)) {
-        return 0;
-    }
-
-    gsize offset = 13;
-    guint8 screen_flags = data[10];
-    if ((screen_flags & 0x80) != 0) {
-        gsize color_table_size = (gsize)3 << ((screen_flags & 0x07) + 1);
-        if (color_table_size > length - offset) {
-            return 0;
-        }
-        offset += color_table_size;
-    }
-
-    guint frame_count = 0;
-    while (offset < length) {
-        guint8 marker = data[offset++];
-        if (marker == 0x3B) {
-            return frame_count;
-        }
-        if (marker == 0x21) {
-            if (offset >= length) {
-                return 0;
-            }
-            offset++;
-            if (!gif_player_skip_gif_sub_blocks(data, length, &offset)) {
-                return 0;
-            }
-            continue;
-        }
-        if (marker != 0x2C || length - offset < 9) {
-            return 0;
-        }
-
-        guint8 image_flags = data[offset + 8];
-        offset += 9;
-        if ((image_flags & 0x80) != 0) {
-            gsize color_table_size = (gsize)3 << ((image_flags & 0x07) + 1);
-            if (color_table_size > length - offset) {
-                return 0;
-            }
-            offset += color_table_size;
-        }
-        if (offset >= length) {
-            return 0;
-        }
-        offset++;
-        if (!gif_player_skip_gif_sub_blocks(data, length, &offset)) {
-            return 0;
-        }
-        frame_count++;
-    }
-    return 0;
 }
 
 static guint32 gif_player_read_le32(const guint8 *data) {
@@ -262,7 +185,7 @@ static guint gif_player_count_webp_frames(const guint8 *data, gsize length) {
 }
 
 guint gif_player_count_gif_frames_for_test(const guint8 *data, gsize length) {
-    return gif_player_count_gif_frames(data, length);
+    return gif_index(data, length, NULL);
 }
 
 guint gif_player_count_webp_frames_for_test(const guint8 *data, gsize length) {
@@ -608,8 +531,8 @@ static gboolean gif_player_native_frame_fits_budget(const GifPlayer *player,
            animation_bytes <= (gsize)256 * 1024 * 1024;
 }
 
-static gint gif_player_iter_delay_ms(GdkPixbufAnimationIter *iter) {
-    gint delay = gdk_pixbuf_animation_iter_get_delay_time(iter);
+static gint gif_player_iter_delay_ms(GifCursor *iter) {
+    gint delay = gif_cursor_delay(iter);
     return delay < 10 ? 10 : delay;
 }
 
@@ -669,25 +592,23 @@ static gboolean gif_player_prepare_kitty_animation(GifPlayer *player, ErrorCode 
         if (*output_error != ERROR_NONE) return FALSE;
     }
     /* Upload the original full cycle; a partial first frame would shorten every loop. */
-    GTimeVal start_time = {0, 0};
-    GdkPixbufAnimationIter *native_iter =
-        gdk_pixbuf_animation_get_iter(player->animation, &start_time);
+    GifCursor *native_iter = gif_cursor_new(player->animation, TRUE);
     if (!native_iter) {
         player->kitty_animation_disabled = TRUE;
         return FALSE;
     }
 
-    GdkPixbuf *pixbuf = gdk_pixbuf_animation_iter_get_pixbuf(native_iter);
+    GdkPixbuf *pixbuf = gif_cursor_frame(native_iter);
     if (gif_player_prepare_renderer(player) != ERROR_NONE) {
         player->kitty_animation_disabled = TRUE;
-        g_object_unref(native_iter);
+        gif_cursor_free(native_iter);
         return FALSE;
     }
     if (renderer_setup_canvas(player->renderer,
                               gdk_pixbuf_get_width(pixbuf),
                               gdk_pixbuf_get_height(pixbuf)) != ERROR_NONE) {
         player->kitty_animation_disabled = TRUE;
-        g_object_unref(native_iter);
+        gif_cursor_free(native_iter);
         return FALSE;
     }
 
@@ -703,13 +624,13 @@ static gboolean gif_player_prepare_kitty_animation(GifPlayer *player, ErrorCode 
     player->kitty_animation_transfer_height = MAX(1, (gint)(height * scale));
     if (!gif_player_native_frame_fits_budget(player, pixbuf)) {
         player->kitty_animation_disabled = TRUE;
-        g_object_unref(native_iter);
+        gif_cursor_free(native_iter);
         return FALSE;
     }
     GdkPixbuf *rgba = gif_player_transfer_rgba(player, pixbuf);
     if (!rgba) {
         player->kitty_animation_disabled = TRUE;
-        g_object_unref(native_iter);
+        gif_cursor_free(native_iter);
         return FALSE;
     }
 
@@ -735,7 +656,7 @@ static gboolean gif_player_prepare_kitty_animation(GifPlayer *player, ErrorCode 
     g_object_unref(rgba);
     if (!root) {
         player->kitty_animation_disabled = TRUE;
-        g_object_unref(native_iter);
+        gif_cursor_free(native_iter);
         return FALSE;
     }
     if (resume) {
@@ -750,7 +671,7 @@ static gboolean gif_player_prepare_kitty_animation(GifPlayer *player, ErrorCode 
     if (!gif_player_submit_kitty_frame(player, root, TRUE)) {
         *output_error = ERROR_OUTPUT_IO;
         player->kitty_animation_disabled = TRUE;
-        g_object_unref(native_iter);
+        gif_cursor_free(native_iter);
         return FALSE;
     }
 
@@ -779,11 +700,11 @@ static gboolean gif_player_prepare_kitty_animation(GifPlayer *player, ErrorCode 
         *output_error = ERROR_OUTPUT_IO;
         gif_player_reset_kitty_animation(player, TRUE);
         player->kitty_animation_disabled = TRUE;
-        g_object_unref(native_iter);
+        gif_cursor_free(native_iter);
         return FALSE;
     }
 
-    g_clear_object(&player->kitty_animation_iter);
+    g_clear_pointer(&player->kitty_animation_iter, gif_cursor_free);
     player->kitty_animation_iter = native_iter;
     player->kitty_animation_elapsed_ms = 0;
     player->kitty_animation_delays = g_array_new(FALSE, FALSE, sizeof(gint));
@@ -801,7 +722,7 @@ static gboolean gif_player_append_kitty_animation_frame(GifPlayer *player, Error
         return FALSE;
     }
 
-    GdkPixbuf *pixbuf = gdk_pixbuf_animation_iter_get_pixbuf(player->kitty_animation_iter);
+    GdkPixbuf *pixbuf = gif_cursor_frame(player->kitty_animation_iter);
     if (!pixbuf) {
         return FALSE;
     }
@@ -1020,11 +941,11 @@ void gif_player_destroy(GifPlayer *player) {
     }
     
     if (player->iter) {
-        g_object_unref(player->iter);
+        gif_cursor_free(player->iter);
     }
     
     if (player->animation) {
-        g_object_unref(player->animation);
+        gif_animation_free(player->animation);
     }
     
     if (player->renderer && player->owns_renderer) {
@@ -1052,12 +973,12 @@ ErrorCode gif_player_load(GifPlayer *player, const gchar *filepath) {
     
     // Clean up previous resources
     if (player->iter) {
-        g_object_unref(player->iter);
+        gif_cursor_free(player->iter);
         player->iter = NULL;
     }
     player->resume_from_current_frame = FALSE;
     if (player->animation) {
-        g_object_unref(player->animation);
+        gif_animation_free(player->animation);
         player->animation = NULL;
     }
     g_free(player->filepath);
@@ -1090,32 +1011,26 @@ ErrorCode gif_player_load(GifPlayer *player, const gchar *filepath) {
         return ERROR_FILE_NOT_FOUND;
     }
 
-    player->animation = gdk_pixbuf_animation_new_from_stream(stream, NULL, &error);
-    if (!player->animation) {
-        g_object_unref(stream);
-        g_clear_error(&error);
-        return ERROR_INVALID_IMAGE;
-    }
-
-    player->is_animated = !gdk_pixbuf_animation_is_static_image(player->animation);
-    player->filepath = g_strdup(filepath);
-    if (contents) {
-        guint frame_count = gif_player_count_gif_frames((const guint8 *)contents, contents_length);
-        if (frame_count == 0) {
-            frame_count = gif_player_count_webp_frames((const guint8 *)contents, contents_length);
-        }
-        if (frame_count <= G_MAXINT) {
-            player->total_frames = (gint)frame_count;
-        }
+    player->animation = gif_animation_load(stream, (const guint8 *)contents, contents_length);
+    if (player->animation) {
+        player->total_frames = gif_animation_frames(player->animation);
+        if (!player->total_frames && contents)
+            player->total_frames =
+                gif_player_count_webp_frames((const guint8 *)contents, contents_length);
+        player->is_animated = gif_animation_is_animated(player->animation);
+        player->iter = gif_cursor_new(player->animation, FALSE);
     }
     g_object_unref(stream);
+    if (!player->iter) {
+        g_clear_pointer(&player->animation, gif_animation_free);
+        player->is_animated = FALSE;
+        return ERROR_INVALID_IMAGE;
+    }
+    player->filepath = g_strdup(filepath);
     player->fixed_frame_valid = FALSE;
     player->last_frame_top_row = 0;
     player->last_frame_height = 0;
     gif_player_clear_line_cache(player);
-    
-    // Initialize iterator
-    player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
     
     return ERROR_NONE;
 }
@@ -1131,7 +1046,7 @@ static ErrorCode render_current_frame_internal(GifPlayer *player) {
     if (error != ERROR_NONE)
         return error;
 
-    GdkPixbuf *frame = gdk_pixbuf_animation_iter_get_pixbuf(player->iter);
+    GdkPixbuf *frame = gif_cursor_frame(player->iter);
     if (!frame) return ERROR_NONE;
 
     // Get image properties
@@ -1207,15 +1122,8 @@ static gboolean render_next_frame(gpointer user_data) {
     
     if (player->kitty_animation_prepared && !player->kitty_animation_complete) {
         player->kitty_animation_elapsed_ms += player->kitty_animation_current_delay_ms;
-        GTimeVal frame_time = {
-            .tv_sec = (glong)(player->kitty_animation_elapsed_ms / 1000),
-            .tv_usec = (glong)((player->kitty_animation_elapsed_ms % 1000) * 1000 + 1)
-        };
-        if (frame_time.tv_usec >= 1000000) {
-            frame_time.tv_sec++;
-            frame_time.tv_usec -= 1000000;
-        }
-        gboolean advanced = gif_player_advance_iter(player->kitty_animation_iter, &frame_time);
+        gint64 frame_time = player->kitty_animation_elapsed_ms * 1000 + 1;
+        gboolean advanced = gif_player_advance_iter(player->kitty_animation_iter, frame_time);
         if (!advanced) {
             player->kitty_animation_unchanged_ticks++;
         } else {
@@ -1228,8 +1136,13 @@ static gboolean render_next_frame(gpointer user_data) {
             if (output_error != ERROR_NONE) goto output_failed;
             player->kitty_animation_disabled = TRUE;
             if (!player->synthetic_timeline) {
-                g_object_unref(player->iter);
-                player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
+                gif_cursor_free(player->iter);
+                player->iter = gif_cursor_new(player->animation, FALSE);
+                if (!player->iter) {
+                    player->is_playing = FALSE;
+                    player->timer_id = 0;
+                    return G_SOURCE_REMOVE;
+                }
             } else player->kitty_animation_play_started_us = g_get_monotonic_time();
             output_error = render_current_frame_internal(player);
         } else if (player->kitty_animation_complete) {
@@ -1241,9 +1154,9 @@ static gboolean render_next_frame(gpointer user_data) {
             gint64 position = player->kitty_animation_play_position_us;
             if (player->kitty_animation_play_started_us)
                 position += g_get_monotonic_time() - player->kitty_animation_play_started_us;
-            GTimeVal time = {position / G_USEC_PER_SEC, position % G_USEC_PER_SEC};
-            gdk_pixbuf_animation_iter_advance(player->iter, &time);
-        } else gdk_pixbuf_animation_iter_advance(player->iter, NULL);
+            gif_cursor_advance(player->iter, position);
+        } else
+            gif_cursor_advance(player->iter, -1);
         if (!gif_player_prepare_kitty_animation(player, &output_error) &&
             output_error == ERROR_NONE) {
             output_error = render_current_frame_internal(player);
@@ -1289,7 +1202,9 @@ ErrorCode gif_player_play(GifPlayer *player) {
     
     // Ensure iterator exists
     if (!player->iter) {
-        player->iter = gdk_pixbuf_animation_get_iter(player->animation, NULL);
+        player->iter = gif_cursor_new(player->animation, FALSE);
+        if (!player->iter)
+            return ERROR_INVALID_IMAGE;
     }
     
     player->is_playing = TRUE;
@@ -1417,7 +1332,7 @@ ErrorCode gif_player_stop(GifPlayer *player) {
     }
 
     if (player->iter) {
-        g_object_unref(player->iter);
+        gif_cursor_free(player->iter);
         player->iter = NULL;
     }
 
