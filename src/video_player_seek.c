@@ -247,7 +247,7 @@ VideoPreviewResult video_player_render_seek_preview(VideoPlayer *player, gint64 
         return PREVIEW_FAILED;
     }
     if (video_player_seek_preview_hook) {
-        return video_player_seek_preview_hook(player, target_ms) ? PREVIEW_READY : PREVIEW_FAILED;
+        return video_player_seek_preview_hook(player, target_ms);
     }
     if (!player->renderer || !player->format_context || !player->codec_context || !player->packet ||
         !player->decode_frame || !player->rgba_frame || !player->sws_context) {

@@ -114,6 +114,7 @@ void video_player_reset_timing_state(VideoPlayer *player) {
     player->rewind_needs_resync = FALSE;
     player->eof_pending = FALSE;
     player->eof_ended = FALSE;
+    player->endpoint_preview_pending = FALSE;
     player->clock_start_us = 0;
     player->clock_start_pts_ms = 0;
     player->smooth_last_pts_ms = 0;

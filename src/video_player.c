@@ -2394,7 +2394,11 @@ static ErrorCode video_player_seek_ms(VideoPlayer *player, gint64 value_ms, gboo
         current_ms = video_player_current_position_ms(player);
     gint64 target_ms =
         video_player_seek_target_ms(relative ? current_ms : 0, value_ms, duration_ms);
-    if (target_ms == current_ms) {
+    g_mutex_lock(&player->state_mutex);
+    gboolean retry_endpoint =
+        !relative && target_ms == duration_ms && player->endpoint_preview_pending;
+    g_mutex_unlock(&player->state_mutex);
+    if (target_ms == current_ms && !retry_endpoint) {
         if (was_playing) {
             return video_player_resume_playback_loop(player);
         }
@@ -2416,7 +2420,7 @@ static ErrorCode video_player_seek_ms(VideoPlayer *player, gint64 value_ms, gboo
     video_player_reset_timing_state(player);
     g_mutex_lock(&player->state_mutex);
     player->at_media_origin = FALSE;
-    player->paused_pts_ms = !was_playing ? target_ms : G_MININT64;
+    player->paused_pts_ms = was_playing || retry_endpoint ? G_MININT64 : target_ms;
     player->fallback_pts_ms = target_ms;
     player->rewind_needs_resync = TRUE;
     player->fixed_frame_valid = FALSE;
@@ -2428,13 +2432,24 @@ static ErrorCode video_player_seek_ms(VideoPlayer *player, gint64 value_ms, gboo
         return video_player_resume_at(player, target_ms);
     }
     ErrorCode output_error = ERROR_NONE;
-    if (video_player_render_seek_preview(player, target_ms) == PREVIEW_READY) {
+    gboolean ready = video_player_render_seek_preview(player, target_ms) == PREVIEW_READY;
+    if (ready)
         video_player_render_frame(player, &output_error);
-        if (!was_playing)
-            video_player_restore_paused_seek_target(player, target_ms);
+    if (was_playing || retry_endpoint) {
+        /* A render tick can succeed with an empty queue. Only presentation updates the PTS. */
+        g_mutex_lock(&player->state_mutex);
+        gboolean shown = player->last_presented_pts_ms != G_MININT64;
+        if (!shown) {
+            player->is_playing = FALSE;
+            player->paused_pts_ms = target_ms;
+            player->endpoint_preview_pending = TRUE;
+        }
+        g_mutex_unlock(&player->state_mutex);
+        if (shown)
+            video_player_handle_terminal_eof(player);
+    } else if (ready) {
+        video_player_restore_paused_seek_target(player, target_ms);
     }
-    if (was_playing)
-        video_player_handle_terminal_eof(player);
     return output_error;
 }
 

@@ -426,6 +426,37 @@ static void test_video_timeline_click(void) {
     input_dispatch_test_reset_stubs();
 }
 
+static VideoPreviewResult endpoint_preview_result;
+
+static VideoPreviewResult interrupt_endpoint_preview(VideoPlayer *player, gint64 target_ms) {
+    (void)player;
+    g_assert_cmpint(target_ms, ==, 6000);
+    return endpoint_preview_result;
+}
+
+static void test_video_timeline_retry(gconstpointer data) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
+    g_assert_nonnull(player);
+    g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
+    GString *capture = g_string_new(NULL);
+    TerminalSink sink = terminal_sink_gstring(capture);
+    terminal_output_set_sink(&sink);
+    g_assert_cmpint(video_player_play(player), ==, ERROR_NONE);
+    endpoint_preview_result = GPOINTER_TO_INT(data);
+    video_player_set_seek_preview_hook_for_test(interrupt_endpoint_preview);
+    g_assert_cmpint(video_player_seek_absolute_ms(player, 6000), ==, ERROR_NONE);
+    video_player_set_seek_preview_hook_for_test(NULL);
+    g_assert_false(player->eof_ended);
+    g_assert_false(video_player_is_playing(player));
+    g_assert_cmpint(player->paused_pts_ms, ==, 6000);
+    g_assert_cmpint(video_player_seek_absolute_ms(player, 6000), ==, ERROR_NONE);
+    g_assert_cmpint(player->last_presented_pts_ms, ==, 5000);
+    g_assert_true(player->eof_ended);
+    video_player_destroy(player);
+    terminal_output_set_sink(NULL);
+    g_string_free(capture, TRUE);
+}
+
 static void test_video_timeline_end(gconstpointer data) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
     g_assert_nonnull(player);
@@ -1283,6 +1314,12 @@ static void test_video_fps_second_toggle_restores_stats_row(void) {
 void register_input_dispatch_key_single_tests(void) {
     g_test_add_func("/input_dispatch_key_single/video/progress_optional_outputs", test_video_progress_optional_outputs);
     g_test_add_func("/input_dispatch_key_single/video/timeline_click", test_video_timeline_click);
+    g_test_add_data_func("/input_dispatch_key_single/video/retry_empty",
+                         GINT_TO_POINTER(PREVIEW_READY), test_video_timeline_retry);
+    g_test_add_data_func("/input_dispatch_key_single/video/retry_failed",
+                         GINT_TO_POINTER(PREVIEW_FAILED), test_video_timeline_retry);
+    g_test_add_data_func("/input_dispatch_key_single/video/retry_timeout",
+                         GINT_TO_POINTER(PREVIEW_TIMEOUT), test_video_timeline_retry);
     g_test_add_data_func("/input_dispatch_key_single/video/seek_to_end", GINT_TO_POINTER(TRUE),
                          test_video_timeline_end);
     g_test_add_data_func("/input_dispatch_key_single/video/seek_from_end", GINT_TO_POINTER(FALSE),
