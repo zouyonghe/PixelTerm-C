@@ -2390,9 +2390,10 @@ static ErrorCode video_player_seek_ms(VideoPlayer *player, gint64 value_ms, gboo
 
     gint64 current_ms, duration_ms;
     video_player_get_progress(player, &current_ms, &duration_ms);
-    if (restart_from_eof)
+    if (relative && restart_from_eof)
         current_ms = video_player_current_position_ms(player);
-    gint64 target_ms = video_player_seek_target_ms(relative ? current_ms : 0, value_ms, duration_ms);
+    gint64 target_ms =
+        video_player_seek_target_ms(relative ? current_ms : 0, value_ms, duration_ms);
     if (target_ms == current_ms) {
         if (was_playing) {
             return video_player_resume_playback_loop(player);
@@ -2422,18 +2423,19 @@ static ErrorCode video_player_seek_ms(VideoPlayer *player, gint64 value_ms, gboo
     video_player_clear_text_cache(player);
     g_mutex_unlock(&player->state_mutex);
 
-    if (was_playing) {
+    /* Preroll at the exact end would discard every frame, including the last one. */
+    if (was_playing && (relative || duration_ms <= 0 || target_ms < duration_ms)) {
         return video_player_resume_at(player, target_ms);
-    } else {
-        if (video_player_render_seek_preview(player, target_ms) == PREVIEW_READY) {
-            ErrorCode output_error = ERROR_NONE;
-            video_player_render_frame(player, &output_error);
-            video_player_restore_paused_seek_target(player, target_ms);
-            return output_error;
-        }
     }
-
-    return ERROR_NONE;
+    ErrorCode output_error = ERROR_NONE;
+    if (video_player_render_seek_preview(player, target_ms) == PREVIEW_READY) {
+        video_player_render_frame(player, &output_error);
+        if (!was_playing)
+            video_player_restore_paused_seek_target(player, target_ms);
+    }
+    if (was_playing)
+        video_player_handle_terminal_eof(player);
+    return output_error;
 }
 
 ErrorCode video_player_seek_relative_ms(VideoPlayer *player, gint64 delta_ms) {

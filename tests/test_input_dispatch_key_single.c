@@ -393,7 +393,8 @@ static void test_video_timeline_click(void) {
     g_assert_cmpint(app_update_video_progress(&app), ==, ERROR_NONE);
     g_assert_nonnull(strstr(capture->str, "\033[20;11H["));
 
-    InputEvent click = {.type = INPUT_MOUSE_PRESS, .mouse_button = MOUSE_BUTTON_LEFT, .mouse_y = 20};
+    InputEvent click = {
+        .type = INPUT_MOUSE_PRESS, .mouse_button = MOUSE_BUTTON_LEFT, .mouse_y = 20};
     const gint columns[] = {31, 12, 50, 11, 51, 31};
     const gint64 targets[] = {3000, 0, 6000, 0, 6000, 3000};
     for (guint i = 0; i < G_N_ELEMENTS(columns); i++) {
@@ -423,6 +424,31 @@ static void test_video_timeline_click(void) {
     terminal_output_set_sink(NULL);
     g_string_free(capture, TRUE);
     input_dispatch_test_reset_stubs();
+}
+
+static void test_video_timeline_end(gconstpointer data) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 4, KITTY_TRANSFER_AUTO);
+    g_assert_nonnull(player);
+    g_assert_cmpint(video_player_load(player, write_seek_preview_video_fixture()), ==, ERROR_NONE);
+    GString *capture = g_string_new(NULL);
+    TerminalSink sink = terminal_sink_gstring(capture);
+    terminal_output_set_sink(&sink);
+    if (GPOINTER_TO_INT(data)) {
+        g_assert_cmpint(video_player_play(player), ==, ERROR_NONE);
+        g_assert_cmpint(video_player_seek_absolute_ms(player, 6000), ==, ERROR_NONE);
+        g_assert_true(player->eof_ended);
+        g_assert_cmpint(player->last_presented_pts_ms, ==, 5000);
+    } else {
+        player->last_presented_pts_ms = 5000;
+        video_player_handle_terminal_eof_for_test(player);
+        g_assert_cmpint(video_player_seek_absolute_ms(player, 5000), ==, ERROR_NONE);
+        g_assert_false(player->eof_ended);
+        g_assert_cmpint(player->paused_pts_ms, ==, 5000);
+    }
+    g_assert_false(video_player_is_playing(player));
+    video_player_destroy(player);
+    terminal_output_set_sink(NULL);
+    g_string_free(capture, TRUE);
 }
 
 static void test_video_progress_visible_while_paused(gconstpointer data) {
@@ -1257,6 +1283,10 @@ static void test_video_fps_second_toggle_restores_stats_row(void) {
 void register_input_dispatch_key_single_tests(void) {
     g_test_add_func("/input_dispatch_key_single/video/progress_optional_outputs", test_video_progress_optional_outputs);
     g_test_add_func("/input_dispatch_key_single/video/timeline_click", test_video_timeline_click);
+    g_test_add_data_func("/input_dispatch_key_single/video/seek_to_end", GINT_TO_POINTER(TRUE),
+                         test_video_timeline_end);
+    g_test_add_data_func("/input_dispatch_key_single/video/seek_from_end", GINT_TO_POINTER(FALSE),
+                         test_video_timeline_end);
     g_test_add_func("/input_dispatch_key_single/video/wheel_and_arrow_share_seek", test_video_wheel_and_arrow_share_seek);
     g_test_add_data_func("/input_dispatch_key_single/video/progress_60_columns", GINT_TO_POINTER(60),
                          test_video_progress_visible_while_paused);
