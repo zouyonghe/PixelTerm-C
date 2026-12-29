@@ -13,6 +13,7 @@ struct AVFormatContext;
 struct AVFrame;
 struct AVPacket;
 struct SwsContext;
+struct VideoQueueWaiter;
 
 typedef struct {
     struct AVFrame *source; /* Referenced YUV until a Kitty render worker converts it. */
@@ -143,6 +144,7 @@ typedef struct {
     GCond decode_queue_has_space;
     GCond decode_queue_has_items;
     GQueue *frame_queue;
+    struct VideoQueueWaiter *frame_queue_waiters; /* Protected by queue_mutex. */
     GQueue *decode_queue;
     gint render_in_flight;
     DecodedFrame *spare_frames[2]; /* Protected by queue_mutex; drained after worker joins. */
