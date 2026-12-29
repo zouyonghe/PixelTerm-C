@@ -2395,8 +2395,8 @@ static ErrorCode video_player_seek_ms(VideoPlayer *player, gint64 value_ms, gboo
     gint64 target_ms =
         video_player_seek_target_ms(relative ? current_ms : 0, value_ms, duration_ms);
     g_mutex_lock(&player->state_mutex);
-    gboolean retry_endpoint =
-        !relative && target_ms == duration_ms && player->endpoint_preview_pending;
+    gboolean retry_endpoint = !relative && duration_ms > 0 && target_ms == duration_ms &&
+                              player->endpoint_preview_pending;
     g_mutex_unlock(&player->state_mutex);
     if (target_ms == current_ms && !retry_endpoint) {
         if (was_playing) {
