@@ -2850,14 +2850,16 @@ typedef struct {
 
 static void queue_wait_hook_count(void *user_data) {
     QueueWaitCountSignal *signal = (QueueWaitCountSignal *)user_data;
-    if (!signal) return;
+    if (!signal)
+        return;
     g_mutex_lock(&signal->mutex);
     signal->count++;
     g_cond_broadcast(&signal->cond);
     g_mutex_unlock(&signal->mutex);
 }
 
-static void wait_for_count_or_fail(QueueWaitCountSignal *signal, gint target, const gchar *message) {
+static void wait_for_count_or_fail(QueueWaitCountSignal *signal, gint target,
+                                   const gchar *message) {
     gint64 deadline = g_get_monotonic_time() + 2 * G_TIME_SPAN_SECOND;
     g_mutex_lock(&signal->mutex);
     while (signal->count < target) {
@@ -2894,10 +2896,8 @@ static void test_queue_insert_sorted_admits_earlier_pts_before_newer_waiter(void
     QueueWaitCountSignal signal = {0};
     g_mutex_init(&signal.mutex);
     g_cond_init(&signal.cond);
-    video_player_set_queue_wait_hook_for_test(player,
-                                              VIDEO_PLAYER_TEST_QUEUE_RENDER,
-                                              queue_wait_hook_count,
-                                              &signal);
+    video_player_set_queue_wait_hook_for_test(player, VIDEO_PLAYER_TEST_QUEUE_RENDER,
+                                              queue_wait_hook_count, &signal);
 
     for (gint round = 0; round < 20; round++) {
         gint64 base_pts = (gint64)round * 1000;
@@ -2914,18 +2914,16 @@ static void test_queue_insert_sorted_admits_earlier_pts_before_newer_waiter(void
             .player = player,
             .frame = make_test_frame_with_generation(base_pts + 200, generation),
         };
-        GThread *newer_thread = g_thread_new("queue-waiter-newer",
-                                             queue_ordered_insert_thread_main,
-                                             &newer_call);
+        GThread *newer_thread =
+            g_thread_new("queue-waiter-newer", queue_ordered_insert_thread_main, &newer_call);
         wait_for_count_or_fail(&signal, 1, "Timed out waiting for newer render waiter");
 
         QueueOrderedInsertCall older_call = {
             .player = player,
             .frame = make_test_frame_with_generation(base_pts + 100, generation),
         };
-        GThread *older_thread = g_thread_new("queue-waiter-older",
-                                             queue_ordered_insert_thread_main,
-                                             &older_call);
+        GThread *older_thread =
+            g_thread_new("queue-waiter-older", queue_ordered_insert_thread_main, &older_call);
         wait_for_count_or_fail(&signal, 2, "Timed out waiting for older render waiter");
 
         g_assert_cmpint(video_player_queue_pop_pts_for_test(player), ==, base_pts);
@@ -2941,10 +2939,7 @@ static void test_queue_insert_sorted_admits_earlier_pts_before_newer_waiter(void
         g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 0);
     }
 
-    video_player_set_queue_wait_hook_for_test(NULL,
-                                              VIDEO_PLAYER_TEST_QUEUE_RENDER,
-                                              NULL,
-                                              NULL);
+    video_player_set_queue_wait_hook_for_test(NULL, VIDEO_PLAYER_TEST_QUEUE_RENDER, NULL, NULL);
     g_cond_clear(&signal.cond);
     g_mutex_clear(&signal.mutex);
     video_player_destroy(player);
@@ -2962,12 +2957,12 @@ static void test_queue_insert_sorted_reports_rejected_stale_frame(void) {
     g_mutex_unlock(&player->state_mutex);
 
     guint generation = player->playback_generation;
-    g_assert_false(video_player_queue_insert_sorted(
-        player, make_test_frame_with_generation(500, generation)));
+    g_assert_false(
+        video_player_queue_insert_sorted(player, make_test_frame_with_generation(500, generation)));
     g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 0);
 
-    g_assert_true(video_player_queue_insert_sorted(
-        player, make_test_frame_with_generation(533, generation)));
+    g_assert_true(
+        video_player_queue_insert_sorted(player, make_test_frame_with_generation(533, generation)));
     g_assert_cmpint(video_player_queue_pop_pts_for_test(player), ==, 533);
 
     video_player_destroy(player);

@@ -1725,7 +1725,8 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
         frame->generation = decoded->generation;
         video_player_update_queue_depth(player, rendered_w, rendered_h);
         if (video_player_queue_insert_sorted(player, frame)) {
-            video_player_debug_log(player, "worker-push", decoded->pts_ms, rendered_w, rendered_h, pixel_mode);
+            video_player_debug_log(player, "worker-push", decoded->pts_ms, rendered_w, rendered_h,
+                                   pixel_mode);
         }
         video_player_render_work_finished(player, decoded);
     }

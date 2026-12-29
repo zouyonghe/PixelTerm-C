@@ -86,7 +86,8 @@ static void video_player_waiter_add_locked(VideoPlayer *player, struct VideoQueu
     player->frame_queue_waiters = waiter;
 }
 
-static void video_player_waiter_remove_locked(VideoPlayer *player, struct VideoQueueWaiter *waiter) {
+static void video_player_waiter_remove_locked(VideoPlayer *player,
+                                              struct VideoQueueWaiter *waiter) {
     struct VideoQueueWaiter **link = &player->frame_queue_waiters;
     while (*link) {
         if (*link == waiter) {
@@ -153,8 +154,9 @@ static gboolean video_player_queue_admit_locked(VideoPlayer *player, VideoFrame 
         video_player_waiter_remove_locked(player, &waiter);
     }
 
-    gboolean admitted = !g_atomic_int_get(&player->worker_stop) &&
-                        !video_player_should_reject_rendered_frame_locked(player, frame, check_stale_pts);
+    gboolean admitted =
+        !g_atomic_int_get(&player->worker_stop) &&
+        !video_player_should_reject_rendered_frame_locked(player, frame, check_stale_pts);
     if (!admitted && player->frame_queue_waiters) {
         g_cond_broadcast(&player->frame_queue_has_space);
     }
