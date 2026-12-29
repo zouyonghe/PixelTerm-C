@@ -6,7 +6,7 @@
 
 **ターミナルで画像を見て、動画を再生し、電子書籍を読む。**
 
-![Version](https://img.shields.io/badge/Version-v1.9.7-blue)
+![Version](https://img.shields.io/badge/Version-v1.9.8-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![ライセンス](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](../../LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/KqdXy8MQV)

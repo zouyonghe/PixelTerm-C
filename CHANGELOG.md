@@ -1,5 +1,10 @@
 # Changelog
 
+- v1.9.8: Seek videos by clicking the progress bar.
+    - **Video Timeline Seeking**: Left-click anywhere on the video progress bar (including its brackets) to seek directly to that position while keeping playback playing or paused; clicking elsewhere continues to toggle play/pause.
+    - **Endpoint Seek & EOF Handling**: Present the covering final frame before finalizing EOF when seeking to the end, clear EOF when seeking away from the end, and retry endpoint presentation cleanly across timeout, paused refresh, or resume.
+    - **Docs**: Add project logo and community links to the README, and update English, Chinese, and Japanese control guides for progress-bar seeking.
+
 - v1.9.7: Fix skipped video frames when the playback queue fills. Earlier frames waiting for space now enter the queue first.
 
 - v1.9.6: Improve video audio, SSH playback, GIFs and progress reporting.
