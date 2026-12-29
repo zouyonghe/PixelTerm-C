@@ -115,6 +115,7 @@ void video_player_reset_timing_state(VideoPlayer *player) {
     player->eof_pending = FALSE;
     player->eof_ended = FALSE;
     player->endpoint_preview_pending = FALSE;
+    player->endpoint_preview_eof = FALSE;
     player->clock_start_us = 0;
     player->clock_start_pts_ms = 0;
     player->smooth_last_pts_ms = 0;

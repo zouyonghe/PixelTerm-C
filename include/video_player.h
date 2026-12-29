@@ -71,6 +71,7 @@ typedef struct {
     gboolean at_media_origin;
     gint64 paused_pts_ms;
     gboolean endpoint_preview_pending;
+    gboolean endpoint_preview_eof;
     gint64 preroll_until_ms;
     gint64 media_end_ms;
     gint bel2_support;   /* Main context: 0 unknown, >0 supported, <0 unsupported. */
