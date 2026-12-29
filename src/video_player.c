@@ -2357,12 +2357,12 @@ ErrorCode video_player_refresh_paused_frame(VideoPlayer *player) {
     return output_error;
 }
 
-ErrorCode video_player_seek_relative_ms(VideoPlayer *player, gint64 delta_ms) {
+static ErrorCode video_player_seek_ms(VideoPlayer *player, gint64 value_ms, gboolean relative) {
     if (!player || !video_player_has_video(player)) {
         return ERROR_INVALID_ARGS;
     }
 
-    if (delta_ms == 0) {
+    if (relative && value_ms == 0) {
         return ERROR_NONE;
     }
 
@@ -2392,7 +2392,7 @@ ErrorCode video_player_seek_relative_ms(VideoPlayer *player, gint64 delta_ms) {
     video_player_get_progress(player, &current_ms, &duration_ms);
     if (restart_from_eof)
         current_ms = video_player_current_position_ms(player);
-    gint64 target_ms = video_player_seek_target_ms(current_ms, delta_ms, duration_ms);
+    gint64 target_ms = video_player_seek_target_ms(relative ? current_ms : 0, value_ms, duration_ms);
     if (target_ms == current_ms) {
         if (was_playing) {
             return video_player_resume_playback_loop(player);
@@ -2434,6 +2434,14 @@ ErrorCode video_player_seek_relative_ms(VideoPlayer *player, gint64 delta_ms) {
     }
 
     return ERROR_NONE;
+}
+
+ErrorCode video_player_seek_relative_ms(VideoPlayer *player, gint64 delta_ms) {
+    return video_player_seek_ms(player, delta_ms, TRUE);
+}
+
+ErrorCode video_player_seek_absolute_ms(VideoPlayer *player, gint64 position_ms) {
+    return video_player_seek_ms(player, position_ms, FALSE);
 }
 
 gboolean video_player_is_playing(const VideoPlayer *player) {

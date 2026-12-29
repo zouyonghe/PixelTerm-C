@@ -112,6 +112,7 @@ typedef struct {
     gint64 video_progress_seconds;
     gint video_progress_filled_cells;
     gboolean video_progress_drawn;
+    gint video_progress_row, video_progress_first_col, video_progress_cells;
     gboolean video_progress_dirty;
 
     // Application state
