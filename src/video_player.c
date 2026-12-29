@@ -2408,9 +2408,14 @@ ErrorCode video_player_refresh_paused_frame(VideoPlayer *player) {
     if (!shown && pending_endpoint) {
         player->endpoint_preview_pending = TRUE;
         player->endpoint_preview_eof = pending_eof;
+    } else if (shown && pending_endpoint && pending_eof) {
+        player->paused_pts_ms = G_MININT64;
     }
     g_mutex_unlock(&player->state_mutex);
-    video_player_restore_paused_seek_target(player, target_ms);
+    if (shown && pending_endpoint && pending_eof)
+        video_player_handle_terminal_eof(player);
+    else
+        video_player_restore_paused_seek_target(player, target_ms);
     return output_error;
 }
 
