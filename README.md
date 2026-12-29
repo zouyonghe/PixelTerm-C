@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/logo.png" alt="PixelTerm-C Logo" width="128" height="128" />
+
 # PixelTerm-C
 
 **Browse images, play videos and read books in your terminal.**
@@ -7,6 +9,8 @@
 ![Version](https://img.shields.io/badge/Version-v1.9.7-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![License](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/KqdXy8MQV)
+![QQ](https://img.shields.io/badge/QQ-1259085392-12B7F5?logo=tencentqq&logoColor=white)
 
 **English** · [简体中文](docs/i18n/README_zh.md) · [日本語](docs/i18n/README_ja.md)
 
@@ -156,6 +160,11 @@ Run `make test` to check the build. To install system-wide, run `sudo make insta
 | [Troubleshooting](docs/guides/TROUBLESHOOTING.md) | Display and playback problems |
 
 [All documentation](docs/README.md) · [Development](docs/development/DEVELOPMENT.md)
+
+## Community
+
+- **Discord**: [Join our Discord server](https://discord.gg/KqdXy8MQV)
+- **QQ**: `1259085392`
 
 ## License
 
