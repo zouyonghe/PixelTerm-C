@@ -11,7 +11,7 @@ void video_player_decode_queue_push(VideoPlayer *player, DecodedFrame *frame);
 DecodedFrame *video_player_decode_queue_take(VideoPlayer *player);
 DecodedFrame *video_player_decode_queue_wait_and_take(VideoPlayer *player);
 void video_player_queue_push(VideoPlayer *player, VideoFrame *frame);
-void video_player_queue_insert_sorted(VideoPlayer *player, VideoFrame *frame);
+gboolean video_player_queue_insert_sorted(VideoPlayer *player, VideoFrame *frame);
 RenderedFrame *video_player_queue_take_first(VideoPlayer *player);
 RenderedFrame *video_player_queue_take_for_playback(VideoPlayer *player, gint64 target_pts_ms,
                                                     gint64 max_late_ms);

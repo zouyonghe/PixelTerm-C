@@ -75,14 +75,65 @@ static void video_player_queue_prune_locked(VideoPlayer *player) {
     if (removed) g_cond_broadcast(&player->frame_queue_has_space);
 }
 
+struct VideoQueueWaiter {
+    gint64 pts_ms;
+    guint generation;
+    struct VideoQueueWaiter *next;
+};
+
+static void video_player_waiter_add_locked(VideoPlayer *player, struct VideoQueueWaiter *waiter) {
+    waiter->next = player->frame_queue_waiters;
+    player->frame_queue_waiters = waiter;
+}
+
+static void video_player_waiter_remove_locked(VideoPlayer *player,
+                                              struct VideoQueueWaiter *waiter) {
+    struct VideoQueueWaiter **link = &player->frame_queue_waiters;
+    while (*link) {
+        if (*link == waiter) {
+            *link = waiter->next;
+            waiter->next = NULL;
+            return;
+        }
+        link = &(*link)->next;
+    }
+}
+
+static gboolean video_player_has_earlier_waiter_locked(const VideoPlayer *player,
+                                                       const struct VideoQueueWaiter *self) {
+    for (const struct VideoQueueWaiter *w = player->frame_queue_waiters; w; w = w->next) {
+        if (w != self && w->generation == self->generation && w->pts_ms < self->pts_ms) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 static gboolean video_player_queue_admit_locked(VideoPlayer *player, VideoFrame *frame, gboolean check_stale_pts) {
     gboolean logged_full = FALSE;
-    while (!g_atomic_int_get(&player->worker_stop) &&
-           player->max_queue_size > 0 &&
-           g_queue_get_length(player->frame_queue) >= (guint)player->max_queue_size) {
-        video_player_queue_prune_locked(player);
-        if (g_queue_get_length(player->frame_queue) < (guint)player->max_queue_size) break;
-        if (!logged_full) {
+    struct VideoQueueWaiter waiter = {
+        .pts_ms = frame->pts_ms,
+        .generation = frame->generation,
+        .next = NULL,
+    };
+    if (check_stale_pts) {
+        video_player_waiter_add_locked(player, &waiter);
+    }
+
+    while (!g_atomic_int_get(&player->worker_stop)) {
+        gboolean queue_full =
+            player->max_queue_size > 0 &&
+            g_queue_get_length(player->frame_queue) >= (guint)player->max_queue_size;
+        if (queue_full) {
+            video_player_queue_prune_locked(player);
+            queue_full = g_queue_get_length(player->frame_queue) >= (guint)player->max_queue_size;
+        }
+        gboolean earlier_waiter =
+            check_stale_pts && video_player_has_earlier_waiter_locked(player, &waiter);
+        if (!queue_full && !earlier_waiter) {
+            break;
+        }
+        if (queue_full && !logged_full) {
             gint64 pts_ms = frame->pts_ms;
             g_mutex_unlock(&player->queue_mutex);
             video_player_debug_log(player, "worker-skip-full", pts_ms, 0, 0, 0);
@@ -90,11 +141,26 @@ static gboolean video_player_queue_admit_locked(VideoPlayer *player, VideoFrame 
             logged_full = TRUE;
             continue;
         }
-        video_player_notify_queue_wait_hook(player, VIDEO_PLAYER_TEST_QUEUE_RENDER);
+        if (queue_full) {
+            video_player_notify_queue_wait_hook(player, VIDEO_PLAYER_TEST_QUEUE_RENDER);
+        } else {
+            /* Yield the open slot to an older same-generation waiter before sleeping. */
+            g_cond_broadcast(&player->frame_queue_has_space);
+        }
         g_cond_wait(&player->frame_queue_has_space, &player->queue_mutex);
     }
-    return !g_atomic_int_get(&player->worker_stop) &&
-           !video_player_should_reject_rendered_frame_locked(player, frame, check_stale_pts);
+
+    if (check_stale_pts) {
+        video_player_waiter_remove_locked(player, &waiter);
+    }
+
+    gboolean admitted =
+        !g_atomic_int_get(&player->worker_stop) &&
+        !video_player_should_reject_rendered_frame_locked(player, frame, check_stale_pts);
+    if (!admitted && player->frame_queue_waiters) {
+        g_cond_broadcast(&player->frame_queue_has_space);
+    }
+    return admitted;
 }
 
 guint video_player_queue_length(VideoPlayer *player) {
@@ -199,17 +265,17 @@ static gboolean video_player_should_reject_rendered_frame_locked(VideoPlayer *pl
     return FALSE;
 }
 
-void video_player_queue_insert_sorted(VideoPlayer *player, VideoFrame *frame) {
+gboolean video_player_queue_insert_sorted(VideoPlayer *player, VideoFrame *frame) {
     if (!player || !player->frame_queue || !frame) {
         video_frame_destroy(frame);
-        return;
+        return FALSE;
     }
 
     g_mutex_lock(&player->queue_mutex);
     if (!video_player_queue_admit_locked(player, frame, TRUE)) {
         g_mutex_unlock(&player->queue_mutex);
         video_frame_destroy(frame);
-        return;
+        return FALSE;
     }
 
     GList *insert_before = player->frame_queue->head;
@@ -226,7 +292,13 @@ void video_player_queue_insert_sorted(VideoPlayer *player, VideoFrame *frame) {
         g_queue_push_tail(player->frame_queue, frame);
     }
     if (g_queue_peek_head(player->frame_queue) == frame) video_player_wake_tick_locked(player);
+    if (player->frame_queue_waiters &&
+        (player->max_queue_size <= 0 ||
+         g_queue_get_length(player->frame_queue) < (guint)player->max_queue_size)) {
+        g_cond_broadcast(&player->frame_queue_has_space);
+    }
     g_mutex_unlock(&player->queue_mutex);
+    return TRUE;
 }
 
 static VideoFrame *video_player_queue_take_for_time(VideoPlayer *player,

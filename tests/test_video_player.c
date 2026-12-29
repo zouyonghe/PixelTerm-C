@@ -2842,6 +2842,144 @@ static void test_queue_insert_sorted_rejects_old_generation_after_eof_invalidati
     video_player_destroy(player);
 }
 
+typedef struct {
+    GMutex mutex;
+    GCond cond;
+    GThread *waiters[2];
+    gint count;
+} QueueWaitCountSignal;
+
+static void queue_wait_hook_count(void *user_data) {
+    QueueWaitCountSignal *signal = (QueueWaitCountSignal *)user_data;
+    if (!signal)
+        return;
+    GThread *self = g_thread_self();
+    g_mutex_lock(&signal->mutex);
+    gboolean seen = FALSE;
+    for (gint i = 0; i < signal->count; i++) {
+        if (signal->waiters[i] == self) {
+            seen = TRUE;
+            break;
+        }
+    }
+    if (!seen && signal->count < (gint)G_N_ELEMENTS(signal->waiters)) {
+        signal->waiters[signal->count++] = self;
+        g_cond_broadcast(&signal->cond);
+    }
+    g_mutex_unlock(&signal->mutex);
+}
+
+static void wait_for_count_or_fail(QueueWaitCountSignal *signal, gint target,
+                                   const gchar *message) {
+    gint64 deadline = g_get_monotonic_time() + 2 * G_TIME_SPAN_SECOND;
+    g_mutex_lock(&signal->mutex);
+    while (signal->count < target) {
+        if (!g_cond_wait_until(&signal->cond, &signal->mutex, deadline)) {
+            g_mutex_unlock(&signal->mutex);
+            g_error("%s", message);
+        }
+    }
+    g_mutex_unlock(&signal->mutex);
+}
+
+typedef struct {
+    VideoPlayer *player;
+    VideoFrame *frame;
+    gboolean inserted;
+} QueueOrderedInsertCall;
+
+static gpointer queue_ordered_insert_thread_main(gpointer user_data) {
+    QueueOrderedInsertCall *call = (QueueOrderedInsertCall *)user_data;
+    call->inserted = video_player_queue_insert_sorted(call->player, call->frame);
+    return NULL;
+}
+
+static void test_queue_insert_sorted_admits_earlier_pts_before_newer_waiter(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 2, KITTY_TRANSFER_AUTO);
+    if (!player) {
+        g_test_skip("video player unavailable");
+        return;
+    }
+
+    init_test_sync_primitives();
+    player->max_queue_size = 1;
+
+    QueueWaitCountSignal signal = {0};
+    g_mutex_init(&signal.mutex);
+    g_cond_init(&signal.cond);
+    video_player_set_queue_wait_hook_for_test(player, VIDEO_PLAYER_TEST_QUEUE_RENDER,
+                                              queue_wait_hook_count, &signal);
+
+    for (gint round = 0; round < 20; round++) {
+        gint64 base_pts = (gint64)round * 1000;
+        guint generation = player->playback_generation;
+        video_player_queue_push(player, make_test_frame_with_generation(base_pts, generation));
+        g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 1);
+
+        g_mutex_lock(&signal.mutex);
+        signal.count = 0;
+        memset(signal.waiters, 0, sizeof(signal.waiters));
+        g_mutex_unlock(&signal.mutex);
+
+        /* Let the newer frame block first, then the older frame, to force contention. */
+        QueueOrderedInsertCall newer_call = {
+            .player = player,
+            .frame = make_test_frame_with_generation(base_pts + 200, generation),
+        };
+        GThread *newer_thread =
+            g_thread_new("queue-waiter-newer", queue_ordered_insert_thread_main, &newer_call);
+        wait_for_count_or_fail(&signal, 1, "Timed out waiting for newer render waiter");
+
+        QueueOrderedInsertCall older_call = {
+            .player = player,
+            .frame = make_test_frame_with_generation(base_pts + 100, generation),
+        };
+        GThread *older_thread =
+            g_thread_new("queue-waiter-older", queue_ordered_insert_thread_main, &older_call);
+        wait_for_count_or_fail(&signal, 2, "Timed out waiting for older render waiter");
+
+        g_assert_cmpint(video_player_queue_pop_pts_for_test(player), ==, base_pts);
+        g_thread_join(older_thread);
+        g_assert_true(older_call.inserted);
+        g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 1);
+        g_assert_cmpint(video_player_queue_head_pts_for_test(player), ==, base_pts + 100);
+
+        g_assert_cmpint(video_player_queue_pop_pts_for_test(player), ==, base_pts + 100);
+        g_thread_join(newer_thread);
+        g_assert_true(newer_call.inserted);
+        g_assert_cmpint(video_player_queue_pop_pts_for_test(player), ==, base_pts + 200);
+        g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 0);
+    }
+
+    video_player_set_queue_wait_hook_for_test(NULL, VIDEO_PLAYER_TEST_QUEUE_RENDER, NULL, NULL);
+    g_cond_clear(&signal.cond);
+    g_mutex_clear(&signal.mutex);
+    video_player_destroy(player);
+}
+
+static void test_queue_insert_sorted_reports_rejected_stale_frame(void) {
+    VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 2, KITTY_TRANSFER_AUTO);
+    if (!player) {
+        g_test_skip("video player unavailable");
+        return;
+    }
+
+    g_mutex_lock(&player->state_mutex);
+    player->last_presented_pts_ms = 500;
+    g_mutex_unlock(&player->state_mutex);
+
+    guint generation = player->playback_generation;
+    g_assert_false(
+        video_player_queue_insert_sorted(player, make_test_frame_with_generation(500, generation)));
+    g_assert_cmpuint(video_player_queue_length_for_test(player), ==, 0);
+
+    g_assert_true(
+        video_player_queue_insert_sorted(player, make_test_frame_with_generation(533, generation)));
+    g_assert_cmpint(video_player_queue_pop_pts_for_test(player), ==, 533);
+
+    video_player_destroy(player);
+}
+
 static void test_queue_push_rejects_old_generation_after_eof_invalidation(void) {
     VideoPlayer *player = fixture_video_player_new(RENDER_PROTOCOL_TEXT, 2, KITTY_TRANSFER_AUTO);
     if (!player) {
@@ -5101,6 +5239,10 @@ void register_video_player_tests(void) {
                     test_queue_insert_sorted_rechecks_last_presented_after_full_queue_wait);
     g_test_add_func("/video_player/render_queue/rejects_old_generation_after_eof_invalidation",
                     test_queue_insert_sorted_rejects_old_generation_after_eof_invalidation);
+    g_test_add_func("/video_player/render_queue/admits_earlier_pts_before_newer_waiter",
+                    test_queue_insert_sorted_admits_earlier_pts_before_newer_waiter);
+    g_test_add_func("/video_player/render_queue/reports_rejected_stale_frame",
+                    test_queue_insert_sorted_reports_rejected_stale_frame);
     g_test_add_func("/video_player/render_queue/push_rejects_old_generation_after_eof_invalidation",
                     test_queue_push_rejects_old_generation_after_eof_invalidation);
     g_test_add_func("/video_player/debug_logging/stale_drop_completes_after_eof_handling",
