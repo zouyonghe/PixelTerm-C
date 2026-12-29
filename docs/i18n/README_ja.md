@@ -4,7 +4,7 @@
 
 **ターミナルで画像を見て、動画を再生し、電子書籍を読む。**
 
-![Version](https://img.shields.io/badge/Version-v1.9.6-blue)
+![Version](https://img.shields.io/badge/Version-v1.9.7-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![ライセンス](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](../../LICENSE)
 
@@ -75,7 +75,7 @@ pixelterm --help
 | 種類 | 主な形式 | 備考 |
 | --- | --- | --- |
 | 画像 | JPEG, PNG, GIF, BMP, WebP, TIFF | GIF アニメーションにも対応 |
-| 動画 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | ローカル音声にはソースビルドで SDL 3.2 以降、v1.9.6 配布版で SDL3 ランタイムが必要。SSH 音声には BEL2 対応クライアントが必要 |
+| 動画 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | ローカル音声には SDL 3.2 以降が必要。SSH 音声には BEL2 対応クライアントが必要。 |
 | 電子書籍 | PDF, EPUB, CBZ | MuPDF 対応ビルドが必要 |
 
 描画プロトコルは自動で選択されます。テキスト表示を試すには `pixelterm --protocol text photo.jpg` を実行してください。

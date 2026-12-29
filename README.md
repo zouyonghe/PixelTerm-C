@@ -4,7 +4,7 @@
 
 **Browse images, play videos and read books in your terminal.**
 
-![Version](https://img.shields.io/badge/Version-v1.9.6-blue)
+![Version](https://img.shields.io/badge/Version-v1.9.7-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![License](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](LICENSE)
 
@@ -75,7 +75,7 @@ For paths starting with `-`, use `--` before the path: `pixelterm -- -photo.jpg`
 | Media | Common formats | Notes |
 | --- | --- | --- |
 | Images | JPEG, PNG, GIF, BMP, WebP, TIFF | Includes animated GIFs |
-| Video | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | Local audio needs SDL 3.2+ in source builds or the SDL3 runtime in v1.9.6 binaries; compatible SSH clients can use BEL2 |
+| Video | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | Local playback needs SDL 3.2+ for audio. Compatible SSH clients can use BEL2. |
 | Books | PDF, EPUB, CBZ | Requires a build with MuPDF |
 
 PixelTerm-C selects a graphics protocol automatically. To try text rendering, run `pixelterm --protocol text photo.jpg`.

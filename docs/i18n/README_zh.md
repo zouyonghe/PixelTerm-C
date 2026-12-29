@@ -4,7 +4,7 @@
 
 **在终端里浏览图片、播放视频、阅读电子书。**
 
-![Version](https://img.shields.io/badge/Version-v1.9.6-blue)
+![Version](https://img.shields.io/badge/Version-v1.9.7-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![许可证](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](../../LICENSE)
 
@@ -75,7 +75,7 @@ pixelterm --help
 | 媒体 | 常见格式 | 说明 |
 | --- | --- | --- |
 | 图片 | JPEG, PNG, GIF, BMP, WebP, TIFF | 支持 GIF 动画 |
-| 视频 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | 本机音频：源码构建需要 SDL 3.2+，v1.9.6 预编译包需要 SDL3 运行库；SSH 音频需要客户端支持 BEL2 |
+| 视频 | MP4, MKV, AVI, MOV, WebM, MPEG, MPG, M4V | 本机视频音频需要 SDL 3.2+。SSH 音频需要客户端支持 BEL2。 |
 | 电子书 | PDF, EPUB, CBZ | 需在构建时启用 MuPDF |
 
 PixelTerm-C 会自动选择图形协议。如需使用文本渲染，可运行 `pixelterm --protocol text photo.jpg`。

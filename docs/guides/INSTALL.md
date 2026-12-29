@@ -6,7 +6,7 @@
 
 ## Before installing
 
-The v1.9.6 release binaries require the SDL 3.2+ runtime for local video audio. Source builds enable local audio when SDL 3.2+ development files are available.
+The release binaries require the SDL 3.2+ runtime for local video audio. Source builds enable local audio when SDL 3.2+ development files are available.
 
 The installer downloads a prebuilt binary. Install compatible shared libraries separately: SDL 3.2+ for local video audio, Chafa, GLib, GDK Pixbuf and FFmpeg; book-enabled builds also need MuPDF. If your system has different library paths or versions, follow the source build instructions in the README.
 
@@ -43,7 +43,7 @@ Choose one of the following commands.
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 
 # Specific release (example)
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.6
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.7
 
 # Custom destination
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"

@@ -6,7 +6,7 @@
 
 ## インストールの前に
 
-v1.9.6 の配布バイナリでローカル動画音声を再生するには SDL 3.2 以降のランタイムが必要です。ソースビルドでは SDL 3.2 以降の開発用ファイルがある場合にローカル音声が有効になります。
+配布バイナリでローカル動画音声を再生するには SDL 3.2 以降のランタイムが必要です。ソースビルドでは SDL 3.2 以降の開発用ファイルがある場合にローカル音声が有効になります。
 
 インストーラが取得するのはビルド済みのバイナリのみです。ローカル動画音声には SDL 3.2 以降のランタイムが必要です。Chafa、GLib、GDK Pixbuf、FFmpeg などの共有ライブラリも別途用意してください。電子書籍対応版には MuPDF も必要です。ライブラリのパスやバージョンが異なる場合は、README の手順でソースからビルドしてください。
 
@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 
 # バージョン指定の例
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.6
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.7
 
 # インストール先の指定
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"

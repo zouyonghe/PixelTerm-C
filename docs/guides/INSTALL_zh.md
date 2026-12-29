@@ -6,7 +6,7 @@
 
 ## 安装前准备
 
-v1.9.6 预编译程序使用 SDL 3.2+ 运行库播放本机视频音频。源码构建只有在提供 SDL 3.2+ 开发文件时才会启用本机音频。
+预编译程序使用 SDL 3.2+ 运行库播放本机视频音频。源码构建只有在提供 SDL 3.2+ 开发文件时才会启用本机音频。
 
 安装脚本只下载预编译程序。本机视频音频需要 SDL 3.2+ 运行库；还需单独安装匹配的 Chafa、GLib、GDK Pixbuf 和 FFmpeg 动态库。支持电子书的版本还需要 MuPDF。如果本机库的路径或版本不匹配，请按 README 中的步骤从源码构建。
 
@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash
 
 # 指定版本（示例）
-curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.6
+curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --version v1.9.7
 
 # 自定义目录
 curl -fsSL https://raw.githubusercontent.com/zouyonghe/PixelTerm-C/main/scripts/install.sh | bash -s -- --bin-dir "$HOME/.local/bin"

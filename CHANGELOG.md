@@ -1,5 +1,7 @@
 # Changelog
 
+- v1.9.7: Fix skipped video frames when the playback queue fills. Earlier frames waiting for space now enter the queue first.
+
 - v1.9.6: Improve video audio, SSH playback, GIFs and progress reporting.
     - **Video audio**: Use SDL3 for local playback, retain BEL2 audio for compatible SSH clients, and support Page Up/Page Down volume and `M` mute controls.
     - **Animated GIFs**: Add indexed FFmpeg decoding with timing, transparency and disposal support, bounded input/frame sizes, and GdkPixbuf fallback.
