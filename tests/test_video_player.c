@@ -2845,6 +2845,7 @@ static void test_queue_insert_sorted_rejects_old_generation_after_eof_invalidati
 typedef struct {
     GMutex mutex;
     GCond cond;
+    GThread *waiters[2];
     gint count;
 } QueueWaitCountSignal;
 
@@ -2852,9 +2853,19 @@ static void queue_wait_hook_count(void *user_data) {
     QueueWaitCountSignal *signal = (QueueWaitCountSignal *)user_data;
     if (!signal)
         return;
+    GThread *self = g_thread_self();
     g_mutex_lock(&signal->mutex);
-    signal->count++;
-    g_cond_broadcast(&signal->cond);
+    gboolean seen = FALSE;
+    for (gint i = 0; i < signal->count; i++) {
+        if (signal->waiters[i] == self) {
+            seen = TRUE;
+            break;
+        }
+    }
+    if (!seen && signal->count < (gint)G_N_ELEMENTS(signal->waiters)) {
+        signal->waiters[signal->count++] = self;
+        g_cond_broadcast(&signal->cond);
+    }
     g_mutex_unlock(&signal->mutex);
 }
 
@@ -2907,6 +2918,7 @@ static void test_queue_insert_sorted_admits_earlier_pts_before_newer_waiter(void
 
         g_mutex_lock(&signal.mutex);
         signal.count = 0;
+        memset(signal.waiters, 0, sizeof(signal.waiters));
         g_mutex_unlock(&signal.mutex);
 
         /* Let the newer frame block first, then the older frame, to force contention. */
