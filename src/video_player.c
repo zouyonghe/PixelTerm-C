@@ -1735,9 +1735,183 @@ static gpointer video_player_render_worker_thread(gpointer user_data) {
     return NULL;
 }
 
+typedef struct {
+    gboolean kitty_shm_written;
+    gint top_row;
+    gint height;
+    gint col;
+    gint width;
+} VideoFramePresentation;
+
+static void video_player_append_frame_stats(const VideoPlayer *player, const VideoFrame *frame,
+                                            GString *output, gint term_w, gint term_h) {
+    gint stats_row = VIDEO_PLAYER_STATS_ROW;
+    if (!player->show_stats || stats_row < 1 || (term_h > 0 && stats_row > term_h))
+        return;
+
+    char proto_line[24];
+    char fps_line[24];
+    const char *proto = video_player_pixel_mode_label(frame->pixel_mode);
+    g_snprintf(proto_line, sizeof(proto_line), "%s", proto);
+    if (player->present_fps_valid) {
+        g_snprintf(fps_line, sizeof(fps_line), "%5.1f", player->present_fps);
+    } else {
+        g_snprintf(fps_line, sizeof(fps_line), " --.-");
+    }
+    gint proto_len = (gint)strlen(proto_line);
+    gint fps_len = (gint)strlen(fps_line);
+    gint fps_col = 1;
+    if (term_w > 0) {
+        fps_col = term_w - fps_len + 1;
+    }
+    if (fps_col < 1) {
+        fps_col = 1;
+    }
+    gboolean show_proto = TRUE;
+    if (term_w > 0 && fps_col <= proto_len + 1) {
+        show_proto = FALSE;
+    }
+    if (show_proto) {
+        g_string_append_printf(output, "\033[%d;1H%s", stats_row, proto_line);
+        for (gint pad = proto_len; pad < 12; pad++) {
+            g_string_append_c(output, ' ');
+        }
+    }
+    g_string_append_printf(output, "\033[%d;%dH%s", stats_row, fps_col, fps_line);
+}
+
+/* Caller holds state_mutex while layout and retained text state are updated. */
+static VideoFramePresentation
+video_player_append_frame_content(VideoPlayer *player, VideoFrame *frame, GString *output) {
+    VideoFramePresentation presentation = {
+        .col = 1,
+        .width = frame->rendered_width,
+    };
+    GString *result = frame->rendered;
+    gint rendered_w = frame->rendered_width;
+    gint rendered_h = frame->rendered_height;
+    gboolean graphics_mode = (frame->pixel_mode != CHAFA_PIXEL_MODE_SYMBOLS);
+
+    if (player->render_layout_valid && player->render_area_top_row > 0 && player->render_area_height > 0) {
+        gint term_w = player->render_term_width > 0 ? player->render_term_width : player->render_max_width;
+        gint term_h = player->render_term_height;
+        gint area_top = player->render_area_top_row;
+        gint area_bottom = area_top + player->render_area_height - 1;
+        if (term_h > 0 && area_bottom > term_h) {
+            area_bottom = term_h;
+        }
+
+        gint effective_w = rendered_w > 0 ? rendered_w : player->render_max_width;
+        if (term_w > 0 && effective_w > term_w) {
+            effective_w = term_w;
+        }
+        gint left_pad = (term_w > effective_w) ? (term_w - effective_w) / 2 : 0;
+        if (left_pad < 0) left_pad = 0;
+        presentation.col = left_pad + 1;
+        presentation.width = effective_w;
+
+        gint image_top_row = area_top;
+        if (player->fixed_frame_valid) {
+            image_top_row = player->fixed_frame_top_row;
+        } else if (player->render_area_height > 0 && rendered_h > 0 && rendered_h < player->render_area_height) {
+            gint vpad = (player->render_area_height - rendered_h) / 2;
+            if (vpad > 0) {
+                image_top_row = area_top + vpad;
+            }
+            player->fixed_frame_top_row = image_top_row;
+            player->fixed_frame_valid = TRUE;
+        } else {
+            player->fixed_frame_top_row = image_top_row;
+            player->fixed_frame_valid = TRUE;
+        }
+
+        gint row = image_top_row;
+        gint lines_printed = 0;
+        gboolean has_newline = !graphics_mode && memchr(result->str, '\n', result->len) != NULL;
+
+        if (graphics_mode) {
+            video_player_clear_text_cache(player);
+            gint col = 1 + left_pad;
+            if (col < 1) {
+                col = 1;
+            }
+            g_string_append_printf(output, "\033[%d;%dH", row, col);
+            g_string_append_len(output, result->str, result->len);
+            presentation.kitty_shm_written = frame->kitty_shm_name != NULL;
+            lines_printed = rendered_h > 0 ? rendered_h : 1;
+        } else if (!has_newline) {
+            video_player_clear_text_cache(player);
+            g_string_append_printf(output, "\033[%d;%dH", row, presentation.col);
+            if (left_pad) g_string_append(output, "\033[2K");
+            g_string_append_len(output, result->str, result->len);
+            lines_printed = rendered_h > 0 ? rendered_h : 1;
+        } else {
+            /* Reuse the line index; only the previous frame owns its strings. */
+            if (!player->last_frame_text) {
+                video_player_clear_text_cache(player);
+                player->last_frame_lines = g_ptr_array_new();
+            }
+            GPtrArray *lines = player->last_frame_lines;
+            gboolean same_position = player->last_frame_top_row == row && player->last_frame_pad == left_pad;
+            gchar *line = result->str;
+            const gchar *end = result->str + result->len;
+            while (line < end && row <= area_bottom) {
+                gchar *newline = memchr(line, '\n', end - line);
+                if (newline) *newline = '\0';
+                guint index = lines_printed++;
+                const gchar *prev = index < lines->len ? g_ptr_array_index(lines, index) : NULL;
+                if (!same_position || !prev || strcmp(prev, line) != 0) {
+                    g_string_append_printf(output, "\033[%d;%dH\033[2K", row, presentation.col);
+                    g_string_append_len(output, line, (newline ? newline : end) - line);
+                }
+                if (index < lines->len) g_ptr_array_index(lines, index) = line;
+                else g_ptr_array_add(lines, line);
+                if (!newline) break;
+                line = newline + 1;
+                row++;
+            }
+            g_ptr_array_set_size(lines, lines_printed);
+            if (player->last_frame_text) g_string_free(player->last_frame_text, TRUE);
+            player->last_frame_text = g_steal_pointer(&frame->rendered);
+            player->last_frame_pad = left_pad;
+        }
+
+        if (player->last_frame_top_row > 0 && player->last_frame_height > 0) {
+            gint prev_top = player->last_frame_top_row;
+            gint prev_bottom = prev_top + player->last_frame_height - 1;
+            gint new_top = image_top_row;
+            gint new_bottom = image_top_row + (lines_printed > 0 ? (lines_printed - 1) : -1);
+            /* Retained coverage may lie outside the replacement layout. */
+            if (term_h > 0 && prev_bottom > term_h) prev_bottom = term_h;
+            for (gint r = prev_top; r <= prev_bottom; r++) {
+                if (r < new_top || r > new_bottom) {
+                    g_string_append_printf(output, "\033[%d;1H\033[2K", r);
+                }
+            }
+        }
+
+        presentation.top_row = image_top_row;
+        presentation.height = lines_printed > 0 ? lines_printed : 0;
+
+        video_player_append_frame_stats(player, frame, output, term_w, term_h);
+    } else {
+        video_player_clear_text_cache(player);
+        presentation.top_row = 1;
+        presentation.height = rendered_h > 0 ? rendered_h : 1;
+        g_string_append_printf(output, "\033[H");
+        g_string_append_len(output, result->str, result->len);
+        presentation.kitty_shm_written = frame->kitty_shm_name != NULL;
+        g_string_append_printf(output, "\033[J");
+    }
+
+    return presentation;
+}
+
 static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output_error) {
-    if (output_error) *output_error = ERROR_NONE;
-    if (!player || !video_player_has_renderer(player) || !player->format_context || !player->codec_context) {
+    if (output_error)
+        *output_error = ERROR_NONE;
+    if (!player || !video_player_has_renderer(player) || !player->format_context ||
+        !player->codec_context) {
         return FALSE;
     }
 
@@ -1758,15 +1932,13 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
         gint slow_level = video_player_get_slow_level(player);
         gint64 max_late_ms = video_player_calc_late_window_ms(player, 2, 20);
         frame = video_player_queue_take_for_playback(player, target_pts_ms, max_late_ms);
-        video_player_debug_log(player, "render-time", target_pts_ms, frame ? frame->pts_ms : -1, max_late_ms, slow_level);
+        video_player_debug_log(player, "render-time", target_pts_ms, frame ? frame->pts_ms : -1,
+                               max_late_ms, slow_level);
         if (!frame) {
             gint64 next_pts_ms = 0;
             gboolean have_next = video_player_queue_peek_pts_ms(player, &next_pts_ms);
-            video_player_debug_log(player,
-                                   "render-wait",
-                                   target_pts_ms,
-                                   have_next ? next_pts_ms : -1,
-                                   video_player_calc_delay_ms(player),
+            video_player_debug_log(player, "render-wait", target_pts_ms,
+                                   have_next ? next_pts_ms : -1, video_player_calc_delay_ms(player),
                                    0);
             if (video_player_finalize_pending_eof_if_drained(player)) {
                 return FALSE;
@@ -1799,11 +1971,9 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
     gint rendered_w = frame->rendered_width;
     gint rendered_h = frame->rendered_height;
     gboolean graphics_mode = (frame->pixel_mode != CHAFA_PIXEL_MODE_SYMBOLS);
-    gboolean kitty_shm_written = FALSE;
-    gint next_frame_top_row = 0;
-    gint next_frame_height = 0;
-    gint next_frame_col = 1, next_frame_width = rendered_w;
-    video_player_debug_log(player, "render-frame", frame->pts_ms, rendered_w, rendered_h, graphics_mode ? 1 : 0);
+    VideoFramePresentation presentation = {0};
+    video_player_debug_log(player, "render-frame", frame->pts_ms, rendered_w, rendered_h,
+                           graphics_mode ? 1 : 0);
 
     gint64 io_start_us = g_get_monotonic_time();
     gboolean output_success = output_error ? terminal_output_flush() : TRUE;
@@ -1839,152 +2009,10 @@ static gboolean video_player_render_frame(VideoPlayer *player, ErrorCode *output
         /* Keep ownership even if a later write is partial, so stop can clean up. */
         player->kitty_direct_image_present = TRUE;
     }
-    if (!output_success) goto output_finished;
+    if (!output_success)
+        goto output_finished;
     g_mutex_lock(&player->state_mutex);
-    if (player->render_layout_valid && player->render_area_top_row > 0 && player->render_area_height > 0) {
-        gint term_w = player->render_term_width > 0 ? player->render_term_width : player->render_max_width;
-        gint term_h = player->render_term_height;
-        gint area_top = player->render_area_top_row;
-        gint area_bottom = area_top + player->render_area_height - 1;
-        if (term_h > 0 && area_bottom > term_h) {
-            area_bottom = term_h;
-        }
-
-        gint effective_w = rendered_w > 0 ? rendered_w : player->render_max_width;
-        if (term_w > 0 && effective_w > term_w) {
-            effective_w = term_w;
-        }
-        gint left_pad = (term_w > effective_w) ? (term_w - effective_w) / 2 : 0;
-        if (left_pad < 0) left_pad = 0;
-        next_frame_col = left_pad + 1;
-        next_frame_width = effective_w;
-
-        gint image_top_row = area_top;
-        if (player->fixed_frame_valid) {
-            image_top_row = player->fixed_frame_top_row;
-        } else if (player->render_area_height > 0 && rendered_h > 0 && rendered_h < player->render_area_height) {
-            gint vpad = (player->render_area_height - rendered_h) / 2;
-            if (vpad > 0) {
-                image_top_row = area_top + vpad;
-            }
-            player->fixed_frame_top_row = image_top_row;
-            player->fixed_frame_valid = TRUE;
-        } else {
-            player->fixed_frame_top_row = image_top_row;
-            player->fixed_frame_valid = TRUE;
-        }
-
-        gint row = image_top_row;
-        gint lines_printed = 0;
-        gboolean has_newline = !graphics_mode && memchr(result->str, '\n', result->len) != NULL;
-
-        if (graphics_mode) {
-            video_player_clear_text_cache(player);
-            gint col = 1 + left_pad;
-            if (col < 1) {
-                col = 1;
-            }
-            g_string_append_printf(output, "\033[%d;%dH", row, col);
-            g_string_append_len(output, result->str, result->len);
-            kitty_shm_written = frame->kitty_shm_name != NULL;
-            lines_printed = rendered_h > 0 ? rendered_h : 1;
-        } else if (!has_newline) {
-            video_player_clear_text_cache(player);
-            g_string_append_printf(output, "\033[%d;%dH", row, next_frame_col);
-            if (left_pad) g_string_append(output, "\033[2K");
-            g_string_append_len(output, result->str, result->len);
-            lines_printed = rendered_h > 0 ? rendered_h : 1;
-        } else {
-            /* Reuse the line index; only the previous frame owns its strings. */
-            if (!player->last_frame_text) {
-                video_player_clear_text_cache(player);
-                player->last_frame_lines = g_ptr_array_new();
-            }
-            GPtrArray *lines = player->last_frame_lines;
-            gboolean same_position = player->last_frame_top_row == row && player->last_frame_pad == left_pad;
-            gchar *line = result->str;
-            const gchar *end = result->str + result->len;
-            while (line < end && row <= area_bottom) {
-                gchar *newline = memchr(line, '\n', end - line);
-                if (newline) *newline = '\0';
-                guint index = lines_printed++;
-                const gchar *prev = index < lines->len ? g_ptr_array_index(lines, index) : NULL;
-                if (!same_position || !prev || strcmp(prev, line) != 0) {
-                    g_string_append_printf(output, "\033[%d;%dH\033[2K", row, next_frame_col);
-                    g_string_append_len(output, line, (newline ? newline : end) - line);
-                }
-                if (index < lines->len) g_ptr_array_index(lines, index) = line;
-                else g_ptr_array_add(lines, line);
-                if (!newline) break;
-                line = newline + 1;
-                row++;
-            }
-            g_ptr_array_set_size(lines, lines_printed);
-            if (player->last_frame_text) g_string_free(player->last_frame_text, TRUE);
-            player->last_frame_text = g_steal_pointer(&frame->rendered);
-            player->last_frame_pad = left_pad;
-        }
-
-        if (player->last_frame_top_row > 0 && player->last_frame_height > 0) {
-            gint prev_top = player->last_frame_top_row;
-            gint prev_bottom = prev_top + player->last_frame_height - 1;
-            gint new_top = image_top_row;
-            gint new_bottom = image_top_row + (lines_printed > 0 ? (lines_printed - 1) : -1);
-            /* Retained coverage may lie outside the replacement layout. */
-            if (term_h > 0 && prev_bottom > term_h) prev_bottom = term_h;
-            for (gint r = prev_top; r <= prev_bottom; r++) {
-                if (r < new_top || r > new_bottom) {
-                    g_string_append_printf(output, "\033[%d;1H\033[2K", r);
-                }
-            }
-        }
-
-        next_frame_top_row = image_top_row;
-        next_frame_height = lines_printed > 0 ? lines_printed : 0;
-
-        if (player->show_stats) {
-            gint stats_row = VIDEO_PLAYER_STATS_ROW;
-            if (stats_row >= 1 && (term_h <= 0 || stats_row <= term_h)) {
-                char proto_line[24];
-                char fps_line[24];
-                const char *proto = video_player_pixel_mode_label(frame->pixel_mode);
-                g_snprintf(proto_line, sizeof(proto_line), "%s", proto);
-                if (player->present_fps_valid) {
-                    g_snprintf(fps_line, sizeof(fps_line), "%5.1f", player->present_fps);
-                } else {
-                    g_snprintf(fps_line, sizeof(fps_line), " --.-");
-                }
-                gint proto_len = (gint)strlen(proto_line);
-                gint fps_len = (gint)strlen(fps_line);
-                gint fps_col = 1;
-                if (term_w > 0) {
-                    fps_col = term_w - fps_len + 1;
-                }
-                if (fps_col < 1) {
-                    fps_col = 1;
-                }
-                gboolean show_proto = TRUE;
-                if (term_w > 0 && fps_col <= proto_len + 1) {
-                    show_proto = FALSE;
-                }
-                if (show_proto) {
-                    g_string_append_printf(output, "\033[%d;1H%s", stats_row, proto_line);
-                    for (gint pad = proto_len; pad < 12; pad++) {
-                        g_string_append_c(output, ' ');
-                    }
-                }
-                g_string_append_printf(output, "\033[%d;%dH%s", stats_row, fps_col, fps_line);
-            }
-        }
-    } else {
-        video_player_clear_text_cache(player);
-        next_frame_top_row = 1;
-        next_frame_height = rendered_h > 0 ? rendered_h : 1;
-        g_string_append_printf(output, "\033[H");
-        g_string_append_len(output, result->str, result->len);
-        kitty_shm_written = frame->kitty_shm_name != NULL;
-        g_string_append_printf(output, "\033[J");
-    }
+    presentation = video_player_append_frame_content(player, frame, output);
     g_mutex_unlock(&player->state_mutex);
 
 output_finished:;
@@ -2003,24 +2031,25 @@ output_finished:;
     }
     g_mutex_lock(&player->state_mutex);
     if (output_success) {
-        player->last_frame_top_row = next_frame_top_row;
-        player->last_frame_height = next_frame_height;
-        player->visible_frame_row = next_frame_top_row;
-        player->visible_frame_height = next_frame_height;
-        player->visible_frame_col = next_frame_col;
-        player->visible_frame_width = next_frame_width;
-    } else if (next_frame_top_row > 0 && next_frame_height > 0) {
+        player->last_frame_top_row = presentation.top_row;
+        player->last_frame_height = presentation.height;
+        player->visible_frame_row = presentation.top_row;
+        player->visible_frame_height = presentation.height;
+        player->visible_frame_col = presentation.col;
+        player->visible_frame_width = presentation.width;
+    } else if (presentation.top_row > 0 && presentation.height > 0) {
         /* Partial output can leave both the previous and attempted frame visible. */
         gboolean old_valid = player->last_frame_top_row > 0 && player->last_frame_height > 0;
-        gint bottom = next_frame_top_row + next_frame_height;
+        gint bottom = presentation.top_row + presentation.height;
         if (old_valid) bottom = MAX(bottom, player->last_frame_top_row + player->last_frame_height);
-        player->last_frame_top_row = old_valid ?
-            MIN(player->last_frame_top_row, next_frame_top_row) : next_frame_top_row;
+        player->last_frame_top_row = old_valid
+                                         ? MIN(player->last_frame_top_row, presentation.top_row)
+                                         : presentation.top_row;
         player->last_frame_height = bottom - player->last_frame_top_row;
     }
     if (!output_success) player->visible_frame_width = 0;
     g_mutex_unlock(&player->state_mutex);
-    if (output_success && kitty_shm_written) {
+    if (output_success && presentation.kitty_shm_written) {
         video_frame_mark_kitty_shm_submitted(frame);
     }
     gint64 io_end_us = g_get_monotonic_time();

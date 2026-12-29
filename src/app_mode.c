@@ -6,32 +6,9 @@
 #include "video_player.h"
 
 #define APP_MODE_COUNT (APP_MODE_BOOK_PREVIEW + 1)
-#define APP_MODE_ALL_MASK ((1u << APP_MODE_COUNT) - 1u)
 
 static gboolean app_mode_is_valid(AppMode mode) {
     return mode >= APP_MODE_SINGLE && mode <= APP_MODE_BOOK_PREVIEW;
-}
-
-static gboolean app_mode_transition_allowed(AppMode from, AppMode to) {
-    /*
-     * Explicit transition table (mask per "from" mode).
-     *
-     * Guardrail note:
-     * - To keep behavior unchanged during refactors, the current default is to
-     *   allow all transitions between valid modes.
-     * - Tighten this table only after we have mode-transition regression tests.
-     */
-    static const guint32 k_allowed_to_mask[APP_MODE_COUNT] = {
-        [APP_MODE_SINGLE] = APP_MODE_ALL_MASK,
-        [APP_MODE_PREVIEW] = APP_MODE_ALL_MASK,
-        [APP_MODE_FILE_MANAGER] = APP_MODE_ALL_MASK,
-        [APP_MODE_BOOK] = APP_MODE_ALL_MASK,
-        [APP_MODE_BOOK_PREVIEW] = APP_MODE_ALL_MASK,
-    };
-    if (!app_mode_is_valid(from) || !app_mode_is_valid(to)) {
-        return FALSE;
-    }
-    return (k_allowed_to_mask[from] & (1u << to)) != 0;
 }
 
 typedef void (*AppModeHook)(PixelTermApp *app);
@@ -54,11 +31,6 @@ static void app_mode_on_exit_file_manager(PixelTermApp *app) {
     }
 }
 
-static ErrorCode app_mode_on_enter_single(PixelTermApp *app) {
-    (void)app;
-    return ERROR_NONE;
-}
-
 static ErrorCode app_mode_on_enter_non_single(PixelTermApp *app) {
     if (!app) {
         return ERROR_MEMORY_ALLOC;
@@ -69,37 +41,35 @@ static ErrorCode app_mode_on_enter_non_single(PixelTermApp *app) {
 }
 
 typedef struct {
-    const char *name;
     ErrorCode (*on_enter)(PixelTermApp *app);
     AppModeHook on_exit;
 } AppModeDef;
 
 static const AppModeDef k_modes[APP_MODE_COUNT] = {
-    [APP_MODE_SINGLE] = {
-        .name = "single",
-        .on_enter = app_mode_on_enter_single,
-        .on_exit = app_mode_on_exit_single,
-    },
-    [APP_MODE_PREVIEW] = {
-        .name = "preview",
-        .on_enter = app_mode_on_enter_non_single,
-        .on_exit = app_mode_on_exit_preview,
-    },
-    [APP_MODE_FILE_MANAGER] = {
-        .name = "file_manager",
-        .on_enter = app_mode_on_enter_non_single,
-        .on_exit = app_mode_on_exit_file_manager,
-    },
-    [APP_MODE_BOOK] = {
-        .name = "book",
-        .on_enter = app_mode_on_enter_non_single,
-        .on_exit = app_mode_on_exit_single,
-    },
-    [APP_MODE_BOOK_PREVIEW] = {
-        .name = "book_preview",
-        .on_enter = app_mode_on_enter_non_single,
-        .on_exit = app_mode_on_exit_preview,
-    },
+    [APP_MODE_SINGLE] =
+        {
+            .on_exit = app_mode_on_exit_single,
+        },
+    [APP_MODE_PREVIEW] =
+        {
+            .on_enter = app_mode_on_enter_non_single,
+            .on_exit = app_mode_on_exit_preview,
+        },
+    [APP_MODE_FILE_MANAGER] =
+        {
+            .on_enter = app_mode_on_enter_non_single,
+            .on_exit = app_mode_on_exit_file_manager,
+        },
+    [APP_MODE_BOOK] =
+        {
+            .on_enter = app_mode_on_enter_non_single,
+            .on_exit = app_mode_on_exit_single,
+        },
+    [APP_MODE_BOOK_PREVIEW] =
+        {
+            .on_enter = app_mode_on_enter_non_single,
+            .on_exit = app_mode_on_exit_preview,
+        },
 };
 
 ErrorCode app_prepare_mode_entry(PixelTermApp *app, gboolean clear_preloader_queue) {
@@ -133,9 +103,6 @@ ErrorCode app_transition_mode(PixelTermApp *app, AppMode mode) {
     }
     if (current == mode) {
         return ERROR_NONE;
-    }
-    if (!app_mode_transition_allowed(current, mode)) {
-        return ERROR_INVALID_ARGS;
     }
 
     /* Entry hooks stop media before mode or input state is committed. */
