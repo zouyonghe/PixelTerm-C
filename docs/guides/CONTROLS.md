@@ -16,7 +16,7 @@ Mouse actions work alongside keyboard shortcuts across all modes.
 
 | Control | Function | Applicable Modes | Notes |
 |---------|----------|------------------|-------|
-| Left Click | Advance to next image | Image View (Single Image Mode) | In Video View, toggles play/pause. |
+| Left Click | Advance to next image | Image View (Single Image Mode) | In Video View, click the progress bar to seek or click elsewhere to toggle play/pause. |
 | Right Click | Go to previous image | Image View (Single Image Mode) | Also switches to the previous media item in Video View. |
 | Middle Click | Reset zoom to original size | Image View (Single Image Mode) | Resets zoom to 1.0 and pan offsets to 0.0 for still images; ignored for video/animated images. |
 | Double Left Click | Switch to Grid Preview | Image View (Single Image Mode) | |
@@ -58,7 +58,8 @@ These shortcuts apply when the current item in Image View is a video.
 
 | Key / Control | Function |
 |---------------|----------|
-| Left Click | Toggle play/pause |
+| Left Click on progress bar | Seek to that position and keep playing or stay paused |
+| Left Click elsewhere | Toggle play/pause |
 | Right Click | Switch to previous media item |
 | Mouse Scroll Up/Down | Seek backward/forward 5 seconds (cursor over video) |
 | Space | Toggle play/pause |

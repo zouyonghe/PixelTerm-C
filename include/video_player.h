@@ -70,6 +70,8 @@ typedef struct {
     gboolean has_audio;
     gboolean at_media_origin;
     gint64 paused_pts_ms;
+    gboolean endpoint_preview_pending;
+    gboolean endpoint_preview_eof;
     gint64 preroll_until_ms;
     gint64 media_end_ms;
     gint bel2_support;   /* Main context: 0 unknown, >0 supported, <0 unsupported. */
@@ -282,6 +284,7 @@ ErrorCode video_player_stop(VideoPlayer *player);
  * @note Call from the player-owning main context.
  */
 ErrorCode video_player_seek_relative_ms(VideoPlayer *player, gint64 delta_ms);
+ErrorCode video_player_seek_absolute_ms(VideoPlayer *player, gint64 position_ms);
 /* Re-decode and present the current paused position without starting a timer.
  * Returns the seek/decode/output result. Call from the player-owning main
  * context while playback is paused; this submits terminal output. */

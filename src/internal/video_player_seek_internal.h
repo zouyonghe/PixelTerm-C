@@ -4,7 +4,7 @@
 #include "video_player.h"
 
 typedef enum { PREVIEW_FAILED, PREVIEW_READY, PREVIEW_TIMEOUT } VideoPreviewResult;
-typedef gboolean (*VideoPlayerSeekPreviewHook)(VideoPlayer *player, gint64 target_ms);
+typedef VideoPreviewResult (*VideoPlayerSeekPreviewHook)(VideoPlayer *player, gint64 target_ms);
 
 gint64 video_player_seek_target_ms(gint64 current_ms, gint64 delta_ms, gint64 duration_ms);
 gboolean video_player_preview_text_config(VideoPlayer *player, RendererConfig *config);

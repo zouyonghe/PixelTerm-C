@@ -98,6 +98,7 @@ ErrorCode app_update_video_progress(PixelTermApp *app) {
             app->video_progress_seconds == position / 1000 &&
             app->video_progress_filled_cells == filled) return ERROR_NONE;
     }
+    gint column = (app->term_width - cells - 2) / 2 + 1;
     gint time_row = bar_row + 1;
     terminal_output_printf("\033[%d;1H\033[2K\033[%d;1H\033[2K", bar_row, time_row);
     if (visible) {
@@ -109,7 +110,6 @@ ErrorCode app_update_video_progress(PixelTermApp *app) {
             g_string_append_printf(line, " / %02" G_GINT64_FORMAT ":%02" G_GINT64_FORMAT,
                                    total_s / 60, total_s % 60);
             if (cells > 0) {
-                gint column = (app->term_width - cells - 2) / 2 + 1;
                 terminal_output_printf("\033[%d;%dH[\033[1;36m", bar_row, column);
                 for (gint i = 0; i < filled; i++)
                     terminal_output_putc('=');
@@ -133,6 +133,9 @@ ErrorCode app_update_video_progress(PixelTermApp *app) {
         g_string_free(line, TRUE);
     }
     app->video_progress_drawn = visible;
+    app->video_progress_row = bar_row;
+    app->video_progress_first_col = column + 1;
+    app->video_progress_cells = cells;
     app->video_progress_dirty = FALSE;
     app->video_progress_seconds = position / 1000;
     app->video_progress_filled_cells = filled;

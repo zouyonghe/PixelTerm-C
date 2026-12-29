@@ -180,7 +180,7 @@ static int test_seek_hook(AVFormatContext *format_context, int stream_index, int
     return seek_hook_result;
 }
 
-static gboolean test_seek_preview_hook(VideoPlayer *player, gint64 target_ms) {
+static VideoPreviewResult test_seek_preview_hook(VideoPlayer *player, gint64 target_ms) {
     seek_preview_hook_call_count++;
     seek_preview_hook_target_ms = target_ms;
     seek_preview_hook_return_count++;
@@ -193,7 +193,7 @@ static gboolean test_seek_preview_hook(VideoPlayer *player, gint64 target_ms) {
                                 make_test_frame_with_generation(target_ms + seek_preview_hook_frame_pts_offset_ms,
                                                                 generation));
     }
-    return seek_preview_hook_return_value;
+    return seek_preview_hook_return_value ? PREVIEW_READY : PREVIEW_FAILED;
 }
 
 static void queue_wait_hook_signal(void *user_data) {

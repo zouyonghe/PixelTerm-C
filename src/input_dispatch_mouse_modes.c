@@ -123,10 +123,29 @@ ErrorCode input_dispatch_handle_mouse_press_single(PixelTermApp *app, const Inpu
         return ERROR_NONE;
     }
     if (event->mouse_button == MOUSE_BUTTON_LEFT && input_dispatch_current_is_video(app)) {
-        ErrorCode result = input_dispatch_key_modes_toggle_video_playback(app);
         app->input.single_click.pending = FALSE;
         app->input.single_click.reverse = FALSE;
-        return result;
+        gint cells = app->video_progress_cells;
+        gint offset = event->mouse_x - app->video_progress_first_col;
+        if (app->video_progress_active && app->video_progress_drawn && !app->ui_text_hidden &&
+            event->mouse_y == app->video_progress_row && cells > 0 && offset >= -1 &&
+            offset <= cells) {
+            gint64 duration;
+            video_player_get_progress(app->video_player, NULL, &duration);
+            if (duration <= 0)
+                return ERROR_NONE;
+            /* The brackets also select the start and end of the track. */
+            gint64 target = 0;
+            if (offset > 0) {
+                target = offset >= cells - 1 ? duration
+                                             : llround((gdouble)offset * duration / (cells - 1));
+            }
+            ErrorCode result = video_player_seek_absolute_ms(app->video_player, target);
+            if (result == ERROR_NONE)
+                app->video_progress_dirty = TRUE;
+            return result;
+        }
+        return input_dispatch_key_modes_toggle_video_playback(app);
     }
     app->input.single_click.pending = TRUE;
     app->input.single_click.reverse = event->mouse_button == MOUSE_BUTTON_RIGHT;
