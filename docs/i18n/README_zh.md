@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="../../assets/logo.png" alt="PixelTerm-C Logo" width="128" height="128" />
+
 # PixelTerm-C
 
 **在终端里浏览图片、播放视频、阅读电子书。**
@@ -7,6 +9,8 @@
 ![Version](https://img.shields.io/badge/Version-v1.9.7-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![许可证](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](../../LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-%E5%8A%A0%E5%85%A5%E6%9C%8D%E5%8A%A1%E5%99%A8-5865F2?logo=discord&logoColor=white)](https://discord.gg/KqdXy8MQV)
+![QQ](https://img.shields.io/badge/QQ-1259085392-12B7F5?logo=tencentqq&logoColor=white)
 
 [English](../../README.md) · **简体中文** · [日本語](README_ja.md)
 
@@ -156,6 +160,11 @@ make
 | [故障排查](../guides/TROUBLESHOOTING_zh.md) | 显示与播放问题 |
 
 [文档索引](../README.md) · [开发指南（英文）](../development/DEVELOPMENT.md)
+
+## 社区与联系
+
+- **Discord**：[加入 Discord 服务器](https://discord.gg/KqdXy8MQV)
+- **QQ**：`1259085392`
 
 ## 许可证
 
