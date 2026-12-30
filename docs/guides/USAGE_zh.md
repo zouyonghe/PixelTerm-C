@@ -49,6 +49,10 @@ pixelterm --protocol kitty /path/to/image.jpg
 # 指定 Kitty 视频传输方式（auto、direct、shm）
 pixelterm --protocol kitty --kitty-transfer shm /path/to/video.mp4
 
+# 视频默认不限帧。在 config.ini 的 [default] 或 [WarpTerminal] 等终端分组中设置 fps = 24。
+# --fps 优先级最高，取值 1–240，0 取消限制。跳帧时保留首尾帧，不插帧，不改变播放速度或 GIF 时序。
+pixelterm --fps 24 /path/to/video.mp4
+
 # 调整文本模式符号集（auto、half、quarter）
 pixelterm --protocol text --text-symbols quarter /path/to/image.jpg
 

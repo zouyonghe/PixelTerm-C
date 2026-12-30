@@ -49,6 +49,10 @@ pixelterm --protocol kitty /path/to/image.jpg
 # Kitty 動画の転送方式を指定する（auto / direct / shm）
 pixelterm --protocol kitty --kitty-transfer shm /path/to/video.mp4
 
+# 動画は既定で無制限。config.ini の [default] または [WarpTerminal] などに fps = 24 を指定できます。
+# --fps が最優先です（1～240、0 で制限解除）。最初と最後のフレームを残し、補間せず、再生速度や GIF の表示時間は変えません。
+pixelterm --fps 24 /path/to/video.mp4
+
 # テキスト描画の記号セットを指定する（auto / half / quarter）
 pixelterm --protocol text --text-symbols quarter /path/to/image.jpg
 

@@ -27,7 +27,8 @@ static struct option long_options[] = {
     {"text-symbols", required_argument, 0, 1008},
     {"color-enhance", required_argument, 0, 1009},
     {"kitty-transfer", required_argument, 0, 1010},
-    {0, 0, 0, 0}
+    {"fps", required_argument, 0, 1011},
+    {0, 0, 0, 0},
 };
 
 static void print_usage(const char *program_name) {
@@ -49,6 +50,7 @@ static void print_usage(const char *program_name) {
     printf("  %-29s %s\n", "--work-factor N", "Quality/speed tradeoff (1-9, default: 9)");
     printf("  %-29s %s\n", "--protocol MODE", "Output protocol: auto, text, sixel, kitty, iterm2");
     printf("  %-29s %s\n", "--kitty-transfer MODE", "Kitty video transfer: auto, direct, shm");
+    printf("  %-29s %s\n", "--fps N", "Video target FPS (1-240, 0: uncapped, default: 0)");
     printf("  %-29s %s\n", "--text-symbols MODE", "Text symbol set: auto, half, quarter");
     printf("  %-29s %s\n", "--color-enhance MODE", "Color enhancement: off, vivid");
     printf("  %-29s %s\n", "--config PATH",
@@ -336,6 +338,8 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
                                  &config->alt_screen_enabled) ||
         !app_config_read_boolean(key_file, group, "clear_workaround", path,
                                  &config->clear_workaround_enabled) ||
+        !app_config_read_integer(key_file, group, "fps", path, 0, 240,
+                                 &config->render_profile.video_fps) ||
         !app_config_read_integer(key_file, group, "work_factor", path, 1, 9,
                                  &config->render_profile.work_factor)) {
         g_free(safe_path);
@@ -689,6 +693,16 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                     return ERROR_INVALID_ARGS;
                 }
                 config->render_profile.color_enhance = mode;
+                break;
+            }
+            case 1011: {  // --fps
+                char *end = NULL;
+                long fps = strtol(optarg, &end, 10);
+                if (end == optarg || *end || fps < 0 || fps > 240) {
+                    fprintf(stderr, "Invalid --fps value (expected 0-240)\n");
+                    return ERROR_INVALID_ARGS;
+                }
+                config->render_profile.video_fps = (gint)fps;
                 break;
             }
             case 1010: { // --kitty-transfer

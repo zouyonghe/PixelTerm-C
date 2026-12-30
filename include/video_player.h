@@ -54,6 +54,7 @@ typedef struct {
     gboolean eof_pending;
     gboolean eof_ended;
     gint frame_delay_ms;
+    gint video_fps;  // Immutable output target; zero keeps every eligible frame.
     gint time_base_num;
     gint time_base_den;
     gint64 clock_start_us;

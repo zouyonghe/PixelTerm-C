@@ -49,6 +49,9 @@ pixelterm --protocol kitty /path/to/image.jpg
 # Select kitty video transfer mode (auto, direct, shm)
 pixelterm --protocol kitty --kitty-transfer shm /path/to/video.mp4
 
+# Target 24 FPS without changing playback speed. Use 0 to remove a configured limit.
+pixelterm --fps 24 /path/to/video.mp4
+
 # Tune text-mode symbol selection (auto, half, quarter)
 pixelterm --protocol text --text-symbols quarter /path/to/image.jpg
 
@@ -86,4 +89,5 @@ pixelterm -- --config=gallery.txt
 - A directory path is never treated as a valid book file; directories open in file manager mode instead.
 - If rendering looks wrong, try an explicit `--protocol` value or see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 - For repeatable kitty video tuning, prefer `kitty_transfer = auto|direct|shm` in `config.ini`; use `--kitty-transfer` for one-off A/B tests.
+- Set `fps = 24` in `[default]` or a terminal section such as `[WarpTerminal]`. `--fps` overrides both. Video playback is uncapped by default (`0`). Targets of 1–240 FPS skip frames while preserving the first and last frames. Slower sources are never upsampled. GIF timing is unchanged.
 - The RGB24 path first reserves an invisible 1×1 image using a terminal-assigned ID. If allocation replies are unsupported, invalid, or time out (120 ms locally, 500 ms over SSH), video uses Chafa instead. Pause retains the reservation; stop or leaving Kitty releases it. `direct` therefore does not guarantee that every frame takes the RGB24 optimization.

@@ -22,6 +22,7 @@ typedef struct {
     TextSymbolMode text_symbol_mode;
     ColorEnhanceMode color_enhance;
     KittyTransferMode kitty_transfer;
+    gint video_fps;
 } RenderProfile;
 
 static inline RenderProfile render_profile_default(void) {

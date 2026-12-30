@@ -938,6 +938,41 @@ static void test_cli_config_abbreviation_matches_parser_and_skips_option_values(
     g_free(path);
 }
 
+static void test_cli_fps(AppCliFixture *fixture, gconstpointer user_data) {
+    (void)fixture;
+    (void)user_data;
+    AppConfig config;
+    gchar *path = NULL;
+    gchar *file = write_temp_config_file("[default]\nfps=30\n[WarpTerminal]\nfps=24\n");
+    gchar *args[] = {"pixelterm", "--config", file, NULL};
+    app_config_init(&config);
+    g_assert_cmpint(config.render_profile.video_fps, ==, 0);
+    pixelterm_env_set_for_test("TERM_PROGRAM", "Other");
+    g_assert_cmpint(parse_cli_args(args, &path, &config), ==, ERROR_NONE);
+    g_assert_cmpint(config.render_profile.video_fps, ==, 30);
+    pixelterm_env_set_for_test("TERM_PROGRAM", "WarpTerminal");
+    app_config_init(&config);
+    g_assert_cmpint(parse_cli_args(args, &path, &config), ==, ERROR_NONE);
+    g_assert_cmpint(config.render_profile.video_fps, ==, 24);
+    gchar *values[] = {"0", "240", "-1", "241", "1.5", "", "30fps"};
+    for (guint i = 0; i < G_N_ELEMENTS(values); i++) {
+        gchar *argv[] = {"pixelterm", "--config", file, "--fps", values[i], NULL};
+        app_config_init(&config);
+        AppCliParseInvocation call = {.argv = argv, .path_out = &path, .config = &config};
+        g_free(capture_stderr(invoke_parse_cli_args, &call));
+        g_assert_cmpint(call.error, ==, i < 2 ? ERROR_NONE : ERROR_INVALID_ARGS);
+        if (i < 2)
+            g_assert_cmpint(config.render_profile.video_fps, ==, i == 0 ? 0 : 240);
+    }
+    g_assert_true(g_file_set_contents(file, "[default]\nfps=241\n", -1, NULL));
+    app_config_init(&config);
+    AppCliParseInvocation invalid = {.argv = args, .path_out = &path, .config = &config};
+    g_free(capture_stderr(invoke_parse_cli_args, &invalid));
+    g_assert_cmpint(invalid.error, ==, ERROR_INVALID_ARGS);
+    g_free(file);
+    g_free(path);
+}
+
 static void test_cli_rejects_non_finite_gamma(AppCliFixture *fixture,
                                                gconstpointer user_data) {
     (void)fixture;
@@ -1854,6 +1889,7 @@ void register_app_cli_tests(void) {
                       test_cli_color_enhance_argument_parses_supported_modes);
     add_app_cli_test("/app_cli/parse/color_enhance_invalid",
                       test_cli_color_enhance_argument_rejects_unknown_mode);
+    add_app_cli_test("/app_cli/parse/fps", test_cli_fps);
     add_app_cli_test("/app_cli/parse/kitty_transfer",
                      test_cli_kitty_transfer_argument_parses_supported_modes);
     add_app_cli_test("/app_cli/parse/kitty_transfer_invalid",
