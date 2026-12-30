@@ -1,16 +1,18 @@
 #include "app_cli.h"
-#include "text_utils.h"
-#include "input.h"
-#include "process_env.h"
-#include "terminal_protocol_resolver.h"
-#include "terminal_protocols.h"
-#include "terminal_probe.h"
 
+#include <errno.h>
 #include <getopt.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
+
+#include "input.h"
+#include "process_env.h"
+#include "terminal_probe.h"
+#include "terminal_protocol_resolver.h"
+#include "terminal_protocols.h"
+#include "text_utils.h"
 
 static struct option long_options[] = {
     {"help", no_argument, 0, 'h'},
@@ -338,7 +340,7 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
                                  &config->alt_screen_enabled) ||
         !app_config_read_boolean(key_file, group, "clear_workaround", path,
                                  &config->clear_workaround_enabled) ||
-        !app_config_read_integer(key_file, group, "fps", path, 0, 240,
+        !app_config_read_integer(key_file, group, "fps", path, 0, RENDER_PROFILE_MAX_VIDEO_FPS,
                                  &config->render_profile.video_fps) ||
         !app_config_read_integer(key_file, group, "work_factor", path, 1, 9,
                                  &config->render_profile.work_factor)) {
@@ -697,9 +699,18 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
             }
             case 1011: {  // --fps
                 char *end = NULL;
+                errno = 0;
                 long fps = strtol(optarg, &end, 10);
-                if (end == optarg || *end || fps < 0 || fps > 240) {
-                    fprintf(stderr, "Invalid --fps value (expected 0-240)\n");
+                if (!optarg || optarg[0] == '\0' || (end && *end != '\0') || errno == ERANGE) {
+                    gchar *safe_value = sanitize_for_terminal(optarg);
+                    fprintf(stderr, "Invalid --fps value: %s (expected 0-%d)\n", safe_value,
+                            RENDER_PROFILE_MAX_VIDEO_FPS);
+                    g_free(safe_value);
+                    return ERROR_INVALID_ARGS;
+                }
+                if (fps < 0 || fps > RENDER_PROFILE_MAX_VIDEO_FPS) {
+                    fprintf(stderr, "Invalid --fps value: %ld (expected 0-%d)\n", fps,
+                            RENDER_PROFILE_MAX_VIDEO_FPS);
                     return ERROR_INVALID_ARGS;
                 }
                 config->render_profile.video_fps = (gint)fps;

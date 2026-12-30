@@ -2055,6 +2055,54 @@ static void test_kitty_renders_compressed_source(gconstpointer data) {
     video_player_destroy(player);
 }
 
+static void test_video_frame_due_fractional_sources(void) {
+    /* 100 seconds of 59.94 / 29.97 / 23.976 FPS must not stutter after phase drift (>16 s). */
+    const gint targets[] = {60, 30, 24};
+    for (guint t = 0; t < G_N_ELEMENTS(targets); t++) {
+        gint fps = targets[t];
+        gint total_frames = (gint)(100.0 * (fps * 1000.0 / 1001.0));
+        gint64 previous_ms = 0;
+        guint phase = 1000;
+        gint selected = 0;
+        for (gint i = 0; i < total_frames; i++) {
+            gint64 pts_ms = (gint64)llround((gdouble)i * 1001.0 / (gdouble)fps);
+            if (video_player_frame_due_for_test(fps, pts_ms, &previous_ms, &phase))
+                selected++;
+        }
+        g_assert_cmpint(selected, ==, total_frames);
+    }
+
+    /* Confirm 25 FPS -> 10 FPS cadence remains unchanged. */
+    const gint expected[] = {0, 120, 200, 320, 400};
+    gint64 previous_ms = 0;
+    guint phase = 1000;
+    guint matched = 0;
+    for (gint i = 0; i < 12; i++) {
+        gint64 pts_ms = (gint64)i * 40;
+        if (video_player_frame_due_for_test(10, pts_ms, &previous_ms, &phase)) {
+            g_assert_cmpuint(matched, <, G_N_ELEMENTS(expected));
+            g_assert_cmpint(pts_ms, ==, expected[matched]);
+            matched++;
+        }
+    }
+    g_assert_cmpuint(matched, ==, G_N_ELEMENTS(expected));
+
+    /* Public C API clamps out-of-range video_fps values. */
+    RenderProfile low = render_profile_default();
+    low.video_fps = -5;
+    VideoPlayer *p_low = video_player_new(&low);
+    g_assert_nonnull(p_low);
+    g_assert_cmpint(p_low->video_fps, ==, 0);
+    video_player_destroy(p_low);
+
+    RenderProfile high = render_profile_default();
+    high.video_fps = 1000;
+    VideoPlayer *p_high = video_player_new(&high);
+    g_assert_nonnull(p_high);
+    g_assert_cmpint(p_high->video_fps, ==, RENDER_PROFILE_MAX_VIDEO_FPS);
+    video_player_destroy(p_high);
+}
+
 static void test_decode_worker_fps(gconstpointer data) {
     RenderProfile profile = render_profile_default();
     profile.protocol = RENDER_PROTOCOL_TEXT;
@@ -4983,6 +5031,8 @@ static void bench_video_scale(gconstpointer data) {
 }
 
 void register_video_player_tests(void) {
+    g_test_add_func("/video_player/fps/fractional_sources",
+                    test_video_frame_due_fractional_sources);
     g_test_add_data_func("/video_player/fps/uncapped", NULL, test_decode_worker_fps);
     g_test_add_data_func("/video_player/fps/capped", GINT_TO_POINTER(10), test_decode_worker_fps);
     g_test_add_data_func("/video_player/fps/above_source", GINT_TO_POINTER(60),

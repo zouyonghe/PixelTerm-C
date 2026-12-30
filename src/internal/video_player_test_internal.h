@@ -27,6 +27,8 @@ G_GNUC_INTERNAL ErrorCode video_player_resume_playback_loop_for_test(VideoPlayer
 G_GNUC_INTERNAL void video_player_start_decode_worker_for_test(VideoPlayer *player);
 G_GNUC_INTERNAL gboolean video_player_defers_conversion_for_test(VideoPlayer *player, gint width,
                                                                  gint height);
+G_GNUC_INTERNAL gboolean video_player_frame_due_for_test(gint fps, gint64 pts_ms,
+                                                         gint64 *previous_ms, guint *phase);
 G_GNUC_INTERNAL GString *video_player_render_direct_kitty_for_test(ImageRenderer *renderer,
                                                                    const DecodedFrame *decoded);
 gint64 video_player_current_position_ms_for_test(VideoPlayer *player);

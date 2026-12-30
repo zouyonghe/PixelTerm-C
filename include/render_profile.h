@@ -13,6 +13,8 @@ typedef enum {
     RENDER_PROTOCOL_ITERM2,
 } RenderProtocol;
 
+enum { RENDER_PROFILE_MAX_VIDEO_FPS = 240 };
+
 typedef struct {
     RenderProtocol protocol;
     gboolean dither_enabled;
@@ -35,12 +37,19 @@ static inline RenderProfile render_profile_default(void) {
         .text_symbol_mode = TEXT_SYMBOL_MODE_AUTO,
         .color_enhance = COLOR_ENHANCE_OFF,
         .kitty_transfer = KITTY_TRANSFER_AUTO,
+        .video_fps = 0,
     };
 }
 
 static inline void render_profile_clamp_work_factor(RenderProfile *profile) {
     if (profile) {
         profile->work_factor = CLAMP(profile->work_factor, 1, 9);
+    }
+}
+
+static inline void render_profile_clamp_video_fps(RenderProfile *profile) {
+    if (profile) {
+        profile->video_fps = CLAMP(profile->video_fps, 0, RENDER_PROFILE_MAX_VIDEO_FPS);
     }
 }
 

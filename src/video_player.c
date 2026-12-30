@@ -471,7 +471,7 @@ VideoPlayer *video_player_new(const RenderProfile *profile) {
     player->present_fps = 0.0;
     player->present_fps_valid = FALSE;
     player->show_stats = FALSE;
-    player->video_fps = profile->video_fps;
+    player->video_fps = CLAMP(profile->video_fps, 0, RENDER_PROFILE_MAX_VIDEO_FPS);
     player->color_enhance = profile->color_enhance;
     player->kitty_transfer = profile->kitty_transfer;
     player->kitty_shm_enabled = kitty_graphics_should_use_shm(profile->kitty_transfer);
@@ -1336,8 +1336,15 @@ static gboolean video_frame_due(gint fps, gint64 pts_ms, gint64 *previous_ms, gu
     *phase += (guint)elapsed * fps;
     if (*phase < 1000)
         return FALSE;
-    *phase %= 1000;
+    *phase -= 1000;
+    if (*phase >= 1000)
+        *phase = fps;
     return TRUE;
+}
+
+G_GNUC_INTERNAL gboolean video_player_frame_due_for_test(gint fps, gint64 pts_ms,
+                                                         gint64 *previous_ms, guint *phase) {
+    return video_frame_due(fps, pts_ms, previous_ms, phase);
 }
 
 static gpointer video_player_worker_thread(gpointer user_data) {
@@ -1452,10 +1459,6 @@ static gpointer video_player_worker_thread(gpointer user_data) {
         if (!frame_ready) {
             continue;
         }
-        if (have_tail) {
-            av_frame_unref(tail);
-            have_tail = FALSE;
-        }
         gint64 decode_elapsed_us = g_get_monotonic_time() - decode_start_us;
 
         gint frame_delay = player->frame_delay_ms;
@@ -1490,11 +1493,17 @@ static gpointer video_player_worker_thread(gpointer user_data) {
             !video_frame_due(player->video_fps, pts_ms, &previous_ms, &phase)) {
             /* Keep the last skipped frame until we know whether it ends the stream. */
             if (tail) {
+                av_frame_unref(tail);
                 av_frame_move_ref(tail, player->decode_frame);
                 have_tail = TRUE;
                 tail_ms = pts_ms;
             }
             continue;
+        }
+
+        if (have_tail) {
+            av_frame_unref(tail);
+            have_tail = FALSE;
         }
 
     convert_frame:
