@@ -1,5 +1,10 @@
 # Changelog
 
+- v1.9.9: Add opt-in `--fps` and per-terminal video frame rate targets.
+    - **Video Frame Rate Targets**: Video playback remains uncapped by default (`0`). Set `fps = 1..240` in `[default]` or a terminal section such as `[WarpTerminal]` in `config.ini`, or override from the CLI with `--fps N` (`--fps 0` clears any configured limit).
+    - **Cadence & Frame Retention**: Skip unneeded frames before scaling and rendering using presentation-timestamp phase accumulation while retaining the first and last frames, preserving 1 ms rounding allowance across fractional-rate sources (59.94 / 29.97 / 23.976 FPS) without upsampling slower sources or changing playback speed or GIF timing.
+    - **Docs**: Document `--fps` and per-terminal `fps` tuning across `config.example.ini` and the English, Chinese, and Japanese README, usage, and terminal protocol guides.
+
 - v1.9.8: Seek videos by clicking the progress bar.
     - **Video Timeline Seeking**: Left-click anywhere on the video progress bar (including its brackets) to seek directly to that position while keeping playback playing or paused; clicking elsewhere continues to toggle play/pause.
     - **Endpoint Seek & EOF Handling**: Present the covering final frame before finalizing EOF when seeking to the end, clear EOF when seeking away from the end, and retry endpoint presentation cleanly across timeout, paused refresh, or resume.

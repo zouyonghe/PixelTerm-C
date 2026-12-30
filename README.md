@@ -6,7 +6,7 @@
 
 **Browse images, play videos and read books in your terminal.**
 
-![Version](https://img.shields.io/badge/Version-v1.9.8-blue)
+![Version](https://img.shields.io/badge/Version-v1.9.9-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![License](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/KqdXy8MQV)
@@ -25,7 +25,7 @@
 - **Browse folders.** Switch between the file manager, thumbnail grid and single-image view with the keyboard or mouse.
 - **Inspect images.** Scroll over a still image to zoom, middle-click to reset, or double-click to return to the grid.
 - **Play and read.** Play animated GIFs, watch videos with local or compatible SSH audio, seek through playback, and turn pages in a book without leaving the terminal.
-- **Tune rendering.** Set preloading, dithering, gamma and color enhancement per terminal.
+- **Tune rendering.** Set preloading, dithering, gamma, color enhancement and video target FPS per terminal.
 
 ## Installation
 

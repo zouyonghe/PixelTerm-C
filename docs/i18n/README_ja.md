@@ -6,7 +6,7 @@
 
 **ターミナルで画像を見て、動画を再生し、電子書籍を読む。**
 
-![Version](https://img.shields.io/badge/Version-v1.9.8-blue)
+![Version](https://img.shields.io/badge/Version-v1.9.9-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![ライセンス](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](../../LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/KqdXy8MQV)
@@ -25,7 +25,7 @@
 - **フォルダの閲覧。** キーボードやマウスでファイルマネージャ、サムネイル一覧、画像の単独表示を切り替えられます。
 - **画像の拡大。** 静止画の上でホイールを回すと拡大・縮小でき、中クリックで元のサイズに戻し、ダブルクリックで一覧へ戻れます。
 - **動画と電子書籍。** GIF アニメーションと動画を再生できます。動画の音声はローカル、または BEL2 対応の SSH クライアントで聴けます。再生中のシークや電子書籍のページ送りもターミナル内で行えます。
-- **表示の調整。** 端末ごとに先読み、ディザリング、ガンマ、色の強調を設定できます。
+- **表示の調整。** 端末ごとに先読み、ディザリング、ガンマ、色の強調、動画の目標フレームレートを設定できます。
 
 ## インストール
 

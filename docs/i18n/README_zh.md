@@ -6,7 +6,7 @@
 
 **在终端里浏览图片、播放视频、阅读电子书。**
 
-![Version](https://img.shields.io/badge/Version-v1.9.8-blue)
+![Version](https://img.shields.io/badge/Version-v1.9.9-blue)
 [![CI](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml/badge.svg?branch=main)](https://github.com/zouyonghe/PixelTerm-C/actions/workflows/static-analysis.yml)
 [![许可证](https://img.shields.io/badge/License-LGPL--3.0%2B-orange)](../../LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-%E5%8A%A0%E5%85%A5%E6%9C%8D%E5%8A%A1%E5%99%A8-5865F2?logo=discord&logoColor=white)](https://discord.gg/KqdXy8MQV)
@@ -25,7 +25,7 @@
 - **浏览目录。** 用键盘或鼠标在文件管理器、缩略图网格和单图视图之间切换。
 - **查看细节。** 在静态图片上滚动滚轮缩放，中键恢复原始大小，双击返回网格预览。
 - **播放与阅读。** 可在终端中播放 GIF 动画和视频，使用本机音频或兼容 SSH 客户端的 BEL2 音频，跳转播放进度或翻阅电子书。
-- **调整显示效果。** 为不同终端分别设置预加载、抖动、伽马和色彩增强。
+- **调整显示效果。** 为不同终端分别设置预加载、抖动、伽马、色彩增强和视频目标帧率。
 
 ## 安装
 

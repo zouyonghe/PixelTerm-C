@@ -62,7 +62,7 @@ pixelterm --protocol kitty --kitty-transfer direct /path/to/video.mp4
 pixelterm --protocol kitty --kitty-transfer shm /path/to/video.mp4
 ```
 
-`config.ini` に `protocol = auto|text|sixel|kitty|iterm2` を記述することもできます。Kitty 動画描画では `kitty_transfer = auto|direct|shm` により通常のインライン経路と共有メモリ高速経路を切り替えられます。テキスト描画では `text_symbols = auto|half|quarter` により、端末安全な既定の記号セットを保つか、より精細な half / quarter ブロック手動セットへ切り替えられます。端末別セクションは `TERM_PROGRAM`、`LC_TERMINAL`、`TERMINAL_NAME`、`TERM` の順で最初に一致したものが使われます。最新の CLI と設定書式は [config.example.ini](../../config.example.ini) と [USAGE_ja.md](USAGE_ja.md) を参照してください。
+`config.ini` に `protocol = auto|text|sixel|kitty|iterm2` を記述することもできます。Kitty 動画描画では `kitty_transfer = auto|direct|shm` により通常のインライン経路と共有メモリ高速経路を切り替えられ、`fps = 1..240`（`0` で無制限）で再生速度を変えずに目標フレームレートを指定できます。テキスト描画では `text_symbols = auto|half|quarter` により、端末安全な既定の記号セットを保つか、より精細な half / quarter ブロック手動セットへ切り替えられます。端末別セクションは `TERM_PROGRAM`、`LC_TERMINAL`、`TERMINAL_NAME`、`TERM` の順で最初に一致したものが使われます。最新の CLI と設定書式は [config.example.ini](../../config.example.ini) と [USAGE_ja.md](USAGE_ja.md) を参照してください。
 
 ## Kitty 転送モード
 
@@ -71,7 +71,7 @@ pixelterm --protocol kitty --kitty-transfer shm /path/to/video.mp4
 - **`shm`**：動画フレームに Kitty 共有メモリ経路を強制します。フレームの共有メモリ設定に失敗した場合は、RGB24 ではなく Chafa インライン出力へフォールバックします。
 - `PIXELTERM_KITTY_SHM=1` は `auto` 向けのデバッグ用上書きとして残していますが、通常利用では `config.ini` または `--kitty-transfer` の使用を推奨します。
 - RGB24 最適化では、ワーカー開始前に端末が割り当てた有効な画像 ID の確保が必要です。確保には非表示の 1×1 ピクセルを用い、応答待ちには上限があります（ローカル 120 ms、SSH 500 ms）。応答がない、または不正な場合は Chafa 出力を維持します。確定した画像 ID がない場合、クライアント間で番号が共有されるため画像番号での削除は行いません（未確認のプレースホルダは端末側の解放・リセットまで残る場合があります）。一時停止中は確定済み ID を保持し、停止・Kitty 終了・非 Kitty レンダラへの切り替え時に解放します。送達結果が不確かな削除は再送せず、ST 終端シーケンスのみを再試行することで別クライアントが再利用した ID の誤削除を防ぎます（画像が端末側のリセットまで残る場合があります）。端末接続が恒久的に切れた後のクリーンアップは保証できません。ID 解放の失敗によって再生開始がブロックされた場合は、成功ではなく端末出力エラーを返します。
-- PixelTerm-C 以外の操作まで重くなる場合（マウスカーソルが読み込み状態のままになる、タブ切り替えが鈍くなるなど）は、`kitty_transfer = direct` を設定してください。多くの場合、端末側の共有メモリ画像処理が過負荷になっています。
+- PixelTerm-C 以外の操作まで重くなる場合（マウスカーソルが読み込み状態のままになる、タブ切り替えが鈍くなるなど）は、`kitty_transfer = direct` を設定し、必要に応じて `fps = 24` で動画のフレームレートも抑えてください。多くの場合、端末側の共有メモリ画像処理が過負荷になっています。
 
 書き込みを試みる前に失敗した既知 ID の解放コマンドは、メインスレッドのクリーンアップキューに保持されたまま再試行されます。書き込みを試みて送達が不確かになった解放だけが ST のみの復旧へ移行し、両者で再試行ルールが異なります。現在の保守的ポリシーでは、ディスクリプタに進捗がなくても write システムコールが失敗した場合は送達不確定とみなし、破壊的コマンドの再送より画像残留を許容します。一方、システムコール前の事前検証で失敗した場合はコマンドを保持して後で再試行します。
 

@@ -62,7 +62,7 @@ pixelterm --protocol kitty --kitty-transfer direct /path/to/video.mp4
 pixelterm --protocol kitty --kitty-transfer shm /path/to/video.mp4
 ```
 
-也可以在 `config.ini` 中配置 `protocol = auto|text|sixel|kitty|iterm2`。播放 Kitty 视频时，`kitty_transfer = auto|direct|shm` 控制走常规内联路径还是共享内存快速路径；文本渲染时，`text_symbols = auto|half|quarter` 控制使用终端安全默认符号集，还是切换为更偏重半块/四分块的手动符号集。终端专属分组按 `TERM_PROGRAM`、`LC_TERMINAL`、`TERMINAL_NAME`、`TERM` 顺序取第一个匹配项。完整参数与配置语法请见 [config.example.ini](../../config.example.ini) 和 [USAGE_zh.md](USAGE_zh.md)。
+也可以在 `config.ini` 中配置 `protocol = auto|text|sixel|kitty|iterm2`。播放 Kitty 视频时，`kitty_transfer = auto|direct|shm` 控制走常规内联路径还是共享内存快速路径，`fps = 1..240`（`0` 为不限帧）可在不改变播放速度的前提下限制视频目标帧率；文本渲染时，`text_symbols = auto|half|quarter` 控制使用终端安全默认符号集，还是切换为更偏重半块/四分块的手动符号集。终端专属分组按 `TERM_PROGRAM`、`LC_TERMINAL`、`TERMINAL_NAME`、`TERM` 顺序取第一个匹配项。完整参数与配置语法请见 [config.example.ini](../../config.example.ini) 和 [USAGE_zh.md](USAGE_zh.md)。
 
 ## Kitty 传输模式说明
 
@@ -71,7 +71,7 @@ pixelterm --protocol kitty --kitty-transfer shm /path/to/video.mp4
 - **`shm`**：强制对视频帧使用 Kitty 共享内存路径；若某帧共享内存初始化失败，会回退到 Chafa 内联输出，而不会转走 RGB24 路径。
 - `PIXELTERM_KITTY_SHM=1` 仍保留作为 `auto` 下的调试开关，日常使用建议通过 `config.ini` 或 `--kitty-transfer` 配置。
 - RGB24 优化要求在工作线程启动前先通过终端分配一个有效的图像 ID：程序会发送不可见的 1×1 像素并限时等待回复（本地 120 ms，SSH 500 ms），缺失或格式无效时回退到 Chafa 输出。未拿到确认的图像 ID 时，PixelTerm-C 不会按图像编号删除（因为编号在客户端之间共享），未确认的占位图可能会保留到终端回收或重置。暂停时保留已确认的 ID；停止播放、离开 Kitty 或切换到非 Kitty 渲染器时会释放。若删除命令的送达结果不明确，程序不会重放破坏性删除，仅重试 ST 帧结束序列，以免误删其他客户端复用的 ID（图像可能保留到终端回收/重置）；终端永久断开后亦无法保证清理完成。如果播放请求因清理旧预留失败而被阻断，会明确上报终端输出错误而非返回成功。
-- 如果某个兼容 Kitty 的终端在 PixelTerm-C 之外也出现卡顿（例如鼠标持续转圈、切换标签页发卡），建议改用 `kitty_transfer = direct`——这通常说明终端自身的共享内存图形消费端已经过载。
+- 如果某个兼容 Kitty 的终端在 PixelTerm-C 之外也出现卡顿（例如鼠标持续转圈、切换标签页发卡），建议改用 `kitty_transfer = direct`，必要时再配合 `fps = 24` 限制视频帧率——这通常说明终端自身的共享内存图形消费端已经过载。
 
 在尚未尝试写入前就失败的已知 ID 释放命令，会继续保留在主线程清理队列中等待重试；只有已尝试写入且送达结果不明确的释放，才会降级为仅重试 ST 结束符。当前采取保守策略：即使文件描述符未报告任何写入进度，失败的 write 系统调用也视为送达不明确，宁可残留一张图也不重放破坏性删除；写入前的预检失败则会保留原命令供后续重试。
 
