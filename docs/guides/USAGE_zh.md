@@ -49,6 +49,9 @@ pixelterm --protocol kitty /path/to/image.jpg
 # 指定 Kitty 视频传输方式（auto、direct、shm）
 pixelterm --protocol kitty --kitty-transfer shm /path/to/video.mp4
 
+# 设定视频目标帧率且不改变播放速度；设为 0 可取消配置中的帧率上限
+pixelterm --fps 24 /path/to/video.mp4
+
 # 调整文本模式符号集（auto、half、quarter）
 pixelterm --protocol text --text-symbols quarter /path/to/image.jpg
 
@@ -88,4 +91,5 @@ pixelterm -- --config=gallery.txt
 - 目录不会被当作电子书文件打开，一律进入文件管理器。
 - 如果终端渲染异常，建议先显式指定 `--protocol` 排查，或查阅 [TROUBLESHOOTING_zh.md](TROUBLESHOOTING_zh.md)。
 - 如需长期固定 Kitty 视频传输策略，建议在 `config.ini` 中配置 `kitty_transfer = auto|direct|shm`，`--kitty-transfer` 更适合临时对比测试。
+- 视频默认不限帧（`0`）。可在 `config.ini` 的 `[default]` 或 `[WarpTerminal]` 等终端分组中设置 `fps = 24`，`--fps` 优先级最高。1–240 FPS 目标会在跳过多余帧的同时保留首尾帧，不对低帧率视频插帧，也不改变播放速度或 GIF 时序。
 - RGB24 路径会先向终端申请一个不可见的 1×1 占位图像以获取终端分配的图像 ID。若终端不支持分配回复、回复无效或等待超时（本地 120 ms，SSH 500 ms），视频会改用 Chafa 输出；暂停播放时保留该预留 ID，停止播放或离开 Kitty 时释放。因此指定 `direct` 并不保证每一帧都走 RGB24 路径。

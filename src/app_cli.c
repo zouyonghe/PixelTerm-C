@@ -1,16 +1,18 @@
 #include "app_cli.h"
-#include "text_utils.h"
-#include "input.h"
-#include "process_env.h"
-#include "terminal_protocol_resolver.h"
-#include "terminal_protocols.h"
-#include "terminal_probe.h"
 
+#include <errno.h>
 #include <getopt.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
+
+#include "input.h"
+#include "process_env.h"
+#include "terminal_probe.h"
+#include "terminal_protocol_resolver.h"
+#include "terminal_protocols.h"
+#include "text_utils.h"
 
 static struct option long_options[] = {
     {"help", no_argument, 0, 'h'},
@@ -27,7 +29,8 @@ static struct option long_options[] = {
     {"text-symbols", required_argument, 0, 1008},
     {"color-enhance", required_argument, 0, 1009},
     {"kitty-transfer", required_argument, 0, 1010},
-    {0, 0, 0, 0}
+    {"fps", required_argument, 0, 1011},
+    {0, 0, 0, 0},
 };
 
 static void print_usage(const char *program_name) {
@@ -49,6 +52,7 @@ static void print_usage(const char *program_name) {
     printf("  %-29s %s\n", "--work-factor N", "Quality/speed tradeoff (1-9, default: 9)");
     printf("  %-29s %s\n", "--protocol MODE", "Output protocol: auto, text, sixel, kitty, iterm2");
     printf("  %-29s %s\n", "--kitty-transfer MODE", "Kitty video transfer: auto, direct, shm");
+    printf("  %-29s %s\n", "--fps N", "Video target FPS (1-240, 0: uncapped, default: 0)");
     printf("  %-29s %s\n", "--text-symbols MODE", "Text symbol set: auto, half, quarter");
     printf("  %-29s %s\n", "--color-enhance MODE", "Color enhancement: off, vivid");
     printf("  %-29s %s\n", "--config PATH",
@@ -336,6 +340,8 @@ static gboolean app_config_apply_group(GKeyFile *key_file,
                                  &config->alt_screen_enabled) ||
         !app_config_read_boolean(key_file, group, "clear_workaround", path,
                                  &config->clear_workaround_enabled) ||
+        !app_config_read_integer(key_file, group, "fps", path, 0, RENDER_PROFILE_MAX_VIDEO_FPS,
+                                 &config->render_profile.video_fps) ||
         !app_config_read_integer(key_file, group, "work_factor", path, 1, 9,
                                  &config->render_profile.work_factor)) {
         g_free(safe_path);
@@ -689,6 +695,25 @@ ErrorCode app_parse_arguments(int argc, char *argv[], char **path, AppConfig *co
                     return ERROR_INVALID_ARGS;
                 }
                 config->render_profile.color_enhance = mode;
+                break;
+            }
+            case 1011: {  // --fps
+                char *end = NULL;
+                errno = 0;
+                long fps = strtol(optarg, &end, 10);
+                if (!optarg || optarg[0] == '\0' || (end && *end != '\0') || errno == ERANGE) {
+                    gchar *safe_value = sanitize_for_terminal(optarg);
+                    fprintf(stderr, "Invalid --fps value: %s (expected 0-%d)\n", safe_value,
+                            RENDER_PROFILE_MAX_VIDEO_FPS);
+                    g_free(safe_value);
+                    return ERROR_INVALID_ARGS;
+                }
+                if (fps < 0 || fps > RENDER_PROFILE_MAX_VIDEO_FPS) {
+                    fprintf(stderr, "Invalid --fps value: %ld (expected 0-%d)\n", fps,
+                            RENDER_PROFILE_MAX_VIDEO_FPS);
+                    return ERROR_INVALID_ARGS;
+                }
+                config->render_profile.video_fps = (gint)fps;
                 break;
             }
             case 1010: { // --kitty-transfer

@@ -471,6 +471,7 @@ VideoPlayer *video_player_new(const RenderProfile *profile) {
     player->present_fps = 0.0;
     player->present_fps_valid = FALSE;
     player->show_stats = FALSE;
+    player->video_fps = CLAMP(profile->video_fps, 0, RENDER_PROFILE_MAX_VIDEO_FPS);
     player->color_enhance = profile->color_enhance;
     player->kitty_transfer = profile->kitty_transfer;
     player->kitty_shm_enabled = kitty_graphics_should_use_shm(profile->kitty_transfer);
@@ -1324,6 +1325,28 @@ G_GNUC_INTERNAL gboolean video_player_defers_conversion_for_test(VideoPlayer *pl
     return video_player_target_size(player, &width, &height, &rgb, &defer) && defer;
 }
 
+/* Carry fractional intervals across frames. Allow 1 ms for rounded source PTS. */
+static gboolean video_frame_due(gint fps, gint64 pts_ms, gint64 *previous_ms, guint *phase) {
+    guint64 elapsed = (guint64)pts_ms - (guint64)*previous_ms;
+    *previous_ms = pts_ms;
+    if (*phase == 1000 || elapsed >= 1000) {
+        *phase = fps;
+        return TRUE;
+    }
+    *phase += (guint)elapsed * fps;
+    if (*phase < 1000)
+        return FALSE;
+    *phase -= 1000;
+    if (*phase >= 1000)
+        *phase = fps;
+    return TRUE;
+}
+
+G_GNUC_INTERNAL gboolean video_player_frame_due_for_test(gint fps, gint64 pts_ms,
+                                                         gint64 *previous_ms, guint *phase) {
+    return video_frame_due(fps, pts_ms, previous_ms, phase);
+}
+
 static gpointer video_player_worker_thread(gpointer user_data) {
     VideoPlayer *player = (VideoPlayer *)user_data;
     if (!player) {
@@ -1333,6 +1356,10 @@ static gpointer video_player_worker_thread(gpointer user_data) {
     g_mutex_lock(&player->state_mutex);
     gint64 start_ms = player->preroll_until_ms;
     g_mutex_unlock(&player->state_mutex);
+    gint64 previous_ms = 0, tail_ms = 0;
+    guint phase = 1000;
+    AVFrame *tail = player->video_fps > 0 ? av_frame_alloc() : NULL;
+    gboolean have_tail = FALSE;
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(player->source_pixel_format);
     gboolean known_opaque = desc && !(desc->flags & (AV_PIX_FMT_FLAG_ALPHA | AV_PIX_FMT_FLAG_PAL));
     struct SwsContext *output_context = NULL;
@@ -1358,6 +1385,7 @@ static gpointer video_player_worker_thread(gpointer user_data) {
         }
 
         gboolean frame_ready = FALSE;
+        gboolean eof = FALSE;
         gint64 decode_start_us = g_get_monotonic_time();
         while (!frame_ready && !video_player_should_stop(player)) {
             gboolean draining = video_player_get_draining(player);
@@ -1395,7 +1423,7 @@ static gpointer video_player_worker_thread(gpointer user_data) {
             }
 
             if (receive_result == AVERROR_EOF) {
-                video_player_handle_worker_eof(player);
+                eof = TRUE;
                 break;
             }
 
@@ -1413,7 +1441,22 @@ static gpointer video_player_worker_thread(gpointer user_data) {
             break;
         }
 
-        if (!frame_ready || video_player_should_stop(player)) {
+        if (video_player_should_stop(player))
+            break;
+        gint64 pts_ms;
+        guint generation;
+        if (eof) {
+            if (!have_tail) {
+                video_player_handle_worker_eof(player);
+                continue;
+            }
+            av_frame_unref(player->decode_frame);
+            av_frame_move_ref(player->decode_frame, tail);
+            have_tail = FALSE;
+            pts_ms = tail_ms;
+            goto convert_frame;
+        }
+        if (!frame_ready) {
             continue;
         }
         gint64 decode_elapsed_us = g_get_monotonic_time() - decode_start_us;
@@ -1430,7 +1473,7 @@ static gpointer video_player_worker_thread(gpointer user_data) {
                                                                       frame_delay,
                                                                       &next_fallback_pts_ms);
 
-        gint64 pts_ms = video_player_smooth_pts_ms(player, raw_pts_ms, frame_delay);
+        pts_ms = video_player_smooth_pts_ms(player, raw_pts_ms, frame_delay);
         video_player_debug_log(player, "worker-frame-ready", raw_pts_ms, pts_ms, next_fallback_pts_ms, 0);
         video_player_debug_log(player, "worker-decode-time", pts_ms, decode_elapsed_us, 1, 0);
         /* Decode keyframe dependencies without replacing the paused image with older frames. */
@@ -1446,8 +1489,26 @@ static gpointer video_player_worker_thread(gpointer user_data) {
             continue;
         }
 
+        if (player->video_fps > 0 &&
+            !video_frame_due(player->video_fps, pts_ms, &previous_ms, &phase)) {
+            /* Keep the last skipped frame until we know whether it ends the stream. */
+            if (tail) {
+                av_frame_unref(tail);
+                av_frame_move_ref(tail, player->decode_frame);
+                have_tail = TRUE;
+                tail_ms = pts_ms;
+            }
+            continue;
+        }
+
+        if (have_tail) {
+            av_frame_unref(tail);
+            have_tail = FALSE;
+        }
+
+    convert_frame:
         /* A resize or color change during conversion invalidates this frame. */
-        guint generation = video_player_generation_get(player);
+        generation = video_player_generation_get(player);
         gint output_width = player->video_width;
         gint output_height = player->video_height;
         gboolean direct_rgb = FALSE, defer = FALSE;
@@ -1552,6 +1613,7 @@ static gpointer video_player_worker_thread(gpointer user_data) {
         video_player_decode_queue_push(player, decoded);
     }
 
+    av_frame_free(&tail);
     sws_freeContext(output_context);
     return NULL;
 }

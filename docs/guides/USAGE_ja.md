@@ -49,6 +49,9 @@ pixelterm --protocol kitty /path/to/image.jpg
 # Kitty 動画の転送方式を指定する（auto / direct / shm）
 pixelterm --protocol kitty --kitty-transfer shm /path/to/video.mp4
 
+# 再生速度を変えずに目標フレームレートを指定する（0 で設定上限を解除）
+pixelterm --fps 24 /path/to/video.mp4
+
 # テキスト描画の記号セットを指定する（auto / half / quarter）
 pixelterm --protocol text --text-symbols quarter /path/to/image.jpg
 
@@ -88,4 +91,5 @@ pixelterm -- --config=gallery.txt
 - ディレクトリは電子書籍としては扱われず、常にファイルマネージャで開きます。
 - 表示が崩れる場合は、`--protocol` を明示するか [TROUBLESHOOTING_ja.md](TROUBLESHOOTING_ja.md) を確認してください。
 - Kitty 動画の転送設定を毎回適用したい場合は `config.ini` の `kitty_transfer = auto|direct|shm` を使い、一時的な比較テストには `--kitty-transfer` を使うのが便利です。
+- 動画のフレームレートは既定で無制限（`0`）です。`config.ini` の `[default]` または `[WarpTerminal]` などの端末別セクションに `fps = 24` を設定でき、`--fps` が最優先されます。1～240 FPS の目標指定では最初と最後のフレームを保持しつつ余分なフレームを間引き、低フレームレート動画の補間は行いません。再生速度や GIF の表示時間は変わりません。
 - RGB24 経路では、まず非表示の 1×1 画像を使って端末割り当ての画像 ID を確保します。応答に未対応・不正・タイムアウト（ローカル 120 ms、SSH 500 ms）が起きた場合は Chafa 出力を使います。確保した ID は一時停止中も保持され、停止時や Kitty 終了時に解放されます。そのため `direct` を指定しても、すべてのフレームで RGB24 最適化が使われるとは限りません。
